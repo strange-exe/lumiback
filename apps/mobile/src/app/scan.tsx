@@ -3,7 +3,7 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Location from "expo-location";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Linking, Text, View } from "react-native";
+import { ActivityIndicator, Linking, ScrollView, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -664,15 +664,23 @@ function Working({ label }: { label: string }): ReactNode {
   );
 }
 
+/**
+ * A phase's art, text and buttons. It scrolls: with a larger display or font size the content can
+ * be taller than the screen, and a fixed panel clipped it at both ends. Centred when it fits.
+ */
 function Panel({ children, art = false }: { children: ReactNode; art?: boolean }): ReactNode {
   return (
-    <View
-      style={{
-        flex: 1,
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={{
+        flexGrow: 1,
         justifyContent: "center",
         paddingHorizontal: space(6),
+        paddingVertical: space(2),
         gap: space(4),
       }}
+      contentInsetAdjustmentBehavior="automatic"
+      persistentScrollbar
     >
       {art ? (
         <View importantForAccessibility="no-hide-descendants" style={{ alignItems: "center" }}>
@@ -680,7 +688,7 @@ function Panel({ children, art = false }: { children: ReactNode; art?: boolean }
         </View>
       ) : null}
       {children}
-    </View>
+    </ScrollView>
   );
 }
 

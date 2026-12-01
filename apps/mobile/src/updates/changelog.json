@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.25.1",
+    "date": "2026-12-01",
+    "kind": "fix",
+    "title": "Room for bigger text",
+    "summary": "With a larger display size or font size, the welcome tour and the gate scan screen scroll instead of cutting their text off.",
+    "points": [
+      "The welcome tour's pictures shrink a little on a smaller screen or with bigger text, and each step scrolls when it still doesn't fit.",
+      "The gate scan screen's messages and buttons scroll too, so nothing is hidden at the top or bottom."
+    ]
+  },
+  {
     "version": "1.25.0",
     "date": "2026-12-01",
     "kind": "feature",

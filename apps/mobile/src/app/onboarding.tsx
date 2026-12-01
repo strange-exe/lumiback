@@ -40,9 +40,17 @@ const STEPS: Step[] = [
   },
 ];
 
+/** How tall the art card is: 300 dp on a typical phone (800 dp tall, default font), smaller on a
+ * shorter window (a larger display size) or with a larger font so the step text has room. */
+function artCard(height: number, fontScale: number): { card: number; art: number } {
+  const card = Math.round(Math.min(300, Math.max(160, (height * 0.375) / fontScale)));
+  return { card, art: Math.round((card * 5) / 6) };
+}
+
 export default function Onboarding(): ReactNode {
   const c = useColors();
-  const { width } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
+  const { card, art } = artCard(height, fontScale);
   const pager = useRef<ScrollView>(null);
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -82,20 +90,26 @@ export default function Onboarding(): ReactNode {
         style={{ flex: 1 }}
       >
         {STEPS.map((step, i) => (
-          <View
+          // Each step scrolls on its own: with a larger display or font size the art and text
+          // can be taller than the page, and a fixed page clipped them at both ends.
+          <ScrollView
             key={step.art}
             accessibilityElementsHidden={i !== index}
             importantForAccessibility={i === index ? "auto" : "no-hide-descendants"}
-            style={{
-              width,
+            style={{ width }}
+            contentContainerStyle={{
+              flexGrow: 1,
               paddingHorizontal: layout.gutter,
+              paddingVertical: space(2),
               gap: space(6),
               justifyContent: "center",
             }}
+            contentInsetAdjustmentBehavior="automatic"
+            persistentScrollbar
           >
             <View
               style={{
-                height: 300,
+                height: card,
                 borderRadius: radius.sheet,
                 borderCurve: "continuous",
                 backgroundColor: c.surface,
@@ -107,10 +121,10 @@ export default function Onboarding(): ReactNode {
             >
               {i === index ? (
                 <FadeIn>
-                  <Illustration name={step.art} size={250} />
+                  <Illustration name={step.art} size={art} />
                 </FadeIn>
               ) : (
-                <Illustration name={step.art} size={250} />
+                <Illustration name={step.art} size={art} />
               )}
             </View>
             <View style={{ gap: space(2) }}>
@@ -120,7 +134,7 @@ export default function Onboarding(): ReactNode {
               </T>
               <T tone="muted">{step.body}</T>
             </View>
-          </View>
+          </ScrollView>
         ))}
       </ScrollView>
 

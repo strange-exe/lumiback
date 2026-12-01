@@ -1,0 +1,168 @@
+import { readFileSync } from "fs";
+import { join } from "path";
+import { createElement } from "react";
+import {
+  AccessibilityInfo,
+  Dimensions,
+  ScrollView,
+  StyleSheet,
+  Text,
+  type ViewStyle,
+} from "react-native";
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+
+import Onboarding from "@/app/onboarding";
+import { Button } from "@/ui/kit";
+
+// 2026-12-01, build 6 on the emulator at display density 560 (default 480): the welcome tour cut
+// its first step off mid-sentence ("No register, no queue. On days that") and the top of the
+// illustration card lost its rounded border. Each step was a fixed 300 dp card plus text,
+// centred in a pager that could not scroll up or down, so on a shorter window (or with a larger
+// font) the content spilled past both ends and was clipped. Each step now scrolls on its own,
+// the card shrinks with the window and the font setting, and the buttons stay outside the scroll.
+
+jest.mock("expo-router", () => ({ router: { replace: jest.fn() } }));
+jest.mock("@/lib/prefs", () => ({
+  ...jest.requireActual("@/lib/prefs"),
+  setPrefs: jest.fn(() => Promise.resolve()),
+}));
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(async () => undefined),
+}));
+jest.mock("@/notify/notify", () => ({ allowNotifications: jest.fn(() => Promise.resolve(true)) }));
+jest.mock("@/ui/haptics", () => ({ haptic: { tap: jest.fn(), success: jest.fn() } }));
+// The art is a native image; a named stand-in keeps its props for the assertions.
+jest.mock("@/ui/illustration", () => ({
+  Illustration: function Illustration() {
+    return null;
+  },
+}));
+
+/** The emulator's 1080 x 2400 screen at each setting the device run used. */
+const DEFAULT = { width: 360, height: 800, fontScale: 1 }; // density 480
+const DENSE = { width: 308.6, height: 685.7, fontScale: 1 }; // density 560
+const LARGE_FONT = { width: 360, height: 800, fontScale: 2 }; // density 480, font size 2.0
+
+const TITLES = ["Tap out at the gate", "Share your way back", "Nudges that matter"];
+
+let rendered: ReactTestRenderer | undefined;
+
+async function render(window: typeof DEFAULT): Promise<ReactTestRenderer> {
+  const size = { ...window, scale: 3 };
+  Dimensions.set({ window: size, screen: size });
+  let tree: ReactTestRenderer | undefined;
+  await act(async () => {
+    tree = create(createElement(Onboarding));
+  });
+  rendered = tree;
+  return tree!;
+}
+
+beforeEach(() => {
+  // Buttons ask this for their motion; never answering keeps the answer out of these tests.
+  jest
+    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+    .mockReturnValue(new Promise<boolean>(() => undefined));
+});
+
+afterEach(() => {
+  if (rendered) act(() => rendered!.unmount());
+  rendered = undefined;
+  Dimensions.set({ window: { ...DEFAULT, scale: 3 }, screen: { ...DEFAULT, scale: 3 } });
+});
+
+const flat = (node: ReactTestInstance, prop = "style"): ViewStyle =>
+  (StyleSheet.flatten(node.props[prop] as ViewStyle) ?? {}) as ViewStyle;
+
+/** The scroll views a node sits in, innermost first. */
+function scrollers(node: ReactTestInstance): ReactTestInstance[] {
+  const found: ReactTestInstance[] = [];
+  for (let n = node.parent; n; n = n.parent) if (n.type === ScrollView) found.push(n);
+  return found;
+}
+
+/** The text node that says exactly this. */
+function textNode(tree: ReactTestRenderer, words: string): ReactTestInstance {
+  const nodes = tree.root.findAllByType(Text).filter((n) => n.props.children === words);
+  expect(nodes.length).toBeGreaterThan(0);
+  return nodes[0]!;
+}
+
+/** Each step's illustration card: the bordered box around its art. */
+function cards(tree: ReactTestRenderer): { card: ViewStyle; art: number }[] {
+  return tree.root
+    .findAll((n) => typeof n.type === "function" && n.type.name === "Illustration")
+    .map((art) => {
+      let n = art.parent;
+      while (n && flat(n).borderWidth === undefined) n = n.parent;
+      expect(n).toBeTruthy();
+      return { card: flat(n!), art: art.props.size as number };
+    });
+}
+
+describe("the welcome tour's layout", () => {
+  it("puts every step's art and text in a vertical scroll view inside the pager", async () => {
+    const tree = await render(DENSE);
+    for (const title of TITLES) {
+      const [inner, outer] = scrollers(textNode(tree, title));
+      expect(inner).toBeTruthy();
+      expect(inner!.props.horizontal).toBeFalsy();
+      // Short content still centres in the page: the content grows to at least the page.
+      expect(flat(inner!, "contentContainerStyle")).toMatchObject({
+        flexGrow: 1,
+        justifyContent: "center",
+      });
+      expect(outer?.props.horizontal).toBe(true);
+    }
+    // The full step text is there, not cut down to fit.
+    expect(
+      textNode(
+        tree,
+        "Scan the code at the gate when you leave and again when you're back. No register, no queue. On days that need approval, ask the hostel office from Today first.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("keeps Skip, Next and the last step's buttons outside every scroll view", async () => {
+    const tree = await render(LARGE_FONT);
+    const button = (label: string): ReactTestInstance =>
+      tree.root.findAllByType(Button).find((b) => b.props.label === label)!;
+    expect(scrollers(button("Skip"))).toHaveLength(0);
+    expect(scrollers(button("Next"))).toHaveLength(0);
+    for (let i = 0; i < TITLES.length - 1; i++) {
+      await act(async () => (button("Next").props.onPress as () => void)());
+    }
+    expect(scrollers(button("Turn on notifications"))).toHaveLength(0);
+    expect(scrollers(button("Not now"))).toHaveLength(0);
+  });
+
+  it("keeps the 300 dp card and its 250 dp art at the default display and font size", async () => {
+    const tree = await render(DEFAULT);
+    const all = cards(tree);
+    expect(all).toHaveLength(TITLES.length);
+    for (const { card, art } of all) {
+      expect(card.height).toBe(300);
+      expect(art).toBe(250);
+    }
+  });
+
+  it("shrinks the card on a shorter window and with a larger font, never below a floor", async () => {
+    for (const window of [DENSE, LARGE_FONT]) {
+      const tree = await render(window);
+      for (const { card, art } of cards(tree)) {
+        expect(card.height).toBeLessThan(300);
+        expect(card.height).toBeGreaterThanOrEqual(160);
+        expect(art).toBeLessThan(card.height as number);
+      }
+      act(() => tree.unmount());
+      rendered = undefined;
+    }
+  });
+
+  it("is laid out from the window, not a fixed card height", () => {
+    const source = readFileSync(join(__dirname, "..", "app", "onboarding.tsx"), "utf8");
+    expect(source).not.toMatch(/height:\s*300\b/);
+    expect(source).not.toMatch(/size=\{250\}/);
+  });
+});
