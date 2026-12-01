@@ -179,7 +179,8 @@ def test_logo_beside_the_wordmark_when_the_site_is_known():
     set_logo("https://lumiback.test")
     html = make().html or ""
     assert html.count("<img") == 1
-    assert 'src="https://lumiback.test/icons/icon-192.png"' in html
+    # The lantern the site installs with (owner, 2026-12-01: the email logo follows the brand).
+    assert 'src="https://lumiback.test/icons/lantern-192.png"' in html
     assert 'alt=""' in html and 'width="28" height="28"' in html
     assert ">Lumiback</span>" in html  # the wordmark still reads with images blocked
     assert "<img" not in make().body

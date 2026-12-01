@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { expect, test, type APIResponse } from "./fixtures";
 
 /**
@@ -8,12 +6,8 @@ import { expect, test, type APIResponse } from "./fixtures";
  */
 test.use({ storageState: { cookies: [], origins: [] } });
 
-/**
- * The email logo (backend/app/email_templates.py). It must stay byte-identical until email
- * delivery to the university inbox is retested with a new image, so no install icon may reuse it.
- */
-const EMAIL_LOGO = "/icons/icon-192.png";
-const EMAIL_LOGO_SHA256 = "f96f1fa7d1ceea3f6b9ec24ba9a32b5af4a5762a76b3f3cd5a35937e3027372b";
+/** The email logo (backend/app/email_templates.py): the lantern install icon (owner, 2026-12-01). */
+const EMAIL_LOGO = "/icons/lantern-192.png";
 /** Gate glass tokens the lantern mark is drawn in: paper tile, ink lantern, lit window. */
 const PAPER = "#f3f0e8";
 const INK = "#141c22";
@@ -134,9 +128,6 @@ test("installable: the manifest's icons are served at their declared sizes", asy
   expect(body.icons.map((i) => i.purpose).sort()).toEqual(["any", "any", "maskable"]);
   expect(body.icons.map((i) => i.sizes).sort()).toEqual(["192x192", "512x512", "512x512"]);
   for (const icon of body.icons) {
-    expect(icon.src, "the email logo is frozen; install icons use their own files").not.toBe(
-      EMAIL_LOGO,
-    );
     expect(icon.type).toBe("image/png");
     const png = await readPng(await request.get(icon.src), icon.src);
     const [width, height] = icon.sizes.split("x").map(Number);
@@ -146,11 +137,11 @@ test("installable: the manifest's icons are served at their declared sizes", asy
   }
 });
 
-test("the email logo is unchanged", async ({ request }) => {
-  const response = await request.get(EMAIL_LOGO);
-  await readPng(response, EMAIL_LOGO);
-  const sha256 = createHash("sha256")
-    .update(await response.body())
-    .digest("hex");
-  expect(sha256).toBe(EMAIL_LOGO_SHA256);
+test("emails show the lantern, and the retired icons are gone", async ({ request }) => {
+  const png = await readPng(await request.get(EMAIL_LOGO), EMAIL_LOGO);
+  expect({ width: png.width, height: png.height }).toEqual({ width: 192, height: 192 });
+  // The pre-lantern icons (owner, 2026-12-01: nothing should use them any more).
+  for (const old of ["/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png"]) {
+    expect((await request.get(old)).status(), old).toBe(404);
+  }
 });

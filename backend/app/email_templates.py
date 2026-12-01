@@ -92,7 +92,7 @@ LOGO_URL: str | None = None
 
 def set_logo(web_url: str | None) -> None:
     global LOGO_URL
-    LOGO_URL = f"{web_url}/icons/icon-192.png" if web_url else None
+    LOGO_URL = f"{web_url}/icons/lantern-192.png" if web_url else None
 
 
 def _brand() -> str:

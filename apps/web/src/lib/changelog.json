@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.24.1",
+    "date": "2026-12-01",
+    "kind": "fix",
+    "title": "The hostel board for developers",
+    "summary": "Developers now have the hostel board, like admins, in the app and on the website.",
+    "points": [
+      "Developers can post to the hostel board, for any hostels or all of them, see every post with its seen counts, and withdraw a post.",
+      "While a developer views the app or website as another role, the board stays read-only, as everything else does.",
+      "Emails from Lumiback show the new lantern beside the name."
+    ]
+  },
+  {
     "version": "1.24.0",
     "date": "2026-11-26",
     "kind": "feature",
@@ -10,8 +22,7 @@
       "Prefer the old look? LED night keeps the orange board that glows at night. Dusk is soft paper with orchid and indigo.",
       "In the app, pick a theme in Profile, Appearance. On the website, it's Colour theme on your Account page. Each theme has a light and a dark version, and light or dark works as before.",
       "Your choice stays on the phone or browser you picked it on. Anywhere else starts with Gate glass.",
-      "On a phone, the hostel office website's sections are one row you can swipe sideways, with Tour, My app and Sign out beside the name.",
-      "Developers have the hostel board like admins: Post to the hostel board in the app and on the website, for any hostels or all, the list with its seen counts, and Withdraw."
+      "On a phone, the hostel office website's sections are one row you can swipe sideways, with Tour, My app and Sign out beside the name."
     ]
   },
   {
