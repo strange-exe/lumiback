@@ -7,11 +7,11 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#fafafb",
+    "backgroundColor": "#f3f0e8",
     "android": {
       "package": "codes.abhinesh.lumiback",
       "adaptiveIcon": {
-        "backgroundColor": "#0b0c10",
+        "backgroundColor": "#f3f0e8",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
@@ -40,10 +40,10 @@
         {
           "image": "./assets/splash-icon.png",
           "imageWidth": 120,
-          "backgroundColor": "#fafafb",
+          "backgroundColor": "#f3f0e8",
           "dark": {
             "image": "./assets/splash-icon-dark.png",
-            "backgroundColor": "#08090c"
+            "backgroundColor": "#090e10"
           }
         }
       ],
@@ -59,7 +59,7 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#e8501a"
+          "color": "#0a6f73"
         }
       ],
       "expo-image",
@@ -70,7 +70,8 @@
           "recordAudioAndroid": false
         }
       ],
-      "./plugins/with-abi-splits"
+      "./plugins/with-abi-splits",
+      "./plugins/with-config-changes"
     ],
     "experiments": {
       "typedRoutes": true

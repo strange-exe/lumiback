@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.25.0",
+    "date": "2026-12-01",
+    "kind": "feature",
+    "title": "The new lantern on your home screen",
+    "summary": "Install build 6: the re-cut lantern as the app icon and splash, and changing the font or display size no longer sends you back to Today.",
+    "points": [
+      "The app icon, splash screen and notification icon are the re-cut lantern, on Gate glass's paper and night colours.",
+      "Notifications from Lumiback show in teal instead of orange.",
+      "Changing the font size or display size in Android's settings keeps you on the screen you were on.",
+      "The latest Expo fixes to the parts the app is built on."
+    ]
+  },
+  {
     "version": "1.24.1",
     "date": "2026-12-01",
     "kind": "fix",

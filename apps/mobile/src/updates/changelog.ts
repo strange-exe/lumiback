@@ -43,6 +43,9 @@ export const NATIVE_BUILDS: Readonly<Record<string, number>> = {
   fa85eb700ea05170d641b7b6fe5c2c0b6c1efa65: 4,
   // Build 5 (1.22.0): Reanimated, worklets and gesture-handler (sheets you can swipe away).
   "436637811e98372663d9dfefc975ca677157676f": 5,
+  // Build 6 (1.25.0): the re-cut lantern icon and splash, teal push colour, font and display size
+  // changes without a restart (configChanges), Expo SDK 57 patch releases.
+  cc8f700acdc2dfe5a39902ebb8f7193ad17fab2d: 6,
 };
 
 /**
