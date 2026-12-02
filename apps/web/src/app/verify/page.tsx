@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { AuthShell } from "@/components/ui/AuthShell";
 import { VerifyForm } from "@/features/auth/components/VerifyForm";
+import { VerifyHeading } from "@/features/auth/components/VerifyHeading";
 
 export const metadata: Metadata = { title: "Verify your email" };
 
@@ -11,19 +12,17 @@ interface PageProps {
   searchParams: Promise<{ email?: string }>;
 }
 
+/**
+ * The code on its own page (a reload after sign-up, or signing in to an unverified address):
+ * the password from sign-up isn't here, so the form asks for it along with the code.
+ */
 export default async function VerifyPage({ searchParams }: PageProps): Promise<ReactNode> {
   const { email } = await searchParams;
   if (!email) redirect("/register");
 
   return (
     <AuthShell>
-      <div>
-        <h1 className="font-display text-title text-ink">Check your inbox</h1>
-        <p className="mt-2 text-muted">
-          We sent a 6-digit code to <strong className="break-all text-ink">{email}</strong>. It
-          expires in 15 minutes.
-        </p>
-      </div>
+      <VerifyHeading email={email} />
       <VerifyForm email={email} />
     </AuthShell>
   );

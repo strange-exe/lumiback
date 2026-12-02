@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.25.2",
+    "date": "2026-12-02",
+    "kind": "fix",
+    "title": "Safer sign-up",
+    "summary": "Finishing a sign-up now needs the password you chose, so nobody else can set the password on your new account.",
+    "points": [
+      "The code from your email goes with the password you chose when you signed up. Right after signing up it goes along by itself; if you come back to the code later, you type the password again.",
+      "If someone else signed up with your email after you did, the code can't finish the sign-up. Sign up again and use the newest code.",
+      "A wrong password uses up one of the code's tries, like a wrong code."
+    ]
+  },
+  {
     "version": "1.25.1",
     "date": "2026-12-01",
     "kind": "fix",

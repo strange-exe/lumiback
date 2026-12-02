@@ -8,6 +8,7 @@ import { isDeviceId, signedOutNotice } from "@/features/account/devices";
 import { changePasswordProblem, passwordChangedNotice } from "@/features/account/password";
 import { isLinkToken } from "@/features/auth/link-token";
 import { endTabShare } from "@/features/auth/sign-out-share";
+import { verifyRequest } from "@/features/auth/verify-request";
 import { ApiError, callBackend, visitorIp } from "@/lib/backend";
 import { accessToken, clearTokens, refreshToken, storeTokens } from "@/lib/session";
 import type { FormState, PasswordLinkInfo, TokenPair } from "@/lib/types";
@@ -75,24 +76,29 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   } catch (error) {
     return failure(error, fields);
   }
-  const { email } = fields;
-  redirect(`/verify?email=${encodeURIComponent(email)}`);
+  // No redirect: the sign-up form asks for the code next, on the same page, where the password
+  // just typed is still in memory to go with it (verifyEmail). Kept for "Sign up again".
+  return { error: null, registered: fields.email, fields };
 }
 
+/**
+ * The code and the password chosen at sign-up (see verify-request.ts): the inline step after
+ * sign-up adds the password it kept; the standalone /verify page asks for it.
+ */
 export async function verifyEmail(_: FormState, form: FormData): Promise<FormState> {
-  const email = text(form, "email").toLowerCase();
-  const code = text(form, "code").replace(/\s/g, "");
-  if (!/^\d{6}$/.test(code)) return { error: "Enter the 6-digit code from your email." };
+  const request = verifyRequest(form);
+  if ("error" in request) return { error: request.error };
+  const { body } = request;
   try {
     await callBackend("/auth/verify-email", {
       method: "POST",
-      body: { email, code },
+      body,
       clientIp: await visitorIp(),
     });
   } catch (error) {
     return failure(error);
   }
-  redirect(`/sign-in?verified=${encodeURIComponent(email)}`);
+  redirect(`/sign-in?verified=${encodeURIComponent(body.email)}`);
 }
 
 export async function resendCode(_: FormState, form: FormData): Promise<FormState> {

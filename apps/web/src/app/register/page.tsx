@@ -6,15 +6,10 @@ import { RegisterForm } from "@/features/auth/components/RegisterForm";
 
 export const metadata: Metadata = { title: "Create your account" };
 
+/** The form renders its own heading: after sign-up it asks for the code in place. */
 export default function RegisterPage(): ReactNode {
   return (
     <AuthShell>
-      <div>
-        <h1 className="font-display text-title text-ink">Create your account</h1>
-        <p className="mt-2 text-muted">
-          Sign up with your university email. We&apos;ll send a code to confirm it.
-        </p>
-      </div>
       <RegisterForm />
     </AuthShell>
   );

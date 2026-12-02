@@ -293,6 +293,8 @@ export interface FormState {
    * Never includes passwords.
    */
   fields?: Record<string, string>;
+  /** Sign-up only: the address a code was sent to, so the page asks for it next. */
+  registered?: string | null;
 }
 
 // ---------- admin ----------

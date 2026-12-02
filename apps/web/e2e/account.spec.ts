@@ -20,6 +20,43 @@ test.describe("signed out", () => {
     await expect(page.getByRole("heading", { name: "How long we keep it" })).toBeVisible();
   });
 
+  test("after sign-up the code is asked for in place, with the password kept from the form", async ({
+    page,
+  }) => {
+    // Audit run-17: the code goes with the password chosen at sign-up. The e2e API prints
+    // codes instead of emailing them (backend/scripts/e2e_server.py), so a wrong code stands in:
+    // "Invalid or expired code" comes from the API, which a code sent without a password
+    // never reaches (the form would ask for it first).
+    const email = `e2e-signup-${Date.now()}@geu.ac.in`;
+    await page.goto("/register");
+    await page.getByLabel("Full name").fill("New Student");
+    await page.getByLabel("University email").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill("harbour-lantern-quietly-71");
+    await page.getByRole("button", { name: "Create account" }).click();
+
+    await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeFocused();
+    await expect(page).toHaveURL(`/verify?email=${encodeURIComponent(email)}`);
+    await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
+    expect(await page.content()).not.toContain("harbour-lantern-quietly-71");
+    await page.getByLabel("6-digit code").fill("000000");
+    await page.getByRole("button", { name: "Verify email" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText("Invalid or expired code");
+
+    // A reload lands on the code's own page, which asks for the password.
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
+    await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+  });
+
+  test("the code's own page asks for the password chosen at sign-up", async ({ page }) => {
+    await page.goto("/verify?email=new.student%40geu.ac.in");
+    await page.getByLabel("6-digit code").fill("482915");
+    await page.getByRole("button", { name: "Verify email" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText(
+      "Enter the password you chose when you signed up.",
+    );
+  });
+
   test("the data export needs a signed-in visitor", async ({ request }) => {
     const response = await request.get("/api/account/export", {
       headers: { "Sec-Fetch-Site": "same-origin" },

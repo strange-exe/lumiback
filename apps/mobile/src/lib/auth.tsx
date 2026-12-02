@@ -50,8 +50,15 @@ interface AuthValue {
   signIn(email: string, password: string): Promise<void>;
   /** Starts a sign-up; the account exists only after verify(). */
   register(details: SignUp): Promise<Registered>;
-  /** Checks the emailed code and creates the account; true if it could also sign straight in. */
-  verify(email: string, code: string): Promise<boolean>;
+  /**
+   * Checks the emailed code, creates the account and signs in to it. Sends the password chosen
+   * at sign-up (the server creates the account only with it): the one typed here, or else the
+   * one kept in memory from register() for this address; with neither, it throws
+   * SignUpPasswordNeeded and sends nothing.
+   */
+  verify(email: string, code: string, typedPassword?: string): Promise<void>;
+  /** Whether register() kept this address's password in memory (false after a restart). */
+  hasSignUpPassword(email: string): boolean;
   resend(email: string): Promise<void>;
   signOut(): Promise<void>;
   deleteAccount(password: string): Promise<void>;
@@ -60,6 +67,17 @@ interface AuthValue {
   retry(): Promise<void>;
   /** Offline at launch: leave the kept session for the sign-in form (signIn forgets it). */
   switchAccount(): void;
+}
+
+/**
+ * verify() had no password to send: none typed, and none kept from sign-up for this address
+ * (the app restarted, or the kept one is another address's). The code screen asks for it.
+ */
+export class SignUpPasswordNeeded extends Error {
+  constructor() {
+    super("Enter the password you chose when you signed up.");
+    this.name = "SignUpPasswordNeeded";
+  }
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -104,8 +122,9 @@ function refusedSession(error: unknown): boolean {
 export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
   const [status, setStatus] = useState<Status>("loading");
   const [user, setUser] = useState<User | null>(null);
-  // Kept in memory between "create account" and "enter the code" only, so the student is signed
-  // in after verifying without typing the password again. Never written anywhere.
+  // Kept in memory between "create account" and "enter the code" only: it goes with the code
+  // (the account is created only with it) and signs the student in after verifying without
+  // typing it again. Never written anywhere, never in router params, never logged.
   const pendingPassword = useRef<{ email: string; password: string } | null>(null);
   // Developer View as: which role `user` was loaded as (null: the developer's own), and the
   // load under way, so a View as change and a screen asking at once share one request.
@@ -268,19 +287,28 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
     return result ?? { email, code_expires_in_minutes: 15 };
   }, []);
 
+  const hasSignUpPassword = useCallback(
+    (email: string) => pendingPassword.current?.email === email.trim().toLowerCase(),
+    [],
+  );
+
   const verify = useCallback(
-    async (email: string, code: string) => {
+    async (email: string, code: string, typedPassword?: string) => {
       const normalized = email.trim().toLowerCase();
+      const pending = pendingPassword.current;
+      // Audit run-17: the account is created only with the password sent here, so whoever
+      // enters the code knows it. Never one kept for another address, and never no password:
+      // the server still finishes some sign-ups on the code alone, for apps from before this.
+      const password =
+        typedPassword ?? (pending?.email === normalized ? pending.password : undefined);
+      if (password === undefined) throw new SignUpPasswordNeeded();
       await api<User>("/auth/verify-email", {
         method: "POST",
         auth: false,
-        body: { email: normalized, code: code.replace(/\s/g, "") },
+        body: { email: normalized, code: code.replace(/\s/g, ""), password },
       });
-      const pending = pendingPassword.current;
-      pendingPassword.current = null;
-      if (!pending || pending.email !== normalized) return false;
-      await signIn(normalized, pending.password);
-      return true;
+      pendingPassword.current = null; // kept through a wrong code, for the retry
+      await signIn(normalized, password);
     },
     [signIn],
   );
@@ -346,6 +374,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
       signIn,
       register,
       verify,
+      hasSignUpPassword,
       resend,
       signOut,
       deleteAccount,
@@ -359,6 +388,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
       signIn,
       register,
       verify,
+      hasSignUpPassword,
       resend,
       signOut,
       deleteAccount,

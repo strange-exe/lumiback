@@ -1,17 +1,43 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, type ReactNode } from "react";
 
 import { Field, FormError } from "@/components/ui/Field";
+import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { resendCode, verifyEmail } from "@/features/auth/actions";
+import { SIGN_UP_AGAIN_CODES, verifyErrorText } from "@/features/auth/verify-request";
 import type { FormState } from "@/lib/types";
 
 const INITIAL: FormState = { error: null };
 
-export function VerifyForm({ email }: { email: string }): ReactNode {
-  const [state, action] = useActionState(verifyEmail, INITIAL);
+interface VerifyFormProps {
+  email: string;
+  /**
+   * The password just typed into the sign-up form, kept in memory only: it goes with the code
+   * and is never put into the page. Without it (this page opened on its own, a reload, signing
+   * in to an unverified address) the form asks for it.
+   */
+  password?: string | null;
+  /** The step after sign-up: back to the filled-in form. Otherwise a link to /register. */
+  onSignUpAgain?: () => void;
+}
+
+export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps): ReactNode {
+  // With a kept password the action adds it (a client wrapper); without one the Server Action
+  // is the form's own, so the standalone page also works before (or without) its scripts.
+  const [state, action] = useActionState<FormState, FormData>(
+    password
+      ? (previous, form) => {
+          form.set("password", password);
+          return verifyEmail(previous, form);
+        }
+      : verifyEmail,
+    INITIAL,
+  );
   const [resent, resend] = useActionState(resendCode, INITIAL);
+  const startAgain = state.code != null && SIGN_UP_AGAIN_CODES.has(state.code);
   return (
     <div className="flex flex-col gap-6">
       <form action={action} className="flex flex-col gap-4" noValidate>
@@ -27,7 +53,33 @@ export function VerifyForm({ email }: { email: string }): ReactNode {
           className="tracking-[0.4em]"
           required
         />
-        <FormError message={state.error} />
+        {password ? null : (
+          <PasswordField
+            label="Password"
+            name="password"
+            autoComplete="current-password"
+            hint="The one you chose when you signed up."
+            required
+          />
+        )}
+        <FormError message={verifyErrorText(state.error, state.code, Boolean(password))} />
+        {startAgain &&
+          (onSignUpAgain ? (
+            <button
+              type="button"
+              onClick={onSignUpAgain}
+              className="min-h-11 self-start font-bold text-accent underline-offset-4 hover:underline"
+            >
+              Sign up again
+            </button>
+          ) : (
+            <Link
+              href="/register"
+              className="inline-flex min-h-11 items-center self-start font-bold text-accent underline-offset-4 hover:underline"
+            >
+              Sign up again
+            </Link>
+          ))}
         <SubmitButton pendingLabel="Checking…">Verify email</SubmitButton>
       </form>
       <form action={resend} className="flex flex-col items-center gap-1">

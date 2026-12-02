@@ -2,7 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { armSafeReturn, clearSafeReturn, safeReturnFor } from "@/gate/intent";
-import { AuthProvider, useAuth } from "@/lib/auth";
+import { AuthProvider, SignUpPasswordNeeded, useAuth } from "@/lib/auth";
 
 // Every step of signing out records itself here, so the tests can check the order.
 const mockCalls: string[] = [];
@@ -12,11 +12,20 @@ const mockStopSending = jest.fn(async () => void mockCalls.push("stopSending"));
 const mockSendingShareIds = jest.fn(async (): Promise<string[]> => []);
 // What GET /sessions/{id} says started the share: "app" (Share screen) or "outing" (safe return).
 let mockShareSource = "app";
-async function mockRecord(path: string): Promise<unknown> {
+async function mockRecord(path: string, _options?: { body?: unknown }): Promise<unknown> {
   mockCalls.push(`api ${path}`);
   return path === "/sessions/s1" ? { id: "s1", source: mockShareSource } : undefined;
 }
 const mockApi = jest.fn(mockRecord);
+// Everything written to SecureStore (where the session and the app's choices are kept).
+const mockSecureWrites: string[] = [];
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(async (key: string, value: string) => {
+    mockSecureWrites.push(`${key}=${value}`);
+  }),
+  deleteItemAsync: jest.fn(async () => undefined),
+}));
 // The provider's listener for a forced sign-out (the server refused the session).
 let mockSignedOutListener: (() => void) | null = null;
 
@@ -32,8 +41,14 @@ jest.mock("@/lib/api", () => ({
       this.status = mockStatus;
     }
   },
-  api: (path: string) => mockApi(path),
+  api: (path: string, options?: { body?: unknown }) => mockApi(path, options),
 }));
+
+/** The body of the last request to this path. */
+function bodyOf(path: string): Record<string, unknown> | undefined {
+  const calls = mockApi.mock.calls.filter(([p]) => p === path);
+  return calls.at(-1)?.[1]?.body as Record<string, unknown> | undefined;
+}
 // The refresh token the launch check finds: none by default (signed out at launch).
 let mockStoredToken: string | null = null;
 jest.mock("@/lib/session", () => ({
@@ -95,6 +110,104 @@ beforeEach(() => {
   mockShareSource = "app";
   mockStoredToken = null;
   clearSafeReturn();
+});
+
+describe("finishing a sign-up sends the password chosen for it", () => {
+  // Audit run-17: someone else could register the address again with their own password, and
+  // the student's code then created the account with it. The server now creates the account
+  // only with the password sent along with the code.
+  const SIGN_UP = {
+    name: "Riya",
+    email: " Riya@GEU.ac.in ",
+    password: " pw from sign-up ",
+    rollNo: "",
+  };
+
+  it("sends the password kept from sign-up, as typed, and signs in with it", async () => {
+    const { auth, tree } = await mount();
+    await act(async () => void (await auth.register(SIGN_UP)));
+    expect(auth.hasSignUpPassword("riya@geu.ac.in")).toBe(true);
+    await act(async () => {
+      await auth.verify("riya@geu.ac.in", "482 915");
+    });
+    expect(bodyOf("/auth/verify-email")).toEqual({
+      email: "riya@geu.ac.in",
+      code: "482915",
+      password: " pw from sign-up ",
+    });
+    expect(bodyOf("/auth/login")).toMatchObject({
+      email: "riya@geu.ac.in",
+      password: " pw from sign-up ",
+    });
+    expect(auth.hasSignUpPassword("riya@geu.ac.in")).toBe(false); // forgotten once used
+    act(() => tree.unmount());
+  });
+
+  it("sends a password typed on the code screen and signs in with it", async () => {
+    const { auth, tree } = await mount();
+    expect(auth.hasSignUpPassword("riya@geu.ac.in")).toBe(false); // the app restarted
+    await act(async () => {
+      await auth.verify("riya@geu.ac.in", "482915", " typed again ");
+    });
+    expect(bodyOf("/auth/verify-email")?.password).toBe(" typed again ");
+    expect(bodyOf("/auth/login")?.password).toBe(" typed again ");
+    act(() => tree.unmount());
+  });
+
+  it("never sends one address's sign-up password with another's code", async () => {
+    const { auth, tree } = await mount();
+    await act(async () => void (await auth.register(SIGN_UP)));
+    expect(auth.hasSignUpPassword("anna@geu.ac.in")).toBe(false);
+    await act(async () => {
+      await expect(auth.verify("anna@geu.ac.in", "482915")).rejects.toBeInstanceOf(
+        SignUpPasswordNeeded,
+      );
+    });
+    expect(bodyOf("/auth/verify-email")).toBeUndefined();
+    expect(bodyOf("/auth/login")).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
+  it("asks for the password instead of sending a code without one", async () => {
+    // The screen decided it had the password when it opened; if the kept one is gone or for
+    // another address by the time the code is sent, nothing goes out without a password.
+    const { auth, tree } = await mount();
+    await act(async () => {
+      await expect(auth.verify("riya@geu.ac.in", "482915")).rejects.toBeInstanceOf(
+        SignUpPasswordNeeded,
+      );
+    });
+    expect(bodyOf("/auth/verify-email")).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
+  it("keeps the password through a wrong code, so the retry sends it too", async () => {
+    const { ApiError } = jest.requireMock("@/lib/api");
+    const { auth, tree } = await mount();
+    await act(async () => void (await auth.register(SIGN_UP)));
+    mockApi.mockRejectedValueOnce(new ApiError(400));
+    await act(async () => {
+      await expect(auth.verify("riya@geu.ac.in", "000000")).rejects.toBeInstanceOf(ApiError);
+    });
+    await act(async () => void (await auth.verify("riya@geu.ac.in", "482915")));
+    expect(bodyOf("/auth/verify-email")?.password).toBe(" pw from sign-up ");
+    act(() => tree.unmount());
+  });
+
+  it("keeps the password in memory only: nothing is written to storage", async () => {
+    mockSecureWrites.length = 0;
+    const { auth, tree } = await mount();
+    await act(async () => void (await auth.register(SIGN_UP)));
+    mockApi.mockImplementation(async (path: string, options?: { body?: unknown }) => {
+      if (path === "/auth/verify-email") throw new Error("offline");
+      return mockRecord(path, options);
+    });
+    await act(async () => {
+      await expect(auth.verify("riya@geu.ac.in", "482915")).rejects.toThrow("offline");
+    });
+    expect(mockSecureWrites.join(" ")).not.toContain("pw from sign-up");
+    act(() => tree.unmount());
+  });
 });
 
 describe("the launch check", () => {
