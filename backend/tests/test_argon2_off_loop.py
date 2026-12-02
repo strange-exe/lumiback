@@ -296,8 +296,11 @@ def test_sign_ups_registered_again_hold_no_connection_while_comparing_passwords(
     client, monkeypatch
 ):
     """Registering over a live sign-up compares the new password with the one it held (Argon2):
-    the read that found it is ended first."""
-    for i in range(3):
+    the read that found it is ended first. Each register hashes before it compares, on the
+    same pool: more requests than MAX_AT_ONCE could have their gated comparisons fill the pool
+    before a later request's hash runs, and that request would never reach the gate."""
+    count = passwords.MAX_AT_ONCE
+    for i in range(count):
         assert _sign_up(client, f"s{i}@geu.ac.in", NEW).status_code == 202
     held, responses = _while_waiting(
         client,
@@ -311,11 +314,11 @@ def test_sign_ups_registered_again_hold_no_connection_while_comparing_passwords(
                 {"name": "Maya", "email": f"s{i}@geu.ac.in", "password": PASSWORD},
                 None,
             )
-            for i in range(3)
+            for i in range(count)
         ],
     )
     assert held == 0
-    assert [r.status_code for r in responses] == [202] * 3
+    assert [r.status_code for r in responses] == [202] * count
 
 
 def test_verifying_with_a_password_holds_no_connection_while_argon2_waits(client, monkeypatch):
