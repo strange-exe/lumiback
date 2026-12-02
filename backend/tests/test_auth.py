@@ -12,7 +12,7 @@ from sqlalchemy import text
 from app.schemas import ContactsIn, HostelContactIn, HostelIn
 from app.security.tokens import create_access_token
 from tests.conftest import FAKE_SECRET
-from tests.helpers import PASSWORD, auth_header, login, register
+from tests.helpers import PASSWORD, auth_header, from_ip, last_code, login, register
 
 # ---------- registration ----------
 
@@ -176,14 +176,24 @@ def test_validation_errors_never_echo_submitted_values(client):
     assert all(set(e) <= {"type", "loc", "msg"} for e in r.json()["detail"])
 
 
-def test_register_is_rate_limited_per_ip(client, clock):
-    for i in range(5):
-        register(client, f"u{i}@example.com")
+REGISTER_TRIES_PER_IP = 300  # app.api.auth.REGISTER_PER_IP: sign-up tries per IP per hour
+
+
+def test_register_is_rate_limited_per_ip(client, clock, breaches):
+    # A breached password is refused after the per-IP count (and before any hashing or email),
+    # so these tries are cheap and still count: sized for a hostel's sign-up hour on one NAT.
+    breaches.breached.add(PASSWORD)
+    for i in range(REGISTER_TRIES_PER_IP):
+        r = client.post(
+            "/auth/register", json={"name": "X", "email": f"u{i}@example.com", "password": PASSWORD}
+        )
+        assert r.status_code == 422, (i, r.text)
     r = client.post(
-        "/auth/register", json={"name": "X", "email": "u9@example.com", "password": PASSWORD}
+        "/auth/register", json={"name": "X", "email": "u99@example.com", "password": PASSWORD}
     )
     assert r.status_code == 429
-    assert int(r.headers["Retry-After"]) > 0
+    assert r.json()["detail"] == "Too many attempts. Try again later."
+    assert 0 < int(r.headers["Retry-After"]) <= 3600
 
 
 # ---------- login ----------
@@ -255,8 +265,11 @@ def test_lockout_looks_the_same_for_unknown_emails(client):
     assert known.json() == unknown.json()
 
 
+IP_ACCOUNTS = 50  # app.api.auth.LOGIN_ACCOUNTS_PER_IP: accounts one IP may get wrong per 15 min
+
+
 def test_login_is_rate_limited_per_ip_across_emails(client, clock):
-    for i in range(20):
+    for i in range(IP_ACCOUNTS):
         client.post("/auth/login", json={"email": f"x{i}@example.com", "password": "whatever-1"})
     r = client.post("/auth/login", json={"email": "new@example.com", "password": "whatever-1"})
     assert r.status_code == 429
@@ -270,9 +283,129 @@ def test_right_passwords_do_not_use_up_the_ip_limit(client, clock):
     for _ in range(13):  # 26 right passwords from the IP, under each account's own cap
         assert login(client, "a@example.com")
         assert login(client, "b@example.com")
-    for i in range(20):
-        assert _wrong(client, f"x{i}@example.com").status_code == 401  # all 20 still allowed
+    for i in range(IP_ACCOUNTS):
+        assert _wrong(client, f"x{i}@example.com").status_code == 401  # all still allowed
     assert _wrong(client, "y@example.com").status_code == 429
+
+
+# A campus puts thousands of students behind a few NAT addresses. Addresses with no account
+# stand in for most students below: sign-in answers them exactly like a wrong password (and
+# sign-ups are limited per IP), so the per-IP limit can't tell them apart either.
+
+
+def test_students_mistyping_once_behind_one_ip_do_not_block_the_next(client, clock):
+    register(client, "next@example.com")
+    for i in range(25):  # 25 different students, one typo each, none signed in yet
+        assert _wrong(client, f"student{i}@example.com").status_code == 401
+    assert login(client, "next@example.com")  # the 26th student signs in fine
+
+
+def test_a_students_own_typos_count_once_and_signing_in_takes_them_back(client, clock):
+    register(client, "s@example.com")
+    for i in range(IP_ACCOUNTS - 1):
+        assert _wrong(client, f"x{i}@example.com").status_code == 401
+    for _ in range(3):  # three typos, one account: the IP's last place, taken once
+        assert _wrong(client, "s@example.com").status_code == 401
+    assert _wrong(client, "y@example.com").status_code == 429  # the IP is full for new accounts
+    # A student already counted may still try again (their own account's limit applies), and
+    # the right password shows the typos weren't guesses: the place goes back to the IP.
+    assert login(client, "s@example.com")
+    assert _wrong(client, "y@example.com").status_code == 401
+    assert _wrong(client, "z@example.com").status_code == 429
+
+
+def test_one_account_hammered_from_one_ip_still_locks(client, clock):
+    register(client, "a@example.com")
+    for _ in range(4):
+        assert _wrong(client).status_code == 401
+    assert _wrong(client).json()["detail"]["code"] == "login_locked"  # the 5th in a row
+    right = client.post("/auth/login", json={"email": "a@example.com", "password": PASSWORD})
+    assert right.status_code == 429
+    assert right.json()["detail"]["code"] == "login_locked"
+    # The account's limit is what stops guessing it; the IP counted it once, not 5 times.
+    for i in range(IP_ACCOUNTS - 1):
+        assert _wrong(client, f"x{i}@example.com").status_code == 401
+    assert _wrong(client, "y@example.com").status_code == 429
+
+
+def test_spraying_many_accounts_from_one_ip_is_still_throttled(client, clock):
+    register(client, "victim@example.com")
+    for i in range(IP_ACCOUNTS):  # one guess each on many accounts: the per-account limit
+        assert _wrong(client, f"x{i}@example.com").status_code == 401  # never fires
+    r = _wrong(client, "y@example.com")
+    assert r.status_code == 429
+    assert r.json()["detail"] == "Too many attempts. Try again later."
+    assert 0 < int(r.headers["Retry-After"]) <= 15 * 60
+    # Checked before the password, so the right one is refused too: no guess gets through.
+    right = client.post("/auth/login", json={"email": "victim@example.com", "password": PASSWORD})
+    assert right.status_code == 429
+    for i in range(IP_ACCOUNTS):  # going back over accounts already tried adds no account
+        assert _wrong(client, f"x{i}@example.com").status_code == 401
+    assert _wrong(client, "y@example.com").status_code == 429
+    clock.advance(15 * 60 + 1)  # the window passes
+    assert login(client, "victim@example.com")
+
+
+IP_WRONG_PASSWORDS = 100  # app.api.auth.LOGIN_FAILURES_PER_IP: wrong passwords per IP per 15 min
+
+
+def test_one_ip_can_lock_out_at_most_twenty_named_students(client, clock):
+    """5 wrong passwords lock an account for 15 minutes. Counting accounts alone (50 per IP)
+    would let one IP spend 5 on each of 50 chosen students and keep all 50 locked out; the
+    IP's total of wrong passwords stops it after 100 / 5 = 20."""
+    register(client, "victim@example.com")
+    for i in range(IP_WRONG_PASSWORDS // 5):
+        for _ in range(4):
+            assert _wrong(client, f"s{i}@example.com").status_code == 401
+        assert _wrong(client, f"s{i}@example.com").json()["detail"]["code"] == "login_locked"
+    r = _wrong(client, "victim@example.com")  # the 21st student is never tried
+    assert r.status_code == 429
+    assert r.json()["detail"] == "Too many attempts. Try again later."  # not a lockout
+    assert 0 < int(r.headers["Retry-After"]) <= 15 * 60
+    assert _wrong(client, "s0@example.com").status_code == 429  # nor any account counted
+    # The victim's own account was never touched: they sign in from their phone's network.
+    elsewhere = client.post(
+        "/auth/login",
+        json={"email": "victim@example.com", "password": PASSWORD},
+        headers=from_ip(client, "198.51.100.20"),
+    )
+    assert elsewhere.status_code == 200, elsewhere.text
+    clock.advance(15 * 60 + 1)  # the window passes: the IP may try again
+    assert _wrong(client, "y@example.com").status_code == 401
+
+
+def test_students_who_mistype_and_then_sign_in_never_add_up(client, clock):
+    """Behind one campus IP, more wrong passwords than the IP's total, from fewer students than
+    its account count: each right password gives that student's typos back."""
+    students = [f"s{i}@example.com" for i in range(35)]
+    for email in [*students, "next@example.com"]:
+        register(client, email)
+    for email in students:  # 35 students x 3 typos = 105 wrong passwords from one IP
+        for _ in range(3):
+            assert _wrong(client, email).status_code == 401
+        assert login(client, email)
+    assert login(client, "next@example.com")
+    assert _wrong(client, "new@example.com").status_code == 401  # nothing is left counted
+
+
+def test_a_password_reset_gives_a_students_typos_back_to_the_ip(client, clock):
+    """A student who forgot their password mistypes it, then resets it from the same network:
+    that proves the typos were theirs, like signing in does."""
+    register(client, "s@example.com")
+    for _ in range(3):
+        assert _wrong(client, "s@example.com").status_code == 401
+    for i in range(24):  # 3 + 24 x 4 + 1 = the IP's 100 wrong passwords, from 26 accounts
+        for _ in range(4):
+            assert _wrong(client, f"x{i}@example.com").status_code == 401
+    assert _wrong(client, "y@example.com").status_code == 401
+    assert _wrong(client, "z@example.com").status_code == 429
+    assert client.post("/auth/forgot-password", json={"email": "s@example.com"}).status_code == 202
+    body = {"email": "s@example.com", "code": last_code(client, "s@example.com")}
+    r = client.post("/auth/reset-password", json={**body, "password": "lantern-by-the-gate-42"})
+    assert r.status_code == 204, r.text
+    for _ in range(3):  # s@'s three places are back
+        assert _wrong(client, "z@example.com").status_code == 401
+    assert _wrong(client, "z@example.com").status_code == 429
 
 
 def test_sign_ins_to_one_account_are_bounded_even_with_the_right_password(client, clock):
@@ -298,7 +431,7 @@ def test_tries_on_a_locked_email_do_not_use_up_the_ip_limit(client, clock):
         _wrong(client)
     for _ in range(30):
         assert _wrong(client).json()["detail"]["code"] == "login_locked"
-    for i in range(15):  # 5 + 15 = the 20 failures the IP may have
+    for i in range(IP_ACCOUNTS - 1):  # a@ is one account, however often it was tried
         assert _wrong(client, f"x{i}@example.com").status_code == 401
     assert _wrong(client, "y@example.com").status_code == 429
 
@@ -361,8 +494,83 @@ def test_token_of_deleted_user_rejected(client, db):
 # ---------- refresh tokens (A10) ----------
 
 
-def _refresh(client, token: str):
-    return client.post("/auth/refresh", json={"refresh_token": token})
+def _refresh(client, token: str, headers: dict[str, str] | None = None):
+    return client.post("/auth/refresh", json={"refresh_token": token}, headers=headers)
+
+
+def _renewed(client, token: str) -> str:
+    r = _refresh(client, token)
+    assert r.status_code == 200, r.text
+    return r.json()["refresh_token"]
+
+
+def test_everyone_signed_in_behind_one_campus_ip_can_renew(client, clock):
+    """Every app renews its 15-minute access token, so one campus NAT carries hundreds of
+    renewals a minute (30 a minute per IP used to sign the campus out). A live sign-in's renewal
+    is counted per sign-in and per account, never against the IP."""
+    register(client, "a@example.com")
+    register(client, "b@example.com")
+    devices = [login(client, e)["refresh_token"] for e in ["a@example.com", "b@example.com"] * 10]
+    for _ in range(4):  # 20 signed-in devices x 4 = 80 renewals in one minute, one IP
+        devices = [_renewed(client, t) for t in devices]
+
+
+RENEWALS_PER_SIGN_IN = 20  # app.api.auth.RENEW_PER_SIGN_IN: per hour (an app needs about 4)
+RENEWALS_PER_USER = 60  # app.api.auth.RENEW_PER_USER: per hour, across all of one's sign-ins
+
+
+def test_one_sign_in_cannot_renew_without_bound(client, clock):
+    """Token abuse: a script holding one live sign-in can't spin it round (each renewal writes
+    a token row, kept 37 days), from any IP. A real app renews about once in 15 minutes."""
+    register(client, "a@example.com")
+    token = login(client, "a@example.com")["refresh_token"]
+    for _ in range(RENEWALS_PER_SIGN_IN):
+        token = _renewed(client, token)
+    r = _refresh(client, token, from_ip(client, "198.51.100.31"))  # a new IP doesn't help
+    assert r.status_code == 429
+    assert r.json()["detail"] == "Too many attempts. Try again later."
+    assert 0 < int(r.headers["Retry-After"]) <= 3600
+    other = login(client, "a@example.com")["refresh_token"]  # another sign-in has its own
+    assert _renewed(client, other)
+    clock.advance(3601)
+    assert _renewed(client, token)  # refused before rotating: the token wasn't spent
+
+
+def test_one_account_cannot_renew_without_bound_across_sign_ins(client, clock):
+    """Signing in again for a fresh sign-in (20 tries per 15 minutes) doesn't lift the bound:
+    one account's renewals are capped across every sign-in it has."""
+    register(client, "a@example.com")
+    register(client, "b@example.com")
+    sign_ins = [login(client, "a@example.com")["refresh_token"] for _ in range(4)]
+    renewals = 0
+    for i, token in enumerate(sign_ins[:3]):
+        for _ in range(RENEWALS_PER_SIGN_IN):
+            token = _renewed(client, token)
+            renewals += 1
+        sign_ins[i] = token
+    assert renewals == RENEWALS_PER_USER
+    r = _refresh(client, sign_ins[3])  # a sign-in never renewed: the account is at its cap
+    assert r.status_code == 429
+    assert 0 < int(r.headers["Retry-After"]) <= 3600
+    assert _renewed(client, login(client, "b@example.com")["refresh_token"])  # others unaffected
+    clock.advance(3601)
+    assert _renewed(client, sign_ins[3])
+
+
+def test_refused_refresh_tokens_are_limited_per_ip_but_live_ones_still_renew(client, clock):
+    register(client, "a@example.com")
+    live = login(client, "a@example.com")["refresh_token"]
+    for i in range(60):  # 60 refused tokens a minute: far more than real apps ever send
+        assert _refresh(client, f"not-a-token-{i}").status_code == 401
+    r = _refresh(client, "not-a-token-x")
+    assert r.status_code == 429
+    assert r.json()["detail"] == "Too many attempts. Try again later."
+    assert 0 < int(r.headers["Retry-After"]) <= 60
+    # Someone sending junk from the campus IP can't sign everyone else there out.
+    assert _refresh(client, live).status_code == 200
+    assert _refresh(client, "not-a-token-y", from_ip(client, "198.51.100.30")).status_code == 401
+    clock.advance(61)
+    assert _refresh(client, "not-a-token-z").status_code == 401
 
 
 def test_refresh_tokens_are_stored_hashed(client, db):

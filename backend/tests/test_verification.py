@@ -39,6 +39,17 @@ def test_only_allowed_domains_can_register(client):
     assert _register(client, "riya@notgeu.ac.in").status_code == 422
 
 
+def test_university_addresses_with_a_plus_tag_cannot_register(client):
+    """riya+1@geu.ac.in delivers to riya@geu.ac.in: one inbox gets one account (owner,
+    2026-12-02). Refused before any limit or email, and nothing is sent."""
+    for email in ("riya+1@geu.ac.in", "Riya+x@GEU.AC.IN"):
+        r = _register(client, email)
+        assert r.status_code == 422, email
+        assert r.json()["detail"] == "Use your university address without a + tag."
+    assert client.app.state.mailer.outbox == []
+    assert _register(client).status_code == 202  # the plain address still works
+
+
 def test_listed_test_address_and_its_aliases_can_register(client):
     for email in ("tester@gmail.com", "tester+second@gmail.com"):
         r = _register(client, email)
@@ -167,7 +178,10 @@ def test_resend_is_rate_limited_per_email(client):
 def test_verify_failures_are_rate_limited_per_ip(client):
     for i in range(4):
         _register(client, f"s{i}@geu.ac.in")
-    attempts = [_verify(client, f"s{i % 4}@geu.ac.in", "000000") for i in range(21)]
+    # 200 an hour per IP (app.api.auth.VERIFY_FAILURES_PER_IP), sized for a campus NAT; each
+    # code's own 5 tries are what stop guessing it (test_campus_limits.py).
+    attempts = [_verify(client, f"s{i % 4}@geu.ac.in", "000000") for i in range(201)]
+    assert {a.status_code for a in attempts[:-1]} == {400}
     assert attempts[-1].status_code == 429
 
 

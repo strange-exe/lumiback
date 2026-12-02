@@ -1,8 +1,8 @@
 """Password hashing (Argon2id) and strength rules."""
 
 import asyncio
-import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -89,28 +89,24 @@ def needs_rehash(password_hash: str) -> bool:
 
 # Argon2 takes tens of milliseconds of CPU on purpose. The app calls these, so that work runs in
 # a thread and never stalls the event loop (every other request on the worker) while it runs.
-
-
 #
-# Each run also takes 64 MiB, and the thread pool has up to 32 threads: a burst of sign-ins
-# could ask for 2 GB on a 512 MB instance. At most MAX_AT_ONCE run together per process; the
-# rest wait in their threads (waiting takes no memory). A thread lock, not an asyncio one, so
-# it holds whichever event loop the request came from (audit run-16).
+# Each run also takes 64 MiB: a burst of sign-ins, one run per thread, could ask for 2 GB on a
+# 512 MB instance. So Argon2 has a pool of its own with MAX_AT_ONCE threads per process, and the
+# rest wait as queued work items, holding no thread (audit run-17: waiting inside the default
+# pool, as asyncio.to_thread did, a burst could hold every thread that email sends and DNS
+# lookups share). The pool belongs to no event loop, so the cap holds for whichever loop a
+# request runs on (audit run-16). Callers end their database transaction before waiting here.
 MAX_AT_ONCE = 2
-_running = threading.BoundedSemaphore(MAX_AT_ONCE)
+_argon2 = ThreadPoolExecutor(max_workers=MAX_AT_ONCE, thread_name_prefix="argon2")
 
 
-def _one_at_a_time[**P, R](work: Callable[P, R]) -> Callable[P, R]:
-    def run(*args: P.args, **kwargs: P.kwargs) -> R:
-        with _running:
-            return work(*args, **kwargs)
-
-    return run
+async def _run[*Ts, R](work: Callable[[*Ts], R], *args: *Ts) -> R:
+    return await asyncio.get_running_loop().run_in_executor(_argon2, work, *args)
 
 
 async def hash_password_async(password: str) -> str:
-    return await asyncio.to_thread(_one_at_a_time(hash_password), password)
+    return await _run(hash_password, password)
 
 
 async def verify_password_async(password_hash: str | None, password: str) -> bool:
-    return await asyncio.to_thread(_one_at_a_time(verify_password), password_hash, password)
+    return await _run(verify_password, password_hash, password)

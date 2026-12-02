@@ -20,6 +20,8 @@ from app.api.deps import (
     enforce,
     too_many,
 )
+from app.config import Settings
+from app.email import Email, Mailer
 from app.models import LinkPurpose, SessionStatus, ShareSession, ShareViewer, User
 from app.realtime import AccessChanged
 from app.schemas import (
@@ -42,7 +44,7 @@ from app.schemas import (
 )
 from app.security.breached import BREACHED
 from app.security.passwords import hash_password_async, needs_rehash, verify_password_async
-from app.security.rate_limit import Limit, RateLimited
+from app.security.rate_limit import Limit, RateLimited, RateLimiter
 from app.security.tokens import ACCESS_TTL, InvalidToken, create_access_token
 from app.services import (
     account_links,
@@ -52,27 +54,109 @@ from app.services import (
     refresh_tokens,
     verification,
 )
+from app.services.safe_return import canonical_address
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-REGISTER_PER_IP = Limit(max_hits=5, window_seconds=3600)
-# Wrong passwords only: a hostel network can put every student behind one IP, so right ones
-# must never use this up.
-LOGIN_FAILURES_PER_IP = Limit(max_hits=20, window_seconds=900)
+# ---------- rate limits ----------
+#
+# A campus puts thousands of students behind a few NAT addresses (phone carriers share theirs
+# too), so a per-IP limit sized for one person turns the whole campus away (owner, 2026-12-01).
+# Each endpoint's main guard is therefore per account, per address, per code or sign-in, or
+# for the whole service, and its per-IP limit is sized for a campus NAT. What each one stops:
+#
+# - Sign-in (login): guessing one account stops at 5 wrong passwords (LOGIN_FAILURES_PER_EMAIL,
+#   then login_locked for 15 minutes). Per IP, LOGIN_ACCOUNTS_PER_IP counts the accounts it got
+#   a password wrong for (spraying a few guesses over many accounts, as in credential stuffing,
+#   which no per-account limit sees) and LOGIN_FAILURES_PER_IP its wrong passwords in all (so
+#   one IP can lock out at most 100 / 5 = 20 chosen students per 15 minutes; counting accounts
+#   alone let it lock 50). A right password, or a password reset, gives that account's typos
+#   back, so students who mistype and then get in never add up. Tries on an account already
+#   locked are given back too: no password is checked.
+# - Sign-up, new code, forgot password: each sends an email. Per address, 3 per 15 minutes of
+#   each kind; and one IP can have at most 10 a day sent to one inbox (EMAILS_PER_INBOX, with
+#   plus tags and case counted as the same inbox: Microsoft 365 delivers riya+1@ to riya@).
+#   Per inbox and IP, not per inbox: a cap on every IP together is one anyone can fill, and 10
+#   forgot-password requests would then keep a student from resetting a locked account for a
+#   day. Someone on the student's own network still can (the student can switch to mobile
+#   data, or ask the office for a set-password link, which isn't counted); from elsewhere, an
+#   inbox gets at most 10 a day per IP, within the service's budget.
+#   For the whole service, settings.auth_emails_per_day bounds what really gets sent (the
+#   provider's quota, which safety alerts share), and one IP may use
+#   settings.auth_emails_per_ip_per_day of it (default half), so no single address can stop
+#   everyone's sign-up emails for a day. A daily share, no hourly one: any hourly share big
+#   enough for one hostel's sign-up session is the daily one again. But a hostel on its Wi-Fi
+#   is one IP, and at the free plan's 80 a day half is 40, under the ~80 a day the staged
+#   rollout signs up (owner, 2026-12-02): on a rollout day, raise the IP's share (an owner
+#   decision; students on mobile data come from other IPs). Only emails really sent count.
+#   A spent service or IP budget is checked before any try is counted and gets the answer the
+#   provider's own refusal gets (EMAIL_NOT_SENT, a 503, with Retry-After): it is a quota, so
+#   the retries its "try again in a minute" asks for use none of the student's tries. It is
+#   the same answer whether or not an email would have gone out. (Budgets fill only when
+#   emails go out, and forgot-password sends only to accounts, so how fast a 503 or an inbox's
+#   429 arrives can hint that an account exists; "already registered" says so outright.) An
+#   inbox past its own cap gets the usual 429. The per-IP request limits only bound the work
+#   (an Argon2 hash per sign-up, a lookup per request), sized for a hostel's sign-up hour; a
+#   breached password (422) counts there too, but the local password rules' 422s are answered
+#   before any limit, and 300 an hour is far more than a day's email budget lets sign up, so
+#   retries can't crowd out a hostel's sign-ups.
+# - "Email already registered" (409) says an account exists, so per IP at most 20 addresses an
+#   hour get it (TAKEN_PER_IP: every address is counted atomically before its lookup and given
+#   back if it has no account, so a burst sent at once gets no more, and past the limit every
+#   address gets the same 429): a script walking roll numbers is stopped, while a student who
+#   taps Create account again (an imported student, or yesterday's sign-up) counts once.
+# - Codes typed in (verify, reset): each code allows 5 tries, and one IP can have at most 10
+#   codes a day sent to one inbox: 50 guesses at a student's code (1 in 20,000). From many IPs,
+#   the service's email budget caps the codes: at most 80 a day for everyone together at the
+#   default, 400 guesses (1 in 2,500), and spending it stops every sign-in email that day. The
+#   per-IP failure limits are a bound on the work, not on guessing.
+# - Set-password links: 32 random bytes, unguessable; the per-IP failure limit bounds the work.
+# - Refresh: a live sign-in's renewal is counted per sign-in and per account, never per IP (a
+#   campus NAT carries every student's renewals), which bounds the token rows each account can
+#   write (each renewal writes one, kept 37 days). Tokens that aren't live are counted per IP.
+#   No per-IP ceiling on live renewals: the app reads a refused renewal as being offline, so a
+#   ceiling must sit above what a campus NAT's devices send (2,000 students renewing about 4
+#   times an hour each: 8,000 an hour), and N accounts renew at most 60 x N times an hour
+#   between them (RENEW_PER_USER), so such a ceiling only stops someone holding over a hundred
+#   accounts. Each account takes a sign-up code from the day's email budget (80 for the whole
+#   service at the default), so that takes days of spending every sign-up email. Sign-up
+#   refuses plus tags on the university domain (owner, 2026-12-02), so one inbox holds one
+#   account.
+#
+# Left open: someone on a campus network can still use up its per-IP limits (fill the IP's
+# login count with made-up addresses, or its "already registered" answers) and turn the rest of
+# that network away for the window; any per-IP limit allows that. Sign-ins are counted on the
+# IP before the password is checked (so a burst can't pass the caps), and Argon2 runs two at a
+# time: if 50 students on one NAT are waiting for their check at once, the next one is turned
+# away until the queue drains, right password or not. Counting only after the check would let
+# a burst of wrong passwords past the 20-student bound: an owner decision, not made here.
+# Requests refused for a spent email budget are not limited per IP (a few indexed counts
+# each, no hash, no email). IPv6 addresses are counted one by one (not grouped by /64: a
+# campus IPv6 network is often one /64, so grouping would bring the shared-address lockout
+# back), so someone with many addresses gets around per-IP limits; the per-account,
+# per-address and service-wide limits still hold.
+REGISTER_PER_IP = Limit(max_hits=300, window_seconds=3600)
+REGISTER_PER_EMAIL = Limit(max_hits=3, window_seconds=900)
+TAKEN_PER_IP = Limit(max_hits=20, window_seconds=3600)
+EMAILS_PER_INBOX = Limit(max_hits=10, window_seconds=24 * 3600)
+LOGIN_ACCOUNTS_PER_IP = Limit(max_hits=50, window_seconds=900)
+LOGIN_FAILURES_PER_IP = Limit(max_hits=100, window_seconds=900)
 LOGIN_FAILURES_PER_EMAIL = Limit(max_hits=5, window_seconds=900)
 # Every try on one account, right or wrong, never taken back: without it one account's own
 # password could drive unlimited sign-ins, each an Argon2 run and a new refresh token (audit
 # run-16). Far above what a person needs; an address with no account is counted the same.
 LOGIN_TRIES_PER_EMAIL = Limit(max_hits=20, window_seconds=900)
-REFRESH_PER_IP = Limit(max_hits=30, window_seconds=60)
-VERIFY_FAILURES_PER_IP = Limit(max_hits=20, window_seconds=3600)
+REFUSED_REFRESH_PER_IP = Limit(max_hits=60, window_seconds=60)
+RENEW_PER_SIGN_IN = Limit(max_hits=20, window_seconds=3600)  # an app renews about 4 an hour
+RENEW_PER_USER = Limit(max_hits=60, window_seconds=3600)  # across all of one's sign-ins
+VERIFY_FAILURES_PER_IP = Limit(max_hits=200, window_seconds=3600)
 RESEND_PER_EMAIL = Limit(max_hits=3, window_seconds=900)
-RESEND_PER_IP = Limit(max_hits=10, window_seconds=3600)
+RESEND_PER_IP = Limit(max_hits=200, window_seconds=3600)
 DELETE_FAILURES_PER_USER = Limit(max_hits=5, window_seconds=3600)
 FORGOT_PER_EMAIL = Limit(max_hits=3, window_seconds=900)
-FORGOT_PER_IP = Limit(max_hits=10, window_seconds=3600)
-RESET_FAILURES_PER_IP = Limit(max_hits=20, window_seconds=3600)
-LINK_FAILURES_PER_IP = Limit(max_hits=20, window_seconds=3600)
+FORGOT_PER_IP = Limit(max_hits=200, window_seconds=3600)
+RESET_FAILURES_PER_IP = Limit(max_hits=200, window_seconds=3600)
+LINK_FAILURES_PER_IP = Limit(max_hits=200, window_seconds=3600)
 DEVICE_SIGN_OUTS = Limit(max_hits=30, window_seconds=3600)
 # Wrong current passwords: a stolen session can't guess its way to a new password.
 CHANGE_FAILURES_PER_USER = Limit(max_hits=5, window_seconds=3600)
@@ -131,6 +215,67 @@ EMAIL_NOT_SENT = HTTPException(
 )
 
 
+INBOX_BUDGET = "email:to"
+
+
+def _email_budgets(settings: Settings, to: str, ip: str) -> list[tuple[str, str, Limit]]:
+    """What a sign-in email to this address, asked for from this IP, counts against."""
+    day = 24 * 3600
+    per_day = settings.auth_emails_per_day
+    per_ip = settings.auth_emails_per_ip_per_day or per_day // 2
+    return [
+        # One inbox (plus tags and case are the same inbox), from one IP. See the notes above.
+        (INBOX_BUDGET, f"{canonical_address(to)} {ip}", EMAILS_PER_INBOX),
+        ("email:ip", ip, Limit(max_hits=per_ip, window_seconds=day)),
+        ("email:all", "", Limit(max_hits=per_day, window_seconds=day)),
+    ]
+
+
+def _budget_refusal(e: RateLimited) -> HTTPException:
+    """An inbox past its own cap was asked for too often: the usual 429. A spent service or IP
+    budget is a quota, not anyone's tries: the answer the provider's own refusal gets."""
+    if e.scope == INBOX_BUDGET:
+        return too_many(e)
+    return HTTPException(
+        EMAIL_NOT_SENT.status_code,
+        detail=EMAIL_NOT_SENT.detail,
+        headers={"Retry-After": str(e.retry_after)},
+    )
+
+
+async def _check_email_budgets(limiter: RateLimiter, settings: Settings, to: str, ip: str) -> None:
+    """Before anything is looked up: a spent budget refuses every request alike, whether or not
+    an email would have gone out (counted only when one does: _CountedMailer)."""
+    try:
+        for scope, key, limit in _email_budgets(settings, to, ip):
+            await limiter.check(scope, key, limit)
+    except RateLimited as e:
+        raise _budget_refusal(e) from None
+
+
+class _CountedMailer:
+    """The public sign-in endpoints' mailer: each email is counted against its budgets as it
+    goes out (atomically, so a burst can't pass them together), and given back if it didn't
+    go. A refusal raises RateLimited, which the services pass on as EmailNotSent's cause."""
+
+    def __init__(self, mailer: Mailer, limiter: RateLimiter, settings: Settings, ip: str):
+        self._mailer, self._limiter, self._settings, self._ip = mailer, limiter, settings, ip
+
+    async def send(self, email: Email) -> None:
+        hits = await self._limiter.hit_all(_email_budgets(self._settings, email.to, self._ip))
+        try:
+            await self._mailer.send(email)
+        except Exception:
+            await self._limiter.undo(hits)
+            raise
+
+
+def _not_sent(e: Exception) -> HTTPException:
+    if isinstance(e.__cause__, RateLimited):  # a budget ran out between the check and the send
+        return _budget_refusal(e.__cause__)
+    return EMAIL_NOT_SENT
+
+
 @router.post("/register", status_code=status.HTTP_202_ACCEPTED)
 async def register(
     body: RegisterIn,
@@ -145,18 +290,48 @@ async def register(
     (POST /auth/verify-email); until then nothing about this person is kept beyond 15 minutes."""
     if not verification.email_allowed(body.email, settings):
         raise _domain_error(settings)
-    await enforce(limiter, "register:ip", client_ip(request), REGISTER_PER_IP)
+    if verification.plus_tagged_university_address(body.email, settings):
+        # riya+1@ delivers to riya@: one inbox, one account (owner, 2026-12-02). Listed test
+        # addresses keep their aliases.
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Use your university address without a + tag.",
+        )
+    ip = client_ip(request)
+    # A spent budget first: it is a quota, so the retries it causes use none of the tries below.
+    await _check_email_budgets(limiter, settings, body.email, ip)
+    await enforce(limiter, "register:ip", ip, REGISTER_PER_IP)
+    taken_scope = limiter.scope_for("register-taken", ip)
+    try:  # checked first, so an IP past it gets nothing more (no breached-password lookups)
+        await limiter.check_distinct(taken_scope, body.email, TAKEN_PER_IP)
+    except RateLimited as e:
+        raise too_many(e) from None
     # After the rate limit, so the endpoint can't be used to run lookups in bulk.
     if await breaches.is_breached(body.password):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Password {BREACHED}")
+    await enforce(limiter, "register:email", body.email, REGISTER_PER_EMAIL)
+    # Registration necessarily reveals that an email exists; TAKEN_PER_IP keeps that from being
+    # usable as a bulk lookup. Every address is counted before it is looked up, atomically, and
+    # given back right after if it has no account: past the limit every address gets the same
+    # 429, taken or not, even in a burst that all passed the check above (audit run-17: counting
+    # only taken ones made that 429 itself say "taken").
     try:
-        await verification.start(session, body, settings.code_pepper.get_secret_value(), mailer)
-    except verification.AlreadyRegistered:
-        # Registration necessarily reveals that an email exists; the per-IP limit above
-        # keeps that from being usable as a bulk lookup.
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="Email already registered") from None
-    except verification.EmailNotSent:
-        raise EMAIL_NOT_SENT from None
+        taken_hit = await limiter.hit_distinct(taken_scope, body.email, TAKEN_PER_IP)
+    except RateLimited as e:
+        raise too_many(e) from None
+    try:
+        taken = await verification.is_registered(session, body.email)
+    except Exception:
+        await limiter.undo(taken_hit)  # not looked up: not an answer
+        raise
+    if taken:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Email already registered")
+    await limiter.undo(taken_hit)
+    counted = _CountedMailer(mailer, limiter, settings, ip)
+    try:
+        await verification.start(session, body, settings.code_pepper.get_secret_value(), counted)
+    except verification.EmailNotSent as e:
+        raise _not_sent(e) from None
     minutes = int(verification.CODE_TTL.total_seconds() // 60)
     return RegisteredOut(email=body.email, code_expires_in_minutes=minutes)
 
@@ -197,12 +372,15 @@ async def resend_verification(
 ) -> Response:
     """202 whether or not a sign-up is pending: the response never says which emails exist."""
     email = body.email.lower()
-    await enforce(limiter, "resend:ip", client_ip(request), RESEND_PER_IP)
+    ip = client_ip(request)
+    await _check_email_budgets(limiter, settings, email, ip)  # first: see register
+    await enforce(limiter, "resend:ip", ip, RESEND_PER_IP)
     await enforce(limiter, "resend:email", email, RESEND_PER_EMAIL)
+    counted = _CountedMailer(mailer, limiter, settings, ip)
     try:
-        await verification.resend(session, email, settings.code_pepper.get_secret_value(), mailer)
-    except verification.EmailNotSent:
-        raise EMAIL_NOT_SENT from None
+        await verification.resend(session, email, settings.code_pepper.get_secret_value(), counted)
+    except verification.EmailNotSent as e:
+        raise _not_sent(e) from None
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
@@ -218,8 +396,11 @@ async def forgot_password(
     """Emails a reset code if a verified account uses this address. Always 202: the response
     never says which emails have accounts."""
     email = body.email.lower()
-    await enforce(limiter, "forgot:ip", client_ip(request), FORGOT_PER_IP)
+    ip = client_ip(request)
+    await _check_email_budgets(limiter, settings, email, ip)  # first: see register
+    await enforce(limiter, "forgot:ip", ip, FORGOT_PER_IP)
     await enforce(limiter, "forgot:email", email, FORGOT_PER_EMAIL)
+    mailer = _CountedMailer(mailer, limiter, settings, ip)  # both emails below are counted
     pepper = settings.code_pepper.get_secret_value()
     # An imported student who lost (or let expire) their set-up email gets a fresh one: they
     # have no password a code could replace, and the link proves the inbox is theirs.
@@ -250,8 +431,8 @@ async def forgot_password(
             )
         else:
             await password_reset.start(session, email, pepper, mailer)
-    except (password_reset.EmailNotSent, account_links.EmailNotSent):
-        raise EMAIL_NOT_SENT from None
+    except (password_reset.EmailNotSent, account_links.EmailNotSent) as e:
+        raise _not_sent(e) from None
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
@@ -342,8 +523,10 @@ async def reset_password(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Password {e.problem}"
         ) from None
-    # A locked-out login (too many wrong passwords) shouldn't outlive the reset that fixes it.
+    # A locked-out login (too many wrong passwords) shouldn't outlive the reset that fixes it,
+    # and like a right password, the reset shows this account's typos from this IP were theirs.
     await limiter.reset("login:email", body.email.lower())
+    await limiter.reset(limiter.scope_for("login:ip", ip), body.email.lower())
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -359,8 +542,11 @@ async def login(
     # Every try is counted before verifying, atomically (so a burst can't all pass the check
     # before any is recorded), and a locked email stays locked even with the right password.
     # A right password takes its tries back below, so only wrong ones add up.
+    ip_scope = limiter.scope_for("login:ip", client_ip(request))
     try:
-        ip_hits = await limiter.hit_all([("login:ip", client_ip(request), LOGIN_FAILURES_PER_IP)])
+        ip_hits = await limiter.hit_distinct(
+            ip_scope, email, LOGIN_ACCOUNTS_PER_IP, LOGIN_FAILURES_PER_IP
+        )
     except RateLimited as e:
         raise too_many(e) from None
     try:
@@ -375,17 +561,25 @@ async def login(
         raise too_many(e) from None
 
     user = (await session.execute(select(User).where(User.email == email))).scalar_one_or_none()
-    if not await verify_password_async(user.password_hash if user else None, body.password):
+    checked = user.password_hash if user else None
+    # Argon2 runs a few at a time and a rush queues for it: hold no connection while waiting
+    # (audit run-17). The row is read again, locked, below.
+    await session.commit()
+    if not await verify_password_async(checked, body.password):
         try:  # this wrong password may have been the 5th in a row: say so now
             await limiter.check("login:email", email, LOGIN_FAILURES_PER_EMAIL)
         except RateLimited as e:
             raise login_locked(e) from None
         raise INVALID_LOGIN
-    assert user is not None
-    # Like every sign-out (refresh_tokens._lock_user): a reset, password change or turn-off at
+    assert user is not None and checked is not None
+    # A hash made with older parameters is replaced; made now, before the row lock below, which
+    # would otherwise be held while it waits for Argon2. Saved only if the sign-in succeeds, so
+    # not made for an account this sign-in will refuse (it would cost a run on every try).
+    renew = needs_rehash(checked) and user.active and user.email_verified
+    rehashed = await hash_password_async(body.password) if renew else None
+    # Like every sign-out (refresh_tokens.lock_user): a reset, password change or turn-off at
     # this moment either waits for this sign-in and then ends it, or finishes first, and then
     # the password checked above is no longer the account's.
-    checked = user.password_hash
     locked = await session.scalar(
         select(User)
         .where(User.id == user.id)
@@ -396,15 +590,17 @@ async def login(
         raise INVALID_LOGIN
     user = locked
 
-    await limiter.undo(ip_hits)  # the password was right: not a guess
+    # The password was right: this try and the account's earlier typos from this IP weren't
+    # guesses, so the account's place on the IP's count goes back.
+    await limiter.reset(ip_scope, email)
     await limiter.reset("login:email", email)
     if not user.active:
         raise TURNED_OFF  # only revealed after the correct password; first, so a turned-off
         # account that was never verified isn't sent to the verify page
     if not user.email_verified:
         raise NOT_VERIFIED  # likewise
-    if needs_rehash(user.password_hash):
-        user.password_hash = await hash_password_async(body.password)
+    if rehashed is not None:
+        user.password_hash = rehashed  # under the lock: still the hash that was checked
     family = uuid.uuid4()  # this sign-in: one entry in the signed-in devices list
     device = device_label.label(body.device, body.user_agent or request.headers.get("user-agent"))
     refresh = await refresh_tokens.issue(session, user.id, family_id=family, device=device)
@@ -420,7 +616,22 @@ async def refresh(
     settings: SettingsDep,
     limiter: LimiterDep,
 ) -> TokenOut:
-    await enforce(limiter, "refresh:ip", client_ip(request), REFRESH_PER_IP)
+    # Counted before rotating, so a refused renewal leaves the token unspent. See the notes on
+    # the limits above: live sign-ins per sign-in and per account, anything else per IP.
+    live = await refresh_tokens.live_sign_in(session, body.refresh_token)
+    try:
+        if live is None:
+            await limiter.hit("refresh:ip", client_ip(request), REFUSED_REFRESH_PER_IP)
+        else:
+            user_id, family_id = live
+            await limiter.hit_all(
+                [
+                    ("refresh:sign-in", str(family_id), RENEW_PER_SIGN_IN),
+                    ("refresh:user", str(user_id), RENEW_PER_USER),
+                ]
+            )
+    except RateLimited as e:
+        raise too_many(e) from None
     try:
         rotated = await refresh_tokens.rotate(session, body.refresh_token)
     except InvalidToken:
@@ -549,6 +760,7 @@ async def change_password(
 async def delete_account(
     body: DeleteAccountIn,
     user: CurrentUser,
+    request: Request,
     session: SessionDep,
     limiter: LimiterDep,
     hub: HubDep,
@@ -569,8 +781,24 @@ async def delete_account(
         hits = await limiter.hit_all([("delete:user", str(user.id), DELETE_FAILURES_PER_USER)])
     except RateLimited as e:
         raise too_many(e) from None
-    if not await verify_password_async(user.password_hash, body.password):
+    current = _current(request)
+    checked = user.password_hash
+    await session.commit()  # the sign-in check is done: hold no connection while Argon2 queues
+    if not await verify_password_async(checked, body.password):
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="That password isn't right")
+    # Like a password change (password_reset.change): a reset, sign-out or turn-off that landed
+    # while Argon2 ran wins. Read again under the account lock, which is held to the end.
+    await refresh_tokens.lock_user(session, user.id)
+    fresh = await session.get(User, user.id, populate_existing=True)
+    if fresh is None or fresh.password_hash != checked:
+        await session.rollback()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="That password isn't right")
+    if not fresh.active or (
+        current is not None and not await refresh_tokens.is_live(session, user.id, current)
+    ):
+        await session.rollback()
+        raise UNAUTHORIZED
+    user = fresh
     if refused := await accounts.deletion_refused(session, user):
         await session.rollback()  # releases the account lock
         await limiter.undo(hits)  # the password was right: not a guess

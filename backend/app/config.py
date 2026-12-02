@@ -57,6 +57,15 @@ class Settings(BaseSettings):
     # Where replies go (e.g. support@lumiback.abhinesh.codes, forwarded by Cloudflare Email
     # Routing). Unset: no Reply-To, and no email invites a reply.
     email_reply_to: str | None = Field(default=None, pattern=r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
+    # How many sign-in emails (sign-up codes, new codes, password resets and the set-up links
+    # Forgot password sends) the public auth endpoints may send in any 24 hours, from everyone
+    # together. The provider's quota is shared with safety alerts and the error digest, which
+    # this leaves room for: Resend's free plan sends 100 a day
+    # (https://resend.com/docs/knowledge-base/account-quotas-and-limits). Raise it with the plan.
+    auth_emails_per_day: int = Field(default=80, ge=2, le=1_000_000)
+    # How many of those one IP may use in any 24 hours. Unset: half of auth_emails_per_day. A
+    # hostel signing up together on its Wi-Fi is one IP: raise it for a rollout day.
+    auth_emails_per_ip_per_day: int | None = Field(default=None, ge=1, le=1_000_000)
     # Where the daily error digest goes (services/error_reports.py). Unset: no digest; the
     # reports are still kept 30 days for the developer's Errors page.
     error_digest_email: str | None = Field(

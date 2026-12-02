@@ -38,6 +38,15 @@ def login(client: TestClient, email: str, password: str = PASSWORD) -> dict:
     return r.json()
 
 
+def from_ip(client: TestClient, ip: str) -> dict[str, str]:
+    """Headers for a request from this IP, as deployed: one proxy in front (Render) appends the
+    caller's address to X-Forwarded-For. Requests without them still come from the test peer."""
+    settings = client.app.state.settings
+    if settings.proxy_hops != 1:
+        client.app.state.settings = settings.model_copy(update={"proxy_hops": 1})
+    return {"X-Forwarded-For": ip}
+
+
 def auth_header(tokens: dict) -> dict[str, str]:
     return {"Authorization": f"Bearer {tokens['access_token']}"}
 

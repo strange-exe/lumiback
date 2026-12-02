@@ -28,10 +28,6 @@ CODE_TTL = timedelta(minutes=15)
 MAX_ATTEMPTS = 5
 
 
-class AlreadyRegistered(Exception):
-    """A verified account already uses this email."""
-
-
 class EmailNotSent(Exception):
     """The email provider refused or could not be reached; the student should try again."""
 
@@ -46,6 +42,11 @@ def email_allowed(email: str, settings: Settings) -> bool:
         return True
     # A listed test address, or one of its plus aliases (you+test1@gmail.com -> you@gmail.com).
     return f"{local.split('+', 1)[0]}@{domain}" in settings.allowed_test_emails
+
+
+def plus_tagged_university_address(email: str, settings: Settings) -> bool:
+    local, _, domain = email.lower().rpartition("@")
+    return "+" in local and domain in settings.allowed_email_domains
 
 
 def _hash(pepper: str, email: str, code: str) -> bytes:
@@ -69,16 +70,23 @@ async def _send_code(mailer: Mailer, email: str, name: str, code: str) -> None:
         raise EmailNotSent from e
 
 
+async def is_registered(session: AsyncSession, email: str) -> bool:
+    """Whether an account uses this email. Ends its transaction: no connection is held across
+    what a sign-up does next (Argon2, which queues in a rush, and the email)."""
+    exists = await session.scalar(select(User.id).where(User.email == email))
+    await session.commit()
+    return exists is not None
+
+
 async def start(session: AsyncSession, body: RegisterIn, pepper: str, mailer: Mailer) -> None:
-    """Create or replace the pending sign-up for this email, and send it a fresh code."""
-    exists = await session.scalar(select(User.id).where(User.email == body.email))
-    if exists is not None:
-        raise AlreadyRegistered
+    """Create or replace the pending sign-up for this email, and send it a fresh code. For an
+    address is_registered found free (one taken since can't verify: see verify)."""
+    password_hash = await hash_password_async(body.password)  # before any transaction opens
     code = _new_code()
     values = {
         "name": body.name,
         "roll_no": body.roll_no,
-        "password_hash": await hash_password_async(body.password),
+        "password_hash": password_hash,
         "code_hash": _hash(pepper, body.email, code),
         "attempts": 0,
         "expires_at": datetime.now(UTC) + CODE_TTL,

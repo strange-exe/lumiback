@@ -2,11 +2,21 @@
 password check would stall every other request on that worker, so it runs in a thread."""
 
 import asyncio
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 
+import httpx
 import pytest
+from argon2 import PasswordHasher
+from sqlalchemy import text
 
+from app.api import auth
 from app.security import passwords
-from tests.helpers import PASSWORD, auth_header, make_admin, signup
+from app.security.tokens import create_access_token
+from app.services import verification
+from tests.conftest import FAKE_SECRET
+from tests.helpers import PASSWORD, auth_header, login, make_admin, register, signup
 from tests.test_password_reset import forgot, reset, reset_code
 from tests.test_student_import import link_token, set_password
 
@@ -122,3 +132,315 @@ def test_argon2_runs_at_most_a_few_at_once(monkeypatch):
 
     asyncio.run(burst())
     assert 1 <= fake.most <= passwords.MAX_AT_ONCE == 2
+
+
+class Held:
+    """A stand-in hasher whose verify waits for the test to open the gate."""
+
+    def __init__(self) -> None:
+        self.gate = threading.Event()
+        self.lock = threading.Lock()
+        self.started = 0
+
+    def verify(self, password_hash, password):
+        with self.lock:
+            self.started += 1
+        assert self.gate.wait(30)
+        return True
+
+
+def test_argon2_runs_waiting_their_turn_hold_no_shared_thread(monkeypatch):
+    """Audit run-17 L2: runs waiting for their turn waited inside the default thread pool
+    (asyncio.to_thread), which email sends and DNS lookups share, so a burst of sign-ins could
+    hold every one of its threads. They now wait as queued work for Argon2's own threads."""
+    fake = Held()
+    monkeypatch.setattr(passwords, "_hasher", fake)
+
+    async def burst() -> None:
+        shared = ThreadPoolExecutor(max_workers=2)
+        asyncio.get_running_loop().set_default_executor(shared)
+        runs = [asyncio.ensure_future(passwords.verify_password_async("x", "p")) for _ in range(6)]
+        try:
+            async with asyncio.timeout(10):
+                while fake.started < passwords.MAX_AT_ONCE:
+                    await asyncio.sleep(0.01)
+            # Two runs going and four waiting: the shared pool still has its threads.
+            assert await asyncio.wait_for(asyncio.to_thread(lambda: "free"), 5) == "free"
+        finally:
+            fake.gate.set()
+        await asyncio.gather(*runs)
+
+    asyncio.run(burst())
+    assert fake.started == 6
+
+
+class Gated:
+    """The real hasher, holding one kind of run (hash or verify) until the gate opens."""
+
+    def __init__(self, real, hold: str) -> None:
+        self.real, self.hold = real, hold
+        self.gate = threading.Event()
+
+    def _wait(self, kind: str) -> None:
+        if kind == self.hold:
+            assert self.gate.wait(30)
+
+    def hash(self, password):
+        self._wait("hash")
+        return self.real.hash(password)
+
+    def verify(self, password_hash, password):
+        self._wait("verify")
+        return self.real.verify(password_hash, password)
+
+    def check_needs_rehash(self, password_hash):
+        return self.real.check_needs_rehash(password_hash)
+
+
+def _while_waiting(
+    client, monkeypatch, module, name: str, hold: str, requests: list, meanwhile=None
+):
+    """Sends the requests (path, json, headers) together. Once every one is waiting for Argon2
+    (has called module.name), notes how many connections the request pool has handed out (the
+    rate limiter has a pool of its own), awaits meanwhile(async client) if given (another
+    request landing while they wait), then lets Argon2 run. Returns (that count, responses)."""
+    gated = Gated(passwords._hasher, hold)
+    monkeypatch.setattr(passwords, "_hasher", gated)
+    real = getattr(module, name)
+    waiting = 0
+
+    async def counted(*args):
+        nonlocal waiting
+        waiting += 1
+        return await real(*args)
+
+    monkeypatch.setattr(module, name, counted)
+    pool = client.app.state.sessionmaker.kw["bind"].pool
+
+    async def send():
+        transport = httpx.ASGITransport(app=client.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+            tasks = [
+                asyncio.create_task(ac.post(path, json=body, headers=headers))
+                for path, body, headers in requests
+            ]
+            try:
+                async with asyncio.timeout(30):
+                    while waiting < len(tasks):
+                        await asyncio.sleep(0.01)
+                held = pool.checkedout()
+                if meanwhile is not None:
+                    await meanwhile(ac)
+            finally:
+                gated.gate.set()
+            return held, await asyncio.gather(*tasks)
+
+    return client.portal.call(send)
+
+
+def test_sign_ins_waiting_for_argon2_hold_no_database_connection(client, monkeypatch):
+    """Audit run-17 L2: a sign-in kept its request's transaction (a pooled connection) open
+    while its password check waited for Argon2, which runs two at a time: a campus rush could
+    hold the whole request pool (8) and stall every other request. The lookup is ended first."""
+    register(client, "riya@geu.ac.in")
+    register(client, "anna@geu.ac.in")
+    riya = {"email": "riya@geu.ac.in", "password": PASSWORD}
+    anna = {"email": "anna@geu.ac.in", "password": PASSWORD}
+    wrong = {"email": "anna@geu.ac.in", "password": "not-the-password-17"}
+    nobody = {"email": "nobody@geu.ac.in", "password": PASSWORD}
+    held, responses = _while_waiting(
+        client,
+        monkeypatch,
+        auth,
+        "verify_password_async",
+        "verify",
+        [("/auth/login", b, None) for b in (riya, riya, anna, wrong, nobody, nobody)],
+    )
+    assert held == 0
+    assert sorted(r.status_code for r in responses) == [200, 200, 200, 401, 401, 401]
+
+
+def test_sign_ups_waiting_for_argon2_hold_no_database_connection(client, monkeypatch):
+    bodies = [{"name": "Riya", "email": f"s{i}@geu.ac.in", "password": PASSWORD} for i in range(4)]
+    held, responses = _while_waiting(
+        client,
+        monkeypatch,
+        verification,
+        "hash_password_async",
+        "hash",
+        [("/auth/register", b, None) for b in bodies],
+    )
+    assert held == 0
+    assert [r.status_code for r in responses] == [202] * 4
+
+
+def test_a_rehash_at_sign_in_holds_no_lock_or_connection(client, db, monkeypatch):
+    """A stored hash made with older parameters is replaced at sign-in. That new hash used to be
+    made inside the account's row lock (SELECT ... FOR UPDATE), holding the lock and a
+    connection while it waited for Argon2; it is made before the lock now."""
+    register(client, "riya@geu.ac.in")
+    old = PasswordHasher(time_cost=1, memory_cost=8192, parallelism=1).hash(PASSWORD)
+    assert passwords.needs_rehash(old)
+    db.execute(
+        text("UPDATE users SET password_hash = :h WHERE email = 'riya@geu.ac.in'"), {"h": old}
+    )
+    db.commit()
+    held, [r] = _while_waiting(
+        client,
+        monkeypatch,
+        auth,
+        "hash_password_async",
+        "hash",
+        [("/auth/login", {"email": "riya@geu.ac.in", "password": PASSWORD}, None)],
+    )
+    assert r.status_code == 200, r.text
+    assert held == 0
+    new = db.execute(text("SELECT password_hash FROM users WHERE email = 'riya@geu.ac.in'"))
+    stored = new.scalar_one()
+    db.commit()
+    assert stored != old and not passwords.needs_rehash(stored)
+
+
+REFUSED = {  # an account that may not sign in, with a hash made with older parameters
+    "turned off": "UPDATE users SET password_hash = :h, deactivated_at = now()",
+    "not verified": "UPDATE users SET password_hash = :h, email_verified_at = NULL",
+}
+
+
+@pytest.mark.parametrize("state", REFUSED)
+def test_a_refused_sign_in_makes_no_new_hash(client, db, hasher, state):
+    """The new hash is made before the row lock, so it must not be made for a sign-in that is
+    then refused: it is never saved, and the account would pay a second Argon2 run (64 MiB) on
+    every right-password try."""
+    register(client, "riya@geu.ac.in")
+    old = PasswordHasher(time_cost=1, memory_cost=8192, parallelism=1).hash(PASSWORD)
+    db.execute(text(REFUSED[state] + " WHERE email = :e"), {"h": old, "e": "riya@geu.ac.in"})
+    db.commit()
+    hasher.calls.clear()
+    r = client.post("/auth/login", json={"email": "riya@geu.ac.in", "password": PASSWORD})
+    assert r.status_code == 403, r.text
+    assert [name for name, _ in hasher.calls] == ["verify"]
+
+
+def _reset_meanwhile(client, email: str, responses: list):
+    """A password reset, code already sent, that lands while a request waits for Argon2."""
+    assert forgot(client, email).status_code == 202
+    code = reset_code(client, email)
+
+    async def land(ac) -> None:
+        body = {"email": email, "code": code, "password": NEW}
+        responses.append(await ac.post("/auth/reset-password", json=body))
+
+    return land
+
+
+def test_a_reset_that_lands_while_a_sign_in_waits_for_argon2_wins(client, db, monkeypatch):
+    """The sign-in ends its transaction before the password check (audit run-17 L2), so the
+    account is read again, locked, after it: a reset that finishes meanwhile changed the hash
+    and signed out every device, and the sign-in checked the old password, so it gets no token."""
+    register(client, "riya@geu.ac.in")
+    landed: list = []
+    held, [r] = _while_waiting(
+        client,
+        monkeypatch,
+        auth,
+        "verify_password_async",
+        "verify",
+        [("/auth/login", {"email": "riya@geu.ac.in", "password": PASSWORD}, None)],
+        _reset_meanwhile(client, "riya@geu.ac.in", landed),
+    )
+    assert [x.status_code for x in landed] == [204]
+    assert r.status_code == 401, r.text
+    live = db.execute(
+        text(
+            "SELECT count(*) FROM refresh_tokens t JOIN users u ON u.id = t.user_id"
+            " WHERE u.email = 'riya@geu.ac.in' AND t.revoked_at IS NULL"
+        )
+    ).scalar_one()
+    db.commit()
+    assert live == 0
+
+
+def _account_exists(db, email: str) -> bool:
+    found = db.execute(text("SELECT count(*) FROM users WHERE email = :e"), {"e": email})
+    count = found.scalar_one()
+    db.commit()
+    return count == 1
+
+
+def test_a_reset_that_lands_while_a_deletion_waits_for_argon2_stops_it(client, db, monkeypatch):
+    """Deleting checks the password with no transaction open, so the account is read again
+    after the check: a reset that landed meanwhile replaced the password that was checked."""
+    _, riya = signup(client, "riya@geu.ac.in", "Riya")
+    _delete_while_a_reset_lands(client, db, monkeypatch, riya)
+
+
+def test_a_reset_stops_a_waiting_deletion_from_a_sign_in_without_a_device_id(
+    client, db, monkeypatch
+):
+    """An access token from before devices had ids names no sign-in, so nothing says it was
+    signed out: the changed password is all that stops the deletion."""
+    user = register(client, "riya@geu.ac.in", "Riya")
+    legacy = create_access_token(uuid.UUID(user["id"]), FAKE_SECRET)
+    _delete_while_a_reset_lands(client, db, monkeypatch, {"Authorization": f"Bearer {legacy}"})
+
+
+def _delete_while_a_reset_lands(client, db, monkeypatch, headers: dict) -> None:
+    landed: list = []
+    _, [r] = _while_waiting(
+        client,
+        monkeypatch,
+        auth,
+        "verify_password_async",
+        "verify",
+        [("/auth/delete-account", {"password": PASSWORD}, headers)],
+        _reset_meanwhile(client, "riya@geu.ac.in", landed),
+    )
+    assert [x.status_code for x in landed] == [204]
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == "That password isn't right"
+    assert _account_exists(db, "riya@geu.ac.in")
+
+
+def test_a_sign_out_that_lands_while_a_deletion_waits_for_argon2_stops_it(client, db, monkeypatch):
+    """Likewise a lost phone signed out from another device while its deletion was waiting:
+    the sign-in asking for it is no longer live, so nothing is deleted."""
+    _, lost = signup(client, "riya@geu.ac.in", "Riya")
+    other = auth_header(login(client, "riya@geu.ac.in"))
+    landed: list = []
+
+    async def sign_out_the_lost_phone(ac) -> None:
+        landed.append(await ac.post("/auth/devices/sign-out-others", headers=other))
+
+    _, [r] = _while_waiting(
+        client,
+        monkeypatch,
+        auth,
+        "verify_password_async",
+        "verify",
+        [("/auth/delete-account", {"password": PASSWORD}, lost)],
+        sign_out_the_lost_phone,
+    )
+    assert [x.status_code for x in landed] == [200]
+    assert r.status_code == 401, r.text
+    assert _account_exists(db, "riya@geu.ac.in")
+
+
+def test_deleting_an_account_holds_no_database_connection_while_argon2_waits(client, monkeypatch):
+    """The same for the password check before an account is deleted (the signed-in user was read
+    in the request's transaction)."""
+    _, riya = signup(client, "riya@geu.ac.in", "Riya")
+    _, anna = signup(client, "anna@geu.ac.in", "Anna")
+    held, responses = _while_waiting(
+        client,
+        monkeypatch,
+        auth,
+        "verify_password_async",
+        "verify",
+        [
+            ("/auth/delete-account", {"password": PASSWORD}, riya),
+            ("/auth/delete-account", {"password": "not-the-password-17"}, anna),
+        ],
+    )
+    assert held == 0
+    assert [r.status_code for r in responses] == [204, 403]

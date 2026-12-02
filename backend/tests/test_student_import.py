@@ -362,7 +362,10 @@ def test_accounts_without_a_password_still_cost_one_argon2_check(monkeypatch, st
     assert checked == [passwords._DUMMY_HASH]
 
 
+LINK_FAILURES_PER_IP = 200  # app.api.auth.LINK_FAILURES_PER_IP: dead links per IP per hour
+
+
 def test_bad_tokens_are_rate_limited(client):
-    for _ in range(20):
+    for _ in range(LINK_FAILURES_PER_IP):
         assert set_password(client, "x" * 43).status_code == 404
     assert set_password(client, "x" * 43).status_code == 429

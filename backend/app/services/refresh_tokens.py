@@ -54,6 +54,22 @@ async def issue(
     return plaintext
 
 
+async def live_sign_in(session: AsyncSession, token: str) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """(user id, family id) if the token is live now, else None. Read only, and ends its read
+    so no transaction stays open while the caller waits on rate limits; rotate() decides."""
+    found = (
+        await session.execute(
+            select(RefreshToken.user_id, RefreshToken.family_id).where(
+                RefreshToken.token_hash == hash_refresh_token(token),
+                RefreshToken.revoked_at.is_(None),
+                RefreshToken.expires_at > datetime.now(UTC),
+            )
+        )
+    ).first()
+    await session.rollback()
+    return None if found is None else (found.user_id, found.family_id)
+
+
 async def rotate(session: AsyncSession, token: str) -> Rotated:
     """Retire the token and issue its successor. Commits. Raises InvalidToken."""
     now = datetime.now(UTC)
