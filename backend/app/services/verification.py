@@ -10,7 +10,7 @@ import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,7 +20,7 @@ from app.email import Mailer
 from app.email_templates import verification_email
 from app.models import PendingRegistration, User
 from app.schemas import RegisterIn
-from app.security.passwords import hash_password_async
+from app.security.passwords import hash_password_async, verify_password_async
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,16 @@ class EmailNotSent(Exception):
 
 class VerificationFailed(Exception):
     """No pending sign-up, expired, too many attempts, or wrong code (indistinguishable)."""
+
+
+class PasswordMismatch(Exception):
+    """The right code with a password that isn't the sign-up's (counted as a try)."""
+
+
+class SignUpReplaced(Exception):
+    """The right code, no password, for a sign-up that held more than one password: the code
+    alone can't say whose password the account would get. The sign-up is dropped, so signing
+    up again starts a clean one."""
 
 
 def email_allowed(email: str, settings: Settings) -> bool:
@@ -81,7 +91,17 @@ async def is_registered(session: AsyncSession, email: str) -> bool:
 async def start(session: AsyncSession, body: RegisterIn, pepper: str, mailer: Mailer) -> None:
     """Create or replace the pending sign-up for this email, and send it a fresh code. For an
     address is_registered found free (one taken since can't verify: see verify)."""
-    password_hash = await hash_password_async(body.password)  # before any transaction opens
+    # Expired or not: an expired sign-up the sweep hasn't removed yet is still one whose student
+    # may be waiting for a code, so its password and mark count like a live one's.
+    previous = await session.scalar(
+        select(PendingRegistration.password_hash).where(PendingRegistration.email == body.email)
+    )
+    await session.commit()  # Argon2 queues in a rush: hold no connection while it runs
+    password_hash = await hash_password_async(body.password)
+    # Always compared, on a dummy hash when there is no sign-up: otherwise register would take
+    # longer exactly when someone is signing up with this address.
+    same = await verify_password_async(previous, body.password)
+    differs = previous is not None and not same
     code = _new_code()
     values = {
         "name": body.name,
@@ -92,11 +112,24 @@ async def start(session: AsyncSession, body: RegisterIn, pepper: str, mailer: Ma
         "expires_at": datetime.now(UTC) + CODE_TTL,
     }
     # Replacing (not refusing) a pending sign-up means nobody can lock an address they don't own:
-    # whoever reads the inbox gets the newest code.
+    # whoever reads the inbox gets the newest code. A sign-up registered again with another
+    # password is marked, so the code alone can't finish it (verify): the mark is evaluated
+    # against the row being replaced, expired or not. The same password keeps the mark
+    # (registering someone else's twice mustn't clear it), and a row that changed since it was
+    # read above is marked, to be safe. Only a sign-up that is gone (verified, swept, or
+    # dropped by verify) starts fresh.
+    replaced = true()
+    if previous is not None:
+        # Still the row read above: marked if it was already, or if this password differs.
+        kept = true() if differs else PendingRegistration.password_replaced
+        replaced = case((PendingRegistration.password_hash == previous, kept), else_=true())
     await session.execute(
         insert(PendingRegistration)
-        .values(email=body.email, **values)
-        .on_conflict_do_update(index_elements=["email"], set_={**values, "created_at": func.now()})
+        .values(email=body.email, password_replaced=False, **values)
+        .on_conflict_do_update(
+            index_elements=["email"],
+            set_={**values, "password_replaced": replaced, "created_at": func.now()},
+        )
     )
     await session.commit()
     await _send_code(mailer, body.email, body.name, code)
@@ -116,19 +149,51 @@ async def resend(session: AsyncSession, email: str, pepper: str, mailer: Mailer)
     await _send_code(mailer, email, pending.name, code)
 
 
-async def verify(session: AsyncSession, email: str, code: str, pepper: str) -> User:
-    """The right code turns the pending sign-up into a verified user, in one transaction."""
+async def verify(
+    session: AsyncSession, email: str, code: str, pepper: str, password: str | None = None
+) -> User:
+    """The right code turns the pending sign-up into a verified user, in one transaction.
+
+    With the password chosen at sign-up, the account is created only if it is the sign-up's
+    (so whoever reads the inbox knows the password the account gets). Without it (apps from
+    before it was sent), only a sign-up that never held another password can be finished.
+    Nothing about the password is answered without the right code: it is checked (Argon2, on a
+    dummy hash when there is no sign-up) before the code is compared, and only changes the
+    answer after a right code."""
     email = email.lower()
-    pending = await session.get(PendingRegistration, email, with_for_update=True)
+    checked: str | None = None
+    password_ok = False
+    if password is not None:
+        checked = await session.scalar(
+            select(PendingRegistration.password_hash).where(PendingRegistration.email == email)
+        )
+        await session.commit()  # Argon2 queues in a rush: hold no connection while it runs
+        password_ok = await verify_password_async(checked, password)
+    # Read again, locked: a sign-up registered again while Argon2 ran is not the one checked.
+    pending = await session.get(
+        PendingRegistration, email, with_for_update=True, populate_existing=True
+    )
     now = datetime.now(UTC)
     if pending is None or pending.expires_at <= now or pending.attempts >= MAX_ATTEMPTS:
         await session.rollback()
+        raise VerificationFailed
+    if password is not None and pending.password_hash != checked:
+        await session.rollback()  # no code was compared: not a try
         raise VerificationFailed
 
     if not hmac.compare_digest(pending.code_hash, _hash(pepper, email, code)):
         pending.attempts += 1  # at MAX_ATTEMPTS the code is dead until a new one is sent
         await session.commit()
         raise VerificationFailed
+
+    if password is None and pending.password_replaced:
+        await session.delete(pending)
+        await session.commit()
+        raise SignUpReplaced
+    if password is not None and not password_ok:
+        pending.attempts += 1  # like a wrong code
+        await session.commit()
+        raise PasswordMismatch
 
     user = User(
         name=pending.name,

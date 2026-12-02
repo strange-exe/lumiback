@@ -980,6 +980,12 @@ class PendingRegistration(Base):
     Registering again with the same email replaces it, so an unverified sign-up can never
     lock an address. The password is stored only as its Argon2 hash; the 6-digit code only as
     HMAC(CODE_PEPPER, email:code), and it is useless after a few wrong attempts.
+
+    password_replaced: this sign-up has held more than one password (someone registered the
+    address again with a different one, before or after it expired). The code alone can't
+    finish it then: verifying must send the password, so whoever reads the inbox can't end up
+    with someone else's password (audit run-17). A new code keeps it, and so does registering
+    again with the same password; only a sign-up that is gone starts fresh.
     """
 
     __tablename__ = "pending_registrations"
@@ -996,6 +1002,7 @@ class PendingRegistration(Base):
     password_hash: Mapped[str] = mapped_column(Text)
     code_hash: Mapped[bytes] = mapped_column(LargeBinary)
     attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    password_replaced: Mapped[bool] = mapped_column(server_default=text("false"))
     expires_at: Mapped[datetime]
     created_at: Mapped[datetime] = created_at()
 

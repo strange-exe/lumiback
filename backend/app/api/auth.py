@@ -109,7 +109,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 #   codes a day sent to one inbox: 50 guesses at a student's code (1 in 20,000). From many IPs,
 #   the service's email budget caps the codes: at most 80 a day for everyone together at the
 #   default, 400 guesses (1 in 2,500), and spending it stops every sign-in email that day. The
-#   per-IP failure limits are a bound on the work, not on guessing.
+#   per-IP failure limits are a bound on the work, not on guessing. A verify that sends the
+#   sign-up's password costs an Argon2 run, so its tries are counted before it runs (a right
+#   code's is given back), and a wrong password uses one of the code's 5 tries.
 # - Set-password links: 32 random bytes, unguessable; the per-IP failure limit bounds the work.
 # - Refresh: a live sign-in's renewal is counted per sign-in and per account, never per IP (a
 #   campus NAT carries every student's renewals), which bounds the token rows each account can
@@ -170,6 +172,23 @@ TURNED_OFF = HTTPException(
     detail="This account has been turned off. Ask your hostel office to turn it back on.",
 )
 INVALID_CODE = HTTPException(status.HTTP_400_BAD_REQUEST, detail="Invalid or expired code")
+# Only ever after a right code (which a 200 reveals anyway): the apps offer "Sign up again".
+SIGNUP_PASSWORD_MISMATCH = HTTPException(
+    status.HTTP_400_BAD_REQUEST,
+    detail={
+        "code": "signup_password_mismatch",
+        "message": "That password doesn't match this sign-up. Check it, or sign up again to get "
+        "a new code.",
+    },
+)
+SIGNUP_RESTART = HTTPException(
+    status.HTTP_409_CONFLICT,
+    detail={
+        "code": "signup_restart",
+        "message": "This email was signed up again with a different password, so this code "
+        "can't finish the sign-up. Sign up again to get a new code.",
+    },
+)
 LOGIN_LOCKED_CODE = "login_locked"  # the apps offer a password reset when they see it
 
 
@@ -345,19 +364,31 @@ async def verify_email(
     limiter: LimiterDep,
 ) -> UserOut:
     """Proves the student controls the inbox and creates the account. Each code allows 5 tries,
-    then a new one must be requested. Only a correct code ever returns account details."""
+    then a new one must be requested. Only a correct code ever returns account details.
+
+    The apps send the password chosen at sign-up, and the account is created only if it is the
+    sign-up's (audit run-17: someone else could register the address again with their own
+    password, and the student's code then created the account with it). Without it, a sign-up
+    that held two passwords is refused (409) and must be started again."""
     ip = client_ip(request)
+    # Every try is counted before verifying, atomically, like login: one that sends a password
+    # costs an Argon2 run, so a burst can't all pass the check before any is recorded. A wrong
+    # password counts like a wrong code; a right code's try is given back.
     try:
-        await limiter.check("verify:ip", ip, VERIFY_FAILURES_PER_IP)
+        hits = await limiter.hit_all([("verify:ip", ip, VERIFY_FAILURES_PER_IP)])
     except RateLimited as e:
         raise too_many(e) from None
+    pepper = settings.code_pepper.get_secret_value()
     try:
-        user = await verification.verify(
-            session, body.email, body.code, settings.code_pepper.get_secret_value()
-        )
+        user = await verification.verify(session, body.email, body.code, pepper, body.password)
     except verification.VerificationFailed:
-        await limiter.record("verify:ip", ip)
         raise INVALID_CODE from None
+    except verification.PasswordMismatch:
+        raise SIGNUP_PASSWORD_MISMATCH from None
+    except verification.SignUpReplaced:
+        await limiter.undo(hits)  # the right code: not a guess
+        raise SIGNUP_RESTART from None
+    await limiter.undo(hits)
     return UserOut.model_validate(user)
 
 

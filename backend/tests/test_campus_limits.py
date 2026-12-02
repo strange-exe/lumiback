@@ -9,7 +9,10 @@ from collections import Counter
 import httpx
 import pytest
 
+from app.api import auth
 from app.email import Email, MemoryMailer
+from app.security.rate_limit import Limit
+from app.services import verification
 from tests.helpers import PASSWORD, from_ip, last_code, register
 
 EMAIL = "riya@geu.ac.in"
@@ -427,6 +430,36 @@ def test_code_typos_behind_one_campus_ip_do_not_block_sign_ups(client, clock):
     bad = {"email": "x@geu.ac.in", "code": "000000"}
     assert client.post("/auth/verify-email", json=bad).status_code == 400  # the 200th
     _too_many(client.post("/auth/verify-email", json=bad), 3600)
+
+
+def test_wrong_sign_up_passwords_count_like_wrong_codes(client, clock, monkeypatch):
+    monkeypatch.setattr(auth, "VERIFY_FAILURES_PER_IP", Limit(max_hits=3, window_seconds=3600))
+    assert _register(client, EMAIL).status_code == 202
+    body = {"email": EMAIL, "code": last_code(client, EMAIL), "password": "not-my-password-17"}
+    for i in range(3):
+        r = client.post("/auth/verify-email", json=body)
+        assert r.json()["detail"]["code"] == "signup_password_mismatch", i
+    _too_many(client.post("/auth/verify-email", json={**body, "password": PASSWORD}), 3600)
+
+
+def test_a_burst_of_verifies_cant_all_pass_the_per_ip_limit(client, clock, monkeypatch):
+    """Each verify that sends a password costs an Argon2 run, so every try is counted before
+    it runs, atomically: a burst sent at once can't all pass the check before any is recorded."""
+    monkeypatch.setattr(auth, "VERIFY_FAILURES_PER_IP", Limit(max_hits=3, window_seconds=3600))
+    real = verification.verify_password_async
+    ran = 0
+
+    async def counted(*args):
+        nonlocal ran
+        ran += 1
+        return await real(*args)
+
+    monkeypatch.setattr(verification, "verify_password_async", counted)
+    bodies = [
+        {"email": f"s{i}@geu.ac.in", "code": "000000", "password": PASSWORD} for i in range(5)
+    ]
+    assert _at_once(client, "verify-email", bodies, {}) == Counter({400: 3, 429: 2})
+    assert ran == 3
 
 
 def test_reset_code_typos_are_limited_at_two_hundred_an_hour_per_ip(client, clock):

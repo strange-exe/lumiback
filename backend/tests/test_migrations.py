@@ -174,6 +174,37 @@ def test_0035_adds_the_search_indexes_and_its_downgrade_removes_them(migrated_en
     assert search_indexes(migrated_engine) == SEARCH_INDEXES
 
 
+def test_0038_sign_ups_waiting_at_the_upgrade_held_one_password(migrated_engine, test_db_url):
+    """A sign-up waiting for its code when 0038 runs is unmarked: it verifies on the code alone,
+    as it did before (at most 15 minutes of them)."""
+    cfg = alembic_config(test_db_url)
+    command.downgrade(cfg, "0037")
+    try:
+        with migrated_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO pending_registrations (email, name, password_hash, code_hash, "
+                    "expires_at) VALUES ('waiting.0038@example.com', 'W', 'x', "
+                    "decode(repeat('ab', 32), 'hex'), now() + interval '15 minutes')"
+                )
+            )
+        command.upgrade(cfg, "head")
+        with migrated_engine.connect() as conn:
+            marked = conn.execute(
+                text(
+                    "SELECT password_replaced FROM pending_registrations "
+                    "WHERE email = 'waiting.0038@example.com'"
+                )
+            ).scalar_one()
+        assert marked is False
+    finally:
+        command.upgrade(cfg, "head")
+        with migrated_engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM pending_registrations WHERE email = 'waiting.0038@example.com'")
+            )
+
+
 @pytest.mark.parametrize(
     ("matching", "indexes"),
     [

@@ -112,6 +112,10 @@ class EmailIn(Input):
 class VerifyEmailIn(Input):
     email: EmailStr
     code: str = Field(pattern=r"^\d{6}$")
+    # The password chosen at sign-up, never stripped or altered: the account is created only
+    # if it matches the pending sign-up's (services/verification.py). Optional for apps from
+    # before it was sent; a sign-up that held two passwords then can't be finished.
+    password: str | None = Field(default=None, min_length=1, max_length=MAX_LENGTH)
 
 
 class ResetPasswordIn(Input):

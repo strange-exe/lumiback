@@ -16,11 +16,21 @@ from app.security import passwords
 from app.security.tokens import create_access_token
 from app.services import verification
 from tests.conftest import FAKE_SECRET
-from tests.helpers import PASSWORD, auth_header, login, make_admin, register, signup
+from tests.helpers import PASSWORD, auth_header, last_code, login, make_admin, register, signup
 from tests.test_password_reset import forgot, reset, reset_code
 from tests.test_student_import import link_token, set_password
 
 NEW = "harbour-lantern-quietly-71"
+
+
+def _sign_up(client, email: str, password: str = PASSWORD):
+    body = {"name": "Maya", "email": email, "password": password}
+    return client.post("/auth/register", json=body)
+
+
+def _verify(client, email: str, password: str):
+    body = {"email": email, "code": last_code(client, email), "password": password}
+    return client.post("/auth/verify-email", json=body)
 
 
 class Recording:
@@ -82,6 +92,14 @@ def test_no_password_flow_runs_argon2_on_the_event_loop(client, db, hasher):
     _, anna = signup(client, "anna@geu.ac.in", "Anna")
     gone = client.post("/auth/delete-account", json={"password": PASSWORD}, headers=anna)
     assert gone.status_code == 204, gone.text
+
+    # Every sign-up compares its password with the one a waiting sign-up held (a dummy hash when
+    # there is none, so timing says nothing), then verifying with the password checks it.
+    hasher.calls.clear()
+    assert _sign_up(client, "maya@geu.ac.in", NEW).status_code == 202
+    assert _sign_up(client, "maya@geu.ac.in").status_code == 202
+    assert _verify(client, "maya@geu.ac.in", PASSWORD).status_code == 200
+    assert [name for name, _ in hasher.calls] == ["hash", "verify", "hash", "verify", "verify"]
 
     kinds = {name for name, _ in hasher.calls}
     assert kinds == {"hash", "verify"}
@@ -272,6 +290,153 @@ def test_sign_ups_waiting_for_argon2_hold_no_database_connection(client, monkeyp
     )
     assert held == 0
     assert [r.status_code for r in responses] == [202] * 4
+
+
+def test_sign_ups_registered_again_hold_no_connection_while_comparing_passwords(
+    client, monkeypatch
+):
+    """Registering over a live sign-up compares the new password with the one it held (Argon2):
+    the read that found it is ended first."""
+    for i in range(3):
+        assert _sign_up(client, f"s{i}@geu.ac.in", NEW).status_code == 202
+    held, responses = _while_waiting(
+        client,
+        monkeypatch,
+        verification,
+        "verify_password_async",
+        "verify",
+        [
+            (
+                "/auth/register",
+                {"name": "Maya", "email": f"s{i}@geu.ac.in", "password": PASSWORD},
+                None,
+            )
+            for i in range(3)
+        ],
+    )
+    assert held == 0
+    assert [r.status_code for r in responses] == [202] * 3
+
+
+def test_verifying_with_a_password_holds_no_connection_while_argon2_waits(client, monkeypatch):
+    for email in ("riya@geu.ac.in", "anna@geu.ac.in"):
+        assert _sign_up(client, email).status_code == 202
+    right = {"email": "riya@geu.ac.in", "code": last_code(client, "riya@geu.ac.in")}
+    wrong = {"email": "anna@geu.ac.in", "code": last_code(client, "anna@geu.ac.in")}
+    nobody = {"email": "nobody@geu.ac.in", "code": "123456"}
+    held, responses = _while_waiting(
+        client,
+        monkeypatch,
+        verification,
+        "verify_password_async",
+        "verify",
+        [
+            ("/auth/verify-email", {**right, "password": PASSWORD}, None),
+            ("/auth/verify-email", {**wrong, "password": NEW}, None),
+            ("/auth/verify-email", {**nobody, "password": PASSWORD}, None),
+        ],
+    )
+    assert held == 0
+    assert [r.status_code for r in responses] == [200, 400, 400]
+
+
+def test_a_password_replaced_while_a_verify_waits_for_argon2_is_not_the_one_checked(
+    client, db, monkeypatch
+):
+    """The verify checks the password with no transaction open, so the sign-up is read again,
+    locked, after the check: one whose password changed meanwhile fails like a stale code (no
+    try counted), and never becomes an account with a password nobody checked. (Only a new
+    sign-up changes the password, and it also changes the code; the update below keeps the
+    code, so only this guard stands between the two.)"""
+    assert _sign_up(client, "riya@geu.ac.in").status_code == 202
+    code = last_code(client, "riya@geu.ac.in")
+    theirs = passwords.hash_password(NEW)
+
+    async def replaced(_ac) -> None:
+        db.execute(
+            text("UPDATE pending_registrations SET password_hash = :h WHERE email = :e"),
+            {"h": theirs, "e": "riya@geu.ac.in"},
+        )
+        db.commit()
+
+    body = {"email": "riya@geu.ac.in", "code": code, "password": PASSWORD}
+    _, [r] = _while_waiting(
+        client,
+        monkeypatch,
+        verification,
+        "verify_password_async",
+        "verify",
+        [("/auth/verify-email", body, None)],
+        replaced,
+    )
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"] == "Invalid or expired code"
+    assert not _account_exists(db, "riya@geu.ac.in")
+    attempts = db.execute(text("SELECT attempts FROM pending_registrations")).scalar_one()
+    db.commit()
+    assert attempts == 0
+
+
+def _register_while(client, monkeypatch, meanwhile):
+    """Registers riya@ with NEW (someone else's password), landing `meanwhile` while that
+    register compares passwords (Argon2), after it read the sign-up it would replace."""
+    body = {"name": "Not Riya", "email": "riya@geu.ac.in", "password": NEW}
+    _, [r] = _while_waiting(
+        client,
+        monkeypatch,
+        verification,
+        "verify_password_async",
+        "verify",
+        [("/auth/register", body, None)],
+        meanwhile,
+    )
+    assert r.status_code == 202, r.text
+    code = last_code(client, "riya@geu.ac.in")
+    return client.post("/auth/verify-email", json={"email": "riya@geu.ac.in", "code": code})
+
+
+def test_a_sign_up_that_changed_while_a_register_compared_passwords_is_marked(
+    client, db, monkeypatch
+):
+    """The register compared its password with a sign-up that was replaced meanwhile (here by
+    Riya signing up again: same password, a new hash). It can't know whether its password
+    differs from the one it replaces, so the sign-up is marked: the code alone can't finish it."""
+    assert _sign_up(client, "riya@geu.ac.in").status_code == 202
+    again = passwords.hash_password(PASSWORD)
+
+    async def riya_again(_ac) -> None:
+        db.execute(
+            text("UPDATE pending_registrations SET password_hash = :h WHERE email = :e"),
+            {"h": again, "e": "riya@geu.ac.in"},
+        )
+        db.commit()
+
+    r = _register_while(client, monkeypatch, riya_again)
+    assert r.status_code == 409, r.text
+    assert not _account_exists(db, "riya@geu.ac.in")
+
+
+def test_a_sign_up_that_appeared_while_a_register_compared_passwords_is_marked(
+    client, db, monkeypatch
+):
+    """The register found no sign-up, and Riya's appeared while it ran Argon2: it replaces
+    hers without knowing her password, so the sign-up is marked."""
+    mine = passwords.hash_password(PASSWORD)
+
+    async def riya_meanwhile(_ac) -> None:
+        db.execute(
+            text(
+                "INSERT INTO pending_registrations (email, name, password_hash, code_hash, "
+                "expires_at) VALUES (:e, 'Riya', :h, sha256('x'::bytea), "
+                "now() + interval '15 minutes')"
+            ),
+            {"h": mine, "e": "riya@geu.ac.in"},
+        )
+        db.commit()
+
+    r = _register_while(client, monkeypatch, riya_meanwhile)
+    assert r.status_code == 409, r.text
+    assert not _account_exists(db, "riya@geu.ac.in")
 
 
 def test_a_rehash_at_sign_in_holds_no_lock_or_connection(client, db, monkeypatch):
