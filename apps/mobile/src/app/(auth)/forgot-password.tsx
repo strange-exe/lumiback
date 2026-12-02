@@ -4,6 +4,7 @@ import { type TextInput, View } from "react-native";
 
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { firstParam } from "@/lib/route-param";
 import { Button, Field, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
 import { space } from "@/ui/theme";
 
@@ -18,7 +19,7 @@ function message(e: unknown): string {
  */
 export default function ForgotPassword(): ReactNode {
   const { signIn } = useAuth();
-  const { email: initial = "" } = useLocalSearchParams<{ email?: string }>();
+  const initial = firstParam(useLocalSearchParams<{ email?: string | string[] }>().email);
   const [email, setEmail] = useState(initial);
   const [step, setStep] = useState<"email" | "reset">("email");
   const [code, setCode] = useState("");

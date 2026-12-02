@@ -4,12 +4,13 @@ import { View } from "react-native";
 
 import { ApiError } from "@/lib/api";
 import { SignUpPasswordNeeded, useAuth } from "@/lib/auth";
+import { firstParam } from "@/lib/route-param";
 import { verifyRefusal } from "@/lib/verify-refusal";
 import { Button, Field, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
 import { space } from "@/ui/theme";
 
 export default function Verify(): ReactNode {
-  const { email = "" } = useLocalSearchParams<{ email?: string }>();
+  const email = firstParam(useLocalSearchParams<{ email?: string | string[] }>().email);
   const { verify, resend, hasSignUpPassword } = useAuth();
   // The password from sign-up goes with the code. When it isn't in memory (the app restarted,
   // a lumiback://verify link, signing in to an unverified address), it's asked for here: kept

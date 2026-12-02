@@ -5,6 +5,7 @@ import { type TextInput, View } from "react-native";
 import { signInRefusal } from "@/lib/accounts";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { firstParam } from "@/lib/route-param";
 import { Illustration } from "@/ui/illustration";
 import { Button, Field, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
 import { Sheet } from "@/ui/sheet";
@@ -14,8 +15,8 @@ export default function SignIn(): ReactNode {
   const { signIn } = useAuth();
   const c = useColors();
   // Arrives from verify when the app restarted mid sign-up: the account exists, just sign in.
-  const { verified } = useLocalSearchParams<{ verified?: string }>();
-  const [email, setEmail] = useState(verified ?? "");
+  const verified = firstParam(useLocalSearchParams<{ verified?: string | string[] }>().verified);
+  const [email, setEmail] = useState(verified);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
