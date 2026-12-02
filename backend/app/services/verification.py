@@ -8,9 +8,10 @@ import hashlib
 import hmac
 import logging
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import case, delete, func, select, true
+from sqlalchemy import case, delete, func, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,11 +22,25 @@ from app.email_templates import verification_email
 from app.models import PendingRegistration, User
 from app.schemas import RegisterIn
 from app.security.passwords import hash_password_async, verify_password_async
+from app.security.rate_limit import Limit, RateLimited, RateLimiter
 
 logger = logging.getLogger(__name__)
 
 CODE_TTL = timedelta(minutes=15)
 MAX_ATTEMPTS = 5
+
+# Verifying a code has two tiers (audit run-18: a stranger could use up each code with 5 wrong
+# guesses, and every verify that sent a password ran Argon2 before its code was compared).
+# Open: an address's first MAX_ATTEMPTS tries, counted in the rate limiter per address (the window
+# is a code's lifetime; register and resend give them back), whoever sends them; a wrong code is
+# refused before any password is checked. Password: after those, only a try that sends the
+# sign-up's own password counts against it (OWNER_TRIES wrong codes, in attempts), and each
+# runs one Argon2 check, limited per IP (the caller passes the limit).
+OPEN_SCOPE = "verify:code"
+CONTESTED_SCOPE = "verify:argon2"
+OPEN_TRIES = Limit(max_hits=MAX_ATTEMPTS, window_seconds=CODE_TTL.total_seconds())
+OWNER_TRIES = 3  # owner decision D1 (2026-12-02)
+_NO_CODE = bytes(32)  # compared when there is no sign-up, so that work is the same
 
 
 class EmailNotSent(Exception):
@@ -66,6 +81,14 @@ def _hash(pepper: str, email: str, code: str) -> bytes:
 
 def _new_code() -> str:
     return f"{secrets.randbelow(10**6):06d}"
+
+
+def open_key(email: str) -> str:
+    """The rate-limiter key for an address's open tries (stored only as an HMAC, like every key).
+    Per address, not per code: a sign-up ending (expired and swept, or verified) must not give
+    them back, or which tier a try lands in would say one had been waiting. Register and resend
+    give them back (reset), alike whether or not a sign-up is waiting."""
+    return email
 
 
 async def _send_code(mailer: Mailer, email: str, name: str, code: str) -> None:
@@ -149,52 +172,147 @@ async def resend(session: AsyncSession, email: str, pepper: str, mailer: Mailer)
     await _send_code(mailer, email, pending.name, code)
 
 
+@dataclass(frozen=True)
+class _Snapshot:
+    """The sign-up as read before Argon2 runs, with no lock or transaction kept."""
+
+    code_hash: bytes
+    password_hash: str
+    expires_at: datetime
+    password_replaced: bool
+
+
+async def _snapshot(session: AsyncSession, email: str) -> _Snapshot | None:
+    row = (
+        await session.execute(
+            select(
+                PendingRegistration.code_hash,
+                PendingRegistration.password_hash,
+                PendingRegistration.expires_at,
+                PendingRegistration.password_replaced,
+            ).where(PendingRegistration.email == email)
+        )
+    ).one_or_none()
+    await session.commit()  # Argon2 queues in a rush: hold no connection while it runs
+    return None if row is None else _Snapshot(*row)
+
+
+async def _locked(session: AsyncSession, email: str) -> PendingRegistration | None:
+    return await session.get(
+        PendingRegistration, email, with_for_update=True, populate_existing=True
+    )
+
+
+def _unchanged(pending: PendingRegistration | None, snap: _Snapshot | None) -> bool:
+    """Read again, locked, after Argon2: still the sign-up that was checked, and still live."""
+    return (
+        pending is not None
+        and snap is not None
+        and pending.code_hash == snap.code_hash
+        and pending.password_hash == snap.password_hash
+        and pending.expires_at > datetime.now(UTC)
+    )
+
+
 async def verify(
-    session: AsyncSession, email: str, code: str, pepper: str, password: str | None = None
+    session: AsyncSession,
+    email: str,
+    code: str,
+    pepper: str,
+    password: str | None = None,
+    *,
+    limiter: RateLimiter,
+    ip: str,
+    contested_limit: Limit,
 ) -> User:
     """The right code turns the pending sign-up into a verified user, in one transaction.
 
     With the password chosen at sign-up, the account is created only if it is the sign-up's
     (so whoever reads the inbox knows the password the account gets). Without it (apps from
     before it was sent), only a sign-up that never held another password can be finished.
-    Nothing about the password is answered without the right code: it is checked (Argon2, on a
-    dummy hash when there is no sign-up) before the code is compared, and only changes the
-    answer after a right code."""
+
+    Each code's first MAX_ATTEMPTS tries are open (OPEN_TRIES): anyone's wrong code uses one,
+    and is refused before any password is checked (no Argon2). Once they are gone, only a try
+    that sends a password is looked at, and only one with the sign-up's own password can use up
+    the sign-up (OWNER_TRIES wrong codes), so nobody can lock an address they don't own (audit
+    run-18). Each such try runs Argon2 (on a dummy hash when there is no sign-up), counted per
+    IP (contested_limit, raising RateLimited), and does the same database work whatever the
+    password; a wrong password there gets the wrong-code answer, never the mismatch one."""
     email = email.lower()
-    checked: str | None = None
-    password_ok = False
-    if password is not None:
-        checked = await session.scalar(
-            select(PendingRegistration.password_hash).where(PendingRegistration.email == email)
+    snap = await _snapshot(session, email)
+    offered = _hash(pepper, email, code)
+    try:
+        await limiter.hit(OPEN_SCOPE, open_key(email), OPEN_TRIES)
+    except RateLimited:
+        if password is None:
+            raise VerificationFailed from None  # an app from before it sent the password
+        return await _password_tier(
+            session, email, offered, password, snap, limiter, ip, contested_limit
         )
-        await session.commit()  # Argon2 queues in a rush: hold no connection while it runs
-        password_ok = await verify_password_async(checked, password)
-    # Read again, locked: a sign-up registered again while Argon2 ran is not the one checked.
-    pending = await session.get(
-        PendingRegistration, email, with_for_update=True, populate_existing=True
-    )
-    now = datetime.now(UTC)
-    if pending is None or pending.expires_at <= now or pending.attempts >= MAX_ATTEMPTS:
+    return await _open_tier(session, email, offered, password, snap)
+
+
+async def _open_tier(
+    session: AsyncSession,
+    email: str,
+    offered: bytes,
+    password: str | None,
+    snap: _Snapshot | None,
+) -> User:
+    right = hmac.compare_digest(snap.code_hash if snap is not None else _NO_CODE, offered)
+    if snap is None or snap.expires_at <= datetime.now(UTC) or not right:
+        raise VerificationFailed  # its open try stays counted
+    ok = False
+    if password is not None:
+        ok = await verify_password_async(snap.password_hash, password)
+    pending = await _locked(session, email)
+    if not _unchanged(pending, snap):
         await session.rollback()
         raise VerificationFailed
-    if password is not None and pending.password_hash != checked:
-        await session.rollback()  # no code was compared: not a try
-        raise VerificationFailed
-
-    if not hmac.compare_digest(pending.code_hash, _hash(pepper, email, code)):
-        pending.attempts += 1  # at MAX_ATTEMPTS the code is dead until a new one is sent
-        await session.commit()
-        raise VerificationFailed
-
     if password is None and pending.password_replaced:
         await session.delete(pending)
         await session.commit()
         raise SignUpReplaced
-    if password is not None and not password_ok:
-        pending.attempts += 1  # like a wrong code
-        await session.commit()
+    if password is not None and not ok:
+        await session.rollback()  # its open try stays counted, like a wrong code
         raise PasswordMismatch
+    return await _create(session, pending, email)
 
+
+async def _password_tier(
+    session: AsyncSession,
+    email: str,
+    offered: bytes,
+    password: str,
+    snap: _Snapshot | None,
+    limiter: RateLimiter,
+    ip: str,
+    contested_limit: Limit,
+) -> User:
+    hits = await limiter.hit_all([(CONTESTED_SCOPE, ip, contested_limit)])
+    ok = await verify_password_async(snap.password_hash if snap is not None else None, password)
+    pending = await _locked(session, email)  # taken whether or not there is a sign-up
+    same = _unchanged(pending, snap)
+    live = same and ok and pending.attempts < OWNER_TRIES
+    if live and hmac.compare_digest(pending.code_hash, offered):
+        user = await _create(session, pending, email)
+        await limiter.undo(hits)  # the right code and password: not a guess
+        return user
+    # The same statement whatever was found (one row or none, counted or not), so timing says
+    # nothing about the password: only a wrong code sent with the sign-up's own one counts.
+    counted = 1 if live else 0
+    await session.execute(
+        update(PendingRegistration)
+        .where(PendingRegistration.email == email)
+        .values(attempts=PendingRegistration.attempts + counted)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    raise VerificationFailed
+
+
+async def _create(session: AsyncSession, pending: PendingRegistration, email: str) -> User:
+    now = datetime.now(UTC)
     user = User(
         name=pending.name,
         email=email,

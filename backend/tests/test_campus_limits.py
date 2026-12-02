@@ -443,8 +443,9 @@ def test_wrong_sign_up_passwords_count_like_wrong_codes(client, clock, monkeypat
 
 
 def test_a_burst_of_verifies_cant_all_pass_the_per_ip_limit(client, clock, monkeypatch):
-    """Each verify that sends a password costs an Argon2 run, so every try is counted before
-    it runs, atomically: a burst sent at once can't all pass the check before any is recorded."""
+    """Every try is counted before it is checked, atomically: a burst sent at once can't all
+    pass the check before any is recorded. Wrong codes in their open tries run no Argon2, with
+    a password or not (audit run-18 NV2)."""
     monkeypatch.setattr(auth, "VERIFY_FAILURES_PER_IP", Limit(max_hits=3, window_seconds=3600))
     real = verification.verify_password_async
     ran = 0
@@ -459,7 +460,7 @@ def test_a_burst_of_verifies_cant_all_pass_the_per_ip_limit(client, clock, monke
         {"email": f"s{i}@geu.ac.in", "code": "000000", "password": PASSWORD} for i in range(5)
     ]
     assert _at_once(client, "verify-email", bodies, {}) == Counter({400: 3, 429: 2})
-    assert ran == 3
+    assert ran == 0
 
 
 def test_reset_code_typos_are_limited_at_two_hundred_an_hour_per_ip(client, clock):

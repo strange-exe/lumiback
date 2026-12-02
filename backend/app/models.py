@@ -981,6 +981,10 @@ class PendingRegistration(Base):
     lock an address. The password is stored only as its Argon2 hash; the 6-digit code only as
     HMAC(CODE_PEPPER, email:code), and it is useless after a few wrong attempts.
 
+    attempts: wrong codes sent with this sign-up's own password after the code's open tries
+    (counted in the rate limiter, not here) ran out; at verification.OWNER_TRIES the code is
+    dead. A new code sets it back to 0 (audit run-18: tries without the password don't count).
+
     password_replaced: this sign-up has held more than one password (someone registered the
     address again with a different one, before or after it expired). The code alone can't
     finish it then: verifying must send the password, so whoever reads the inbox can't end up

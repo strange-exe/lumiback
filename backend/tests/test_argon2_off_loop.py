@@ -321,12 +321,29 @@ def test_sign_ups_registered_again_hold_no_connection_while_comparing_passwords(
     assert [r.status_code for r in responses] == [202] * count
 
 
+def _other(code: str) -> str:
+    return f"{(int(code) + 1) % 10**6:06d}"
+
+
+def _use_up_open_tries(client, email: str, code: str) -> None:
+    """Spends the code's 5 open tries on wrong codes: what follows is in the password tier."""
+    for i in range(5):
+        r = client.post("/auth/verify-email", json={"email": email, "code": _other(code)})
+        assert r.status_code == 400, i
+
+
 def test_verifying_with_a_password_holds_no_connection_while_argon2_waits(client, monkeypatch):
+    """A right code checks the password in the open tier; after the open tries every request
+    that sends a password checks it (on a dummy hash when there is no sign-up). Each of these
+    runs one Argon2 check, so three gated requests can't fill the pool (MAX_AT_ONCE threads)
+    with requests that still need a second run (9a404df)."""
     for email in ("riya@geu.ac.in", "anna@geu.ac.in"):
         assert _sign_up(client, email).status_code == 202
     right = {"email": "riya@geu.ac.in", "code": last_code(client, "riya@geu.ac.in")}
     wrong = {"email": "anna@geu.ac.in", "code": last_code(client, "anna@geu.ac.in")}
     nobody = {"email": "nobody@geu.ac.in", "code": "123456"}
+    for body in (wrong, nobody):
+        _use_up_open_tries(client, body["email"], body["code"])
     held, responses = _while_waiting(
         client,
         monkeypatch,
@@ -343,23 +360,36 @@ def test_verifying_with_a_password_holds_no_connection_while_argon2_waits(client
     assert [r.status_code for r in responses] == [200, 400, 400]
 
 
-def test_a_password_replaced_while_a_verify_waits_for_argon2_is_not_the_one_checked(
-    client, db, monkeypatch
+_CHANGES = {
+    "password": "UPDATE pending_registrations SET password_hash = :v WHERE email = :e",
+    "code": "UPDATE pending_registrations SET code_hash = :v WHERE email = :e",
+    "expiry": "UPDATE pending_registrations SET created_at = now() - interval '1 hour', "
+    "expires_at = now() - interval '1 second' WHERE email = :e",
+}
+
+
+@pytest.mark.parametrize("tier", ["open", "password"])
+@pytest.mark.parametrize("change", list(_CHANGES))
+def test_a_sign_up_that_changed_while_a_verify_waits_for_argon2_is_not_the_one_checked(
+    client, db, monkeypatch, tier, change
 ):
     """The verify checks the password with no transaction open, so the sign-up is read again,
-    locked, after the check: one whose password changed meanwhile fails like a stale code (no
-    try counted), and never becomes an account with a password nobody checked. (Only a new
-    sign-up changes the password, and it also changes the code; the update below keeps the
-    code, so only this guard stands between the two.)"""
+    locked, after the check: one whose password, code or expiry changed meanwhile fails like a
+    stale code (no try counted), and never becomes an account with a password nobody checked.
+    (Only a new sign-up changes the password, and it also changes the code; each update below
+    changes one thing, so only that guard stands between the request and an account.)"""
     assert _sign_up(client, "riya@geu.ac.in").status_code == 202
     code = last_code(client, "riya@geu.ac.in")
-    theirs = passwords.hash_password(NEW)
+    if tier == "password":
+        _use_up_open_tries(client, "riya@geu.ac.in", code)
+    value = {
+        "password": passwords.hash_password(NEW),
+        "code": verification._hash(FAKE_SECRET[::-1], "riya@geu.ac.in", _other(code)),
+        "expiry": None,
+    }[change]
 
     async def replaced(_ac) -> None:
-        db.execute(
-            text("UPDATE pending_registrations SET password_hash = :h WHERE email = :e"),
-            {"h": theirs, "e": "riya@geu.ac.in"},
-        )
+        db.execute(text(_CHANGES[change]), {"v": value, "e": "riya@geu.ac.in"})
         db.commit()
 
     body = {"email": "riya@geu.ac.in", "code": code, "password": PASSWORD}

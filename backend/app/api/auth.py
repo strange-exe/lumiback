@@ -105,13 +105,23 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 #   back if it has no account, so a burst sent at once gets no more, and past the limit every
 #   address gets the same 429): a script walking roll numbers is stopped, while a student who
 #   taps Create account again (an imported student, or yesterday's sign-up) counts once.
-# - Codes typed in (verify, reset): each code allows 5 tries, and one IP can have at most 10
-#   codes a day sent to one inbox: 50 guesses at a student's code (1 in 20,000). From many IPs,
-#   the service's email budget caps the codes: at most 80 a day for everyone together at the
-#   default, 400 guesses (1 in 2,500), and spending it stops every sign-in email that day. The
-#   per-IP failure limits are a bound on the work, not on guessing. A verify that sends the
-#   sign-up's password costs an Argon2 run, so its tries are counted before it runs (a right
-#   code's is given back), and a wrong password uses one of the code's 5 tries.
+# - Codes typed in (verify, reset): a reset code allows 5 tries. A sign-up code allows 5 open
+#   tries, which anyone may use (verification.OPEN_TRIES), then 3 more that only a try sending
+#   the sign-up's own password can use (verification.OWNER_TRIES; audit run-18: a stranger
+#   could use up every code a student was sent). One IP can have at most 10 codes a day sent to
+#   one inbox: 50 guesses at a reset code (1 in 20,000), 80 at a sign-up code for whoever holds
+#   its password (1 in 12,500). From many IPs, the service's email budget caps the codes: at
+#   most 80 a day for everyone together at the default, 400 guesses at reset codes (1 in 2,500)
+#   or 640 at sign-up codes (1 in 1,563), and spending it stops every sign-in email that day.
+#   The per-IP failure limits are a bound on the work, not on guessing. A wrong sign-up code in
+#   its open tries runs no Argon2, password or not. After them, every try that sends a password
+#   runs one Argon2 check (on a dummy hash when there is no sign-up), at most
+#   VERIFY_CONTESTED_PER_IP an hour from one IP (a right code's is given back); a wrong password
+#   there gets the wrong-code answer, since the mismatch one would confirm a code uncounted.
+#   Someone on the student's own IP can still fill that limit, as they can VERIFY_FAILURES_PER_IP
+#   (the student can switch to mobile data), and an app that sends no password can't finish a
+#   code past its open tries (owner, 2026-12-02: the password becomes required later). Reset
+#   codes can still be used up by anyone who knows the address (tracked separately, D6).
 # - Set-password links: 32 random bytes, unguessable; the per-IP failure limit bounds the work.
 # - Refresh: a live sign-in's renewal is counted per sign-in and per account, never per IP (a
 #   campus NAT carries every student's renewals), which bounds the token rows each account can
@@ -152,6 +162,8 @@ REFUSED_REFRESH_PER_IP = Limit(max_hits=60, window_seconds=60)
 RENEW_PER_SIGN_IN = Limit(max_hits=20, window_seconds=3600)  # an app renews about 4 an hour
 RENEW_PER_USER = Limit(max_hits=60, window_seconds=3600)  # across all of one's sign-ins
 VERIFY_FAILURES_PER_IP = Limit(max_hits=200, window_seconds=3600)
+# Verifies past a code's open tries that send a password: each runs Argon2 (owner decision D3).
+VERIFY_CONTESTED_PER_IP = Limit(max_hits=20, window_seconds=3600)
 RESEND_PER_EMAIL = Limit(max_hits=3, window_seconds=900)
 RESEND_PER_IP = Limit(max_hits=200, window_seconds=3600)
 DELETE_FAILURES_PER_USER = Limit(max_hits=5, window_seconds=3600)
@@ -346,6 +358,8 @@ async def register(
     if taken:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Email already registered")
     await limiter.undo(taken_hit)
+    # The new code gets open tries of its own (verification.open_key), as on resend.
+    await limiter.reset(verification.OPEN_SCOPE, verification.open_key(body.email))
     counted = _CountedMailer(mailer, limiter, settings, ip)
     try:
         await verification.start(session, body, settings.code_pepper.get_secret_value(), counted)
@@ -363,24 +377,37 @@ async def verify_email(
     settings: SettingsDep,
     limiter: LimiterDep,
 ) -> UserOut:
-    """Proves the student controls the inbox and creates the account. Each code allows 5 tries,
-    then a new one must be requested. Only a correct code ever returns account details.
+    """Proves the student controls the inbox and creates the account. Each code allows 5 open
+    tries, then 3 more for tries that send the sign-up's password; after that a new one must be
+    requested. Only a correct code ever returns account details.
 
     The apps send the password chosen at sign-up, and the account is created only if it is the
     sign-up's (audit run-17: someone else could register the address again with their own
     password, and the student's code then created the account with it). Without it, a sign-up
-    that held two passwords is refused (409) and must be started again."""
+    that held two passwords is refused (409) and must be started again. See
+    verification.verify for the two tiers (audit run-18)."""
     ip = client_ip(request)
-    # Every try is counted before verifying, atomically, like login: one that sends a password
-    # costs an Argon2 run, so a burst can't all pass the check before any is recorded. A wrong
-    # password counts like a wrong code; a right code's try is given back.
+    # Every try is counted before verifying, atomically, like login, so a burst can't all pass
+    # the check before any is recorded; a right code's try is given back. The code's own tries
+    # and the password tier's Argon2 checks are counted inside verify.
     try:
         hits = await limiter.hit_all([("verify:ip", ip, VERIFY_FAILURES_PER_IP)])
     except RateLimited as e:
         raise too_many(e) from None
     pepper = settings.code_pepper.get_secret_value()
     try:
-        user = await verification.verify(session, body.email, body.code, pepper, body.password)
+        user = await verification.verify(
+            session,
+            body.email,
+            body.code,
+            pepper,
+            body.password,
+            limiter=limiter,
+            ip=ip,
+            contested_limit=VERIFY_CONTESTED_PER_IP,
+        )
+    except RateLimited as e:  # the password tier's Argon2 checks, from this IP
+        raise too_many(e) from None
     except verification.VerificationFailed:
         raise INVALID_CODE from None
     except verification.PasswordMismatch:
@@ -407,6 +434,10 @@ async def resend_verification(
     await _check_email_budgets(limiter, settings, email, ip)  # first: see register
     await enforce(limiter, "resend:ip", ip, RESEND_PER_IP)
     await enforce(limiter, "resend:email", email, RESEND_PER_EMAIL)
+    # A sign-up's new code has open tries of its own; an address with none gets them back too,
+    # whether or not one is pending (the same work), so which tier a verify lands in afterwards
+    # doesn't say whether one is.
+    await limiter.reset(verification.OPEN_SCOPE, verification.open_key(email))
     counted = _CountedMailer(mailer, limiter, settings, ip)
     try:
         await verification.resend(session, email, settings.code_pepper.get_secret_value(), counted)

@@ -2,19 +2,30 @@
 
 import hashlib
 import hmac
+from collections import Counter
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from sqlalchemy import text
+import pytest
+from sqlalchemy import event, text
 
+from app.api import auth
 from app.jobs.expiry import sweep
+from app.security.rate_limit import Limit
 from app.services import verification
 from tests.conftest import FAKE_SECRET
-from tests.helpers import PASSWORD, last_code, register, signup
+from tests.helpers import PASSWORD, from_ip, last_code, register, signup
+from tests.test_campus_limits import _at_once
 
 PEPPER = FAKE_SECRET[::-1]
 EMAIL = "riya@geu.ac.in"
+ANNA = "anna@geu.ac.in"
+NOBODY = "nobody@geu.ac.in"  # no sign-up and no account
 OTHER = "squatter-pass-2029"  # someone else's password for Riya's address
+JUNK = "a-stranger-guessing-99"  # a password nobody signed up with
+OWNER_TRIES = 3  # verification.OWNER_TRIES (owner decision D1, 2026-12-02)
 INVALID = {"detail": "Invalid or expired code"}
+TOO_MANY = {"detail": "Too many attempts. Try again later."}
 MISMATCH = "That password doesn't match this sign-up. Check it, or sign up again to get a new code."
 RESTART = (
     "This email was signed up again with a different password, so this code can't finish the "
@@ -26,11 +37,11 @@ def _register(client, email=EMAIL, password=PASSWORD, name="Riya"):
     return client.post("/auth/register", json={"name": name, "email": email, "password": password})
 
 
-def _verify(client, email, code, password=None):
+def _verify(client, email, code, password=None, headers=None):
     body = {"email": email, "code": code}
     if password is not None:
         body["password"] = password
-    return client.post("/auth/verify-email", json=body)
+    return client.post("/auth/verify-email", json=body, headers=headers)
 
 
 def _login(client, password, email=EMAIL) -> int:
@@ -166,7 +177,8 @@ def test_the_newest_password_doesnt_take_the_account_from_someone_who_sends_thei
     assert r.status_code == 400, r.text
     assert r.json()["detail"] == {"code": "signup_password_mismatch", "message": MISMATCH}
     assert _users(db) == 0
-    assert _pending(db) == (1, "Not Riya")  # counted like a wrong code
+    # Counted like a wrong code: one of the code's 5 open tries, none of the sign-up's own.
+    assert _pending(db) == (0, "Not Riya")
     assert _login(client, OTHER) == 401
 
 
@@ -190,40 +202,60 @@ def test_signing_up_again_with_your_own_password_wins(client):
     assert _login(client, OTHER) == 401
 
 
-def test_a_wrong_password_uses_up_the_code_like_wrong_codes_do(client, db):
+def test_a_wrong_password_uses_up_the_open_tries_but_not_the_password_holders(client, db):
+    """A wrong password with the right code is answered as a mismatch and uses one of the code's
+    5 open tries, like a wrong code. Once they are gone, the code alone no longer finishes the
+    sign-up, but its own password still does (owner decision D4, 2026-12-02): whoever verifies
+    still knows the password the account gets."""
     _register(client)
     code = last_code(client, EMAIL)
     for i in range(5):
         r = _verify(client, EMAIL, code, OTHER)
         assert r.status_code == 400, i
         assert r.json()["detail"]["code"] == "signup_password_mismatch"
-    r = _verify(client, EMAIL, code, PASSWORD)
-    assert r.status_code == 400  # the code is dead, even with the right password now
-    assert r.json()["detail"] == "Invalid or expired code"
+    assert (_verify(client, EMAIL, code).json()) == INVALID
     assert _users(db) == 0
+    r = _verify(client, EMAIL, code, PASSWORD)
+    assert r.status_code == 200, r.text
+    assert _login(client, PASSWORD) == 200
 
 
-def test_a_wrong_code_with_a_password_says_only_invalid_code(client, monkeypatch):
-    """Same answer, and the same work: the password is checked (Argon2) whether or not the
-    code is right and whether or not there is a sign-up, so timing says nothing either."""
-    checked = []
+@pytest.fixture
+def argon2_runs(monkeypatch) -> list[bool]:
+    """Each Argon2 password check verification makes: True against a sign-up's hash, False
+    against the dummy one. Register makes one too: clear the list after registering."""
+    runs: list[bool] = []
     real = verification.verify_password_async
 
     async def counted(*args):
-        checked.append(args[0] is not None)
+        runs.append(args[0] is not None)
         return await real(*args)
 
     monkeypatch.setattr(verification, "verify_password_async", counted)
+    return runs
+
+
+def test_a_wrong_code_with_a_password_says_only_invalid_code(client, argon2_runs):
+    """Same answer, and no Argon2 run (audit run-18 NV2): a wrong code is refused before any
+    password is checked, whether or not one was sent and whether or not there is a sign-up, so
+    a stranger's wrong codes can't queue password checks ahead of everyone's sign-ins."""
     _register(client)
-    checked.clear()  # register's own check (test_registering_takes_the_same_work_...)
+    argon2_runs.clear()  # register's own check (test_registering_takes_the_same_work_...)
     code = last_code(client, EMAIL)
     plain = _verify(client, EMAIL, _wrong(code))
     for password in (PASSWORD, OTHER):
         r = _verify(client, EMAIL, _wrong(code), password)
         assert (r.status_code, r.json()) == (plain.status_code, plain.json()) == (400, INVALID)
-    nobody = _verify(client, "nobody@geu.ac.in", code, PASSWORD)
+    nobody = _verify(client, NOBODY, code, PASSWORD)
     assert (nobody.status_code, nobody.json()) == (400, INVALID)
-    assert checked == [True, True, False]  # the last against the dummy hash
+    assert argon2_runs == []
+
+
+def test_a_right_code_with_a_password_runs_argon2_once(client, argon2_runs):
+    _register(client)
+    argon2_runs.clear()
+    assert _verify(client, EMAIL, last_code(client, EMAIL), PASSWORD).status_code == 200
+    assert argon2_runs == [True]
 
 
 def test_a_sign_up_holding_two_passwords_answers_a_wrong_code_like_any_other(client, db):
@@ -234,7 +266,284 @@ def test_a_sign_up_holding_two_passwords_answers_a_wrong_code_like_any_other(cli
     for password in (None, PASSWORD):
         r = _verify(client, EMAIL, _wrong(code), password)
         assert (r.status_code, r.json()) == (400, INVALID)
-    assert _pending(db) == (2, "Not Riya")
+    assert _pending(db) == (0, "Not Riya")  # open tries: counted per code, not on the sign-up
+
+
+# ---------- a stranger can't use up a student's code (audit run-18 NV1 and NV2) ----------
+#
+# Each code has 5 open tries (verification.OPEN_TRIES): anyone may spend them, with or without a
+# password, and a wrong one runs no Argon2. After them, only a request that sends the sign-up's
+# own password can count against it (OWNER_TRIES more wrong codes), and each such request runs
+# one Argon2 check, at most VERIFY_CONTESTED_PER_IP an hour per IP.
+
+
+def _use_up_open_tries(client, email, code, headers=None):
+    """Spends the code's 5 open tries on wrong codes, with no password."""
+    for i in range(5):
+        r = _verify(client, email, _wrong(code), headers=headers)
+        assert (r.status_code, r.json()) == (400, INVALID), i
+
+
+def test_a_stranger_who_uses_up_the_open_tries_cant_stop_the_student(client):
+    _register(client)
+    code = last_code(client, EMAIL)
+    stranger = from_ip(client, "198.51.100.7")
+    for password in (None, None, None, JUNK, JUNK, None, JUNK):  # 5 open tries, then more
+        r = _verify(client, EMAIL, _wrong(code), password, stranger)
+        assert (r.status_code, r.json()) == (400, INVALID)
+    r = _verify(client, EMAIL, code, PASSWORD, from_ip(client, "203.0.113.5"))
+    assert r.status_code == 200, r.text
+    assert _login(client, PASSWORD) == 200
+
+
+def test_tries_without_the_sign_ups_password_never_count_against_it(client, db):
+    _register(client)
+    code = last_code(client, EMAIL)
+    _use_up_open_tries(client, EMAIL, code)
+    for i in range(20):
+        r = _verify(client, EMAIL, _wrong(code), JUNK, from_ip(client, f"198.51.100.{i % 4 + 1}"))
+        assert (r.status_code, r.json()) == (400, INVALID), i
+    assert _pending(db) == (0, "Riya")
+    assert _verify(client, EMAIL, code, PASSWORD).status_code == 200
+
+
+def test_the_password_tier_does_the_same_work_whether_or_not_a_sign_up_is_waiting(
+    client, argon2_runs
+):
+    _register(client)
+    code = last_code(client, EMAIL)
+    _use_up_open_tries(client, EMAIL, code)
+    _use_up_open_tries(client, NOBODY, code)
+    argon2_runs.clear()
+    pending = _verify(client, EMAIL, _wrong(code), JUNK)
+    nobody = _verify(client, NOBODY, _wrong(code), JUNK)
+    assert (pending.status_code, pending.json()) == (nobody.status_code, nobody.json())
+    assert (nobody.status_code, nobody.json()) == (400, INVALID)
+    assert argon2_runs == [True, False]  # the second against the dummy hash
+
+
+def test_a_sign_up_ending_gives_no_open_tries_back(client, db, argon2_runs):
+    """Review (2026-12-02): open tries were counted per code, so when a waiting sign-up expired
+    and was swept, its address started a fresh count while one with no sign-up kept its spent
+    one. Which tier a try then landed in (Argon2 or not) said a sign-up had been waiting. They
+    are counted per address."""
+    _register(client)
+    code = last_code(client, EMAIL)
+    _use_up_open_tries(client, EMAIL, code)
+    _use_up_open_tries(client, NOBODY, code)
+    _expire(db)
+    client.portal.call(sweep, client.app.state.sessionmaker, client.app.state.hub)
+    argon2_runs.clear()
+    was_waiting = _verify(client, EMAIL, _wrong(code), JUNK)
+    never = _verify(client, NOBODY, _wrong(code), JUNK)
+    assert (was_waiting.status_code, was_waiting.json()) == (never.status_code, never.json())
+    assert argon2_runs == [False, False]  # both in the password tier, on the dummy hash
+
+
+def test_register_and_resend_give_the_open_tries_back_alike(client, argon2_runs):
+    """A new code brings fresh open tries; an address with no sign-up gets them back the same
+    way, so the next verify's tier says nothing about whether one is waiting."""
+    _register(client)
+    code = last_code(client, EMAIL)
+    _use_up_open_tries(client, EMAIL, code)
+    _use_up_open_tries(client, NOBODY, code)
+    for email in (EMAIL, NOBODY):
+        assert client.post("/auth/resend-verification", json={"email": email}).status_code == 202
+    argon2_runs.clear()
+    fresh = _verify(client, EMAIL, _wrong(last_code(client, EMAIL)), JUNK)
+    never = _verify(client, NOBODY, _wrong(code), JUNK)
+    assert (fresh.status_code, fresh.json()) == (never.status_code, never.json()) == (400, INVALID)
+    assert argon2_runs == []  # both open tries again: a wrong code runs no Argon2
+    _register(client, ANNA)
+    anna = last_code(client, ANNA)
+    _use_up_open_tries(client, ANNA, anna)
+    _register(client, ANNA)
+    argon2_runs.clear()  # register makes its own check
+    assert _verify(client, ANNA, _wrong(last_code(client, ANNA)), JUNK).status_code == 400
+    assert argon2_runs == []  # registering again gave Anna's address its open tries back
+
+
+def test_the_password_tier_runs_a_few_argon2_checks_an_hour_per_ip(client, monkeypatch):
+    monkeypatch.setattr(auth, "VERIFY_CONTESTED_PER_IP", Limit(max_hits=3, window_seconds=3600))
+    _register(client)
+    code = last_code(client, EMAIL)
+    _register(client, ANNA)
+    anna_code = last_code(client, ANNA)
+    _use_up_open_tries(client, EMAIL, code)
+    _use_up_open_tries(client, ANNA, anna_code)
+    stranger = from_ip(client, "198.51.100.7")
+    for i in range(3):
+        r = _verify(client, EMAIL, _wrong(code), JUNK, stranger)
+        assert (r.status_code, r.json()) == (400, INVALID), i
+    r = _verify(client, EMAIL, _wrong(code), JUNK, stranger)
+    assert (r.status_code, r.json()) == (429, TOO_MANY)
+    elsewhere = _verify(client, EMAIL, _wrong(code), JUNK, from_ip(client, "198.51.100.8"))
+    assert (elsewhere.status_code, elsewhere.json()) == (400, INVALID)
+    # A right code gives its try back: two typos and the right code leave room for one more.
+    student = from_ip(client, "203.0.113.5")
+    for _ in range(2):
+        assert _verify(client, EMAIL, _wrong(code), PASSWORD, student).json() == INVALID
+    assert _verify(client, EMAIL, code, PASSWORD, student).status_code == 200
+    r = _verify(client, ANNA, _wrong(anna_code), JUNK, student)
+    assert (r.status_code, r.json()) == (400, INVALID)
+
+
+def test_the_password_holder_gets_a_few_more_tries_after_the_open_ones(client):
+    _register(client)
+    code = last_code(client, EMAIL)
+    for i in range(5 + OWNER_TRIES - 1):
+        r = _verify(client, EMAIL, _wrong(code), PASSWORD)
+        assert (r.status_code, r.json()) == (400, INVALID), i
+    r = _verify(client, EMAIL, code, PASSWORD)
+    assert r.status_code == 200, r.text
+
+
+def test_the_password_holders_own_tries_run_out_too(client, db):
+    """5 + OWNER_TRIES guesses at a code in all, for whoever holds the sign-up's password."""
+    _register(client)
+    code = last_code(client, EMAIL)
+    for i in range(5 + OWNER_TRIES):
+        r = _verify(client, EMAIL, _wrong(code), PASSWORD)
+        assert (r.status_code, r.json()) == (400, INVALID), i
+    r = _verify(client, EMAIL, code, PASSWORD)
+    assert (r.status_code, r.json()) == (400, INVALID)
+    assert _users(db) == 0
+
+
+def test_the_code_alone_cant_finish_a_sign_up_once_the_open_tries_are_gone(client, db):
+    """Apps from before verify sent the password (build 5) get today's dead-code answer: the
+    password tier needs the password (owner, 2026-12-02: required later)."""
+    _register(client)
+    code = last_code(client, EMAIL)
+    _use_up_open_tries(client, EMAIL, code)
+    r = _verify(client, EMAIL, code)
+    assert (r.status_code, r.json()) == (400, INVALID)
+    assert _users(db) == 0
+
+
+def test_a_right_code_with_another_password_in_the_password_tier_says_only_invalid(client, db):
+    """Not the mismatch message (owner decision D2): it would tell anyone, uncounted, that a
+    code was right."""
+    _register(client)
+    code = last_code(client, EMAIL)
+    _use_up_open_tries(client, EMAIL, code)
+    r = _verify(client, EMAIL, code, OTHER)
+    assert (r.status_code, r.json()) == (400, INVALID)
+    assert _pending(db) == (0, "Riya")
+    assert _verify(client, EMAIL, code, PASSWORD).status_code == 200
+
+
+def _open_tries_used(db) -> int:
+    used = db.execute(text("SELECT count(*) FROM rate_limit_hits WHERE scope = 'verify:code'"))
+    count = used.scalar_one()
+    db.commit()
+    return count
+
+
+def test_a_burst_of_wrong_codes_spends_only_the_open_tries(client, db, argon2_runs):
+    """Sent at once, as a script would: exactly 5 land as open tries (no Argon2), and the rest
+    each run one check in the password tier, counted on the IP."""
+    _register(client)
+    code = last_code(client, EMAIL)
+    argon2_runs.clear()
+    bodies = [{"email": EMAIL, "code": _wrong(code), "password": OTHER} for _ in range(10)]
+    assert _at_once(client, "verify-email", bodies, {}) == Counter({400: 10})
+    assert _open_tries_used(db) == 5
+    assert argon2_runs == [True] * 5
+    assert _pending(db) == (0, "Riya")
+    assert _verify(client, EMAIL, code).json() == INVALID
+    assert _verify(client, EMAIL, code, PASSWORD).status_code == 200
+
+
+@pytest.mark.parametrize("how", ["resend", "register"])
+def test_a_new_code_brings_fresh_open_tries(client, db, how):
+    _register(client)
+    code = last_code(client, EMAIL)
+    _use_up_open_tries(client, EMAIL, code)
+    for _ in range(2):
+        assert _verify(client, EMAIL, _wrong(code), PASSWORD).json() == INVALID
+    assert _pending(db) == (2, "Riya")
+    if how == "resend":
+        assert client.post("/auth/resend-verification", json={"email": EMAIL}).status_code == 202
+    else:
+        assert _register(client).status_code == 202
+    new = last_code(client, EMAIL)
+    assert _pending(db) == (0, "Riya")
+    for i in range(4):
+        r = _verify(client, EMAIL, _wrong(new))
+        assert (r.status_code, r.json()) == (400, INVALID), i
+    r = _verify(client, EMAIL, new)  # the 5th open try: the code alone still works
+    assert r.status_code == 200, r.text
+
+
+def test_a_new_code_request_gives_an_address_with_no_sign_up_fresh_open_tries(client, argon2_runs):
+    """As it does for a sign-up (its new code has tries of its own): otherwise which tier a
+    verify lands in after a resend would say whether a sign-up is waiting."""
+    _use_up_open_tries(client, NOBODY, "123456")
+    r = client.post("/auth/resend-verification", json={"email": NOBODY})
+    assert r.status_code == 202
+    argon2_runs.clear()
+    r = _verify(client, NOBODY, "123457", JUNK)
+    assert (r.status_code, r.json()) == (400, INVALID)
+    assert argon2_runs == []  # an open try
+
+
+def test_a_sign_up_registered_again_finishes_in_the_password_tier_only_with_its_password(
+    client, db
+):
+    _register(client, password=OTHER, name="Not Riya")
+    _register(client, name="Riya Sharma")  # marked; Riya's password is the sign-up's now
+    code = last_code(client, EMAIL)
+    _use_up_open_tries(client, EMAIL, code)
+    r = _verify(client, EMAIL, code)
+    assert (r.status_code, r.json()) == (400, INVALID)  # not the restart: no code is compared
+    assert _pending(db) == (0, "Riya Sharma")
+    r = _verify(client, EMAIL, code, PASSWORD)
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Riya Sharma"
+
+
+@contextmanager
+def _statements(client):
+    """Every SQL statement the request pool and the rate limiter's pool run, in order."""
+    seen: list[tuple[str, str]] = []
+    engines = {
+        "app": client.app.state.sessionmaker.kw["bind"].sync_engine,
+        "limiter": client.app.state.limiter_sessionmaker.kw["bind"].sync_engine,
+    }
+    notes = {}
+    for name, engine in engines.items():
+
+        def note(_conn, _cursor, statement, _params, _context, _many, name=name):
+            seen.append((name, statement))
+
+        notes[name] = note
+        event.listen(engine, "before_cursor_execute", note)
+    try:
+        yield seen
+    finally:
+        for name, engine in engines.items():
+            event.remove(engine, "before_cursor_execute", notes[name])
+
+
+def test_a_wrong_code_runs_the_same_statements_whatever_it_finds(client, db):
+    """Timing: in the open tier, a sign-up and no sign-up do the same database work; in the
+    password tier, the sign-up's password and any other one do."""
+    _register(client)
+    code = last_code(client, EMAIL)
+    with _statements(client) as pending:
+        assert _verify(client, EMAIL, _wrong(code)).json() == INVALID
+    with _statements(client) as nobody:
+        assert _verify(client, NOBODY, _wrong(code)).json() == INVALID
+    assert pending == nobody
+    assert pending
+    _use_up_open_tries(client, EMAIL, code)
+    with _statements(client) as theirs:
+        assert _verify(client, EMAIL, _wrong(code), PASSWORD).json() == INVALID
+    with _statements(client) as junk:
+        assert _verify(client, EMAIL, _wrong(code), JUNK).json() == INVALID
+    assert theirs == junk
+    assert _pending(db) == (1, "Riya")  # only the sign-up's own password counted
 
 
 def test_registering_again_with_the_same_password_still_verifies_on_the_code_alone(client):
