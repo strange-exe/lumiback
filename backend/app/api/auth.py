@@ -358,13 +358,13 @@ async def register(
     if taken:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Email already registered")
     await limiter.undo(taken_hit)
-    # The new code gets open tries of its own (verification.open_key), as on resend.
-    await limiter.reset(verification.OPEN_SCOPE, verification.open_key(body.email))
     counted = _CountedMailer(mailer, limiter, settings, ip)
     try:
         await verification.start(session, body, settings.code_pepper.get_secret_value(), counted)
     except verification.EmailNotSent as e:
+        await _fresh_open_tries(limiter, body.email)  # the new code was saved; its email failed
         raise _not_sent(e) from None
+    await _fresh_open_tries(limiter, body.email)
     minutes = int(verification.CODE_TTL.total_seconds() // 60)
     return RegisteredOut(email=body.email, code_expires_in_minutes=minutes)
 
@@ -377,9 +377,10 @@ async def verify_email(
     settings: SettingsDep,
     limiter: LimiterDep,
 ) -> UserOut:
-    """Proves the student controls the inbox and creates the account. Each code allows 5 open
-    tries, then 3 more for tries that send the sign-up's password; after that a new one must be
-    requested. Only a correct code ever returns account details.
+    """Proves the student controls the inbox and creates the account. An address allows 5 open
+    tries (given back with each new code), then 3 more for tries that send the sign-up's
+    password; after that a new code must be requested. Only a correct code ever returns account
+    details.
 
     The apps send the password chosen at sign-up, and the account is created only if it is the
     sign-up's (audit run-17: someone else could register the address again with their own
@@ -434,16 +435,23 @@ async def resend_verification(
     await _check_email_budgets(limiter, settings, email, ip)  # first: see register
     await enforce(limiter, "resend:ip", ip, RESEND_PER_IP)
     await enforce(limiter, "resend:email", email, RESEND_PER_EMAIL)
-    # A sign-up's new code has open tries of its own; an address with none gets them back too,
-    # whether or not one is pending (the same work), so which tier a verify lands in afterwards
-    # doesn't say whether one is.
-    await limiter.reset(verification.OPEN_SCOPE, verification.open_key(email))
     counted = _CountedMailer(mailer, limiter, settings, ip)
     try:
         await verification.resend(session, email, settings.code_pepper.get_secret_value(), counted)
     except verification.EmailNotSent as e:
+        await _fresh_open_tries(limiter, email)  # the new code was saved; its email failed
         raise _not_sent(e) from None
+    # An address with no sign-up gets them back too (the same work), so which tier a verify
+    # lands in afterwards doesn't say whether one is pending.
+    await _fresh_open_tries(limiter, email)
     return Response(status_code=status.HTTP_202_ACCEPTED)
+
+
+async def _fresh_open_tries(limiter: RateLimiter, email: str) -> None:
+    """A new code gets open tries of its own (verification.open_key). Only once it has been
+    saved (audit run-19: given back first, a register that then failed left the old code with
+    fresh tries)."""
+    await limiter.reset(verification.OPEN_SCOPE, verification.open_key(email))
 
 
 @router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)

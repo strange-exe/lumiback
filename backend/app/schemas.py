@@ -59,7 +59,10 @@ Name = Annotated[
     BeforeValidator(_no_control_characters),
 ]
 OptionalShort = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=64),
+    # As for Name (audit run-19: a NUL in a sign-up's roll_no failed in the database, a 500).
+    BeforeValidator(_no_control_characters),
 ]
 
 

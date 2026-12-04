@@ -231,7 +231,8 @@ async def verify(
     (so whoever reads the inbox knows the password the account gets). Without it (apps from
     before it was sent), only a sign-up that never held another password can be finished.
 
-    Each code's first MAX_ATTEMPTS tries are open (OPEN_TRIES): anyone's wrong code uses one,
+    An address's first MAX_ATTEMPTS tries are open (OPEN_TRIES, given back when a new code is
+    saved): anyone's wrong code uses one,
     and is refused before any password is checked (no Argon2). Once they are gone, only a try
     that sends a password is looked at, and only one with the sign-up's own password can use up
     the sign-up (OWNER_TRIES wrong codes), so nobody can lock an address they don't own (audit

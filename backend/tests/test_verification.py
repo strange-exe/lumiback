@@ -363,6 +363,41 @@ def test_register_and_resend_give_the_open_tries_back_alike(client, argon2_runs)
     assert argon2_runs == []  # registering again gave Anna's address its open tries back
 
 
+@pytest.mark.parametrize("roll_no", ["21CS\x00001", "21CS\n001", "21CS\x1b[31m"])
+def test_a_roll_no_with_control_characters_is_refused(client, db, roll_no):
+    """Audit run-19: a NUL in roll_no failed in the database (a 500) after the open tries had
+    been given back; other control characters reached staff screens."""
+    body = {"name": "Riya", "email": EMAIL, "password": PASSWORD, "roll_no": roll_no}
+    r = client.post("/auth/register", json=body)
+    assert r.status_code == 422, r.text
+    assert db.execute(text("SELECT count(*) FROM pending_registrations")).scalar() == 0
+
+
+def test_a_register_that_fails_before_its_new_code_gives_no_open_tries_back(
+    client, monkeypatch, argon2_runs
+):
+    """Audit run-19: register gave the open tries back before the new code was saved, so a
+    register that then failed left the old code with fresh tries (up to 23 guesses, not 8).
+    They come back only once the code has been replaced."""
+    _register(client)
+    code = last_code(client, EMAIL)
+    _use_up_open_tries(client, EMAIL, code)
+
+    async def broken(password):
+        raise RuntimeError("the database refused the sign-up")
+
+    real = verification.hash_password_async
+    monkeypatch.setattr(verification, "hash_password_async", broken)
+    with pytest.raises(RuntimeError):
+        _register(client)
+    monkeypatch.setattr(verification, "hash_password_async", real)  # argon2_runs stays patched
+    assert last_code(client, EMAIL) == code  # the old code is still the live one
+    argon2_runs.clear()
+    r = _verify(client, EMAIL, _wrong(code), JUNK)
+    assert (r.status_code, r.json()) == (400, INVALID)
+    assert argon2_runs == [True]  # still the password tier: no open try came back
+
+
 def test_the_password_tier_runs_a_few_argon2_checks_an_hour_per_ip(client, monkeypatch):
     monkeypatch.setattr(auth, "VERIFY_CONTESTED_PER_IP", Limit(max_hits=3, window_seconds=3600))
     _register(client)
