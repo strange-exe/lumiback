@@ -118,7 +118,7 @@ export default function SignIn(): ReactNode {
       <Sheet open={locked} onClose={() => setLocked(false)} title="Forgot your password?">
         <T tone="muted">
           That&apos;s 5 wrong passwords in a row, so sign-in for this email is paused for up to 15
-          minutes. Reset your password with a code we email you to sign in now.
+          minutes. Reset your password with a link we email you to sign in now.
         </T>
         <View style={{ gap: space(3) }}>
           <Button label="Reset password" onPress={resetPassword} />

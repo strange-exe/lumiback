@@ -18,7 +18,7 @@ const DIALOG =
   "m-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-5 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
 
 /**
- * Shown once sign-in is paused for this email: a password reset (a code by email) lets the
+ * Shown once sign-in is paused for this email: a password reset (a link by email) lets the
  * student in now, and the reset also lifts the pause.
  */
 function LockedDialog({ state }: { state: FormState }): ReactNode {
@@ -44,7 +44,7 @@ function LockedDialog({ state }: { state: FormState }): ReactNode {
         </h2>
         <p id={bodyId} className="text-muted">
           That&apos;s 5 wrong passwords in a row, so sign-in for this email is paused for up to 15
-          minutes. Reset your password with a code we email you to sign in now.
+          minutes. Reset your password with a link we email you to sign in now.
         </p>
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <button

@@ -26,7 +26,6 @@ from app.email_templates import (
     late_alert_notice,
     notice_email,
     office_notice_email,
-    password_reset_email,
     request_decision_email,
     request_decision_notice,
     request_waiting_email,
@@ -70,13 +69,17 @@ def test_html_escapes_what_people_typed():
     assert "&lt;b&gt;Riya&lt;/b&gt;" in (email.html or "")
 
 
-def test_password_reset_email_matches_the_code_email():
-    email = password_reset_email(
-        to="riya@geu.ac.in", name="Riya", code="112233", minutes=15, requested_at=REQUESTED
+def test_the_forgot_password_email_sends_a_link_and_says_nothing_changed_yet():
+    email = account_link_email(
+        to="riya@geu.ac.in", name="Riya", kind="forgot", link=f"{WEB}/set-password#t=abc"
     )
-    assert email.subject == "112233 is your Lumiback code"
-    assert "Your Lumiback password reset code is 112233." in email.body
-    assert email.html is not None and "Reset your password" in email.html
+    assert email.subject == "Lumiback: reset your password"
+    assert "Hi Riya," in email.body
+    assert "expires in 1 hour" in email.body
+    assert "your password stays the same" in email.body
+    assert "The hostel office" not in email.body  # the student asked, not the office
+    assert "https://lumiback.test/set-password#t=abc" in email.body
+    assert email.html is None  # plain text until its own inbox test
 
 
 def test_request_time_is_shown_in_ist():
@@ -269,9 +272,9 @@ def test_only_inbox_tested_notices_send_html():
         "help_office",
         "help_contact",
     }
-    for invite in (True, False):
+    for kind in ("invite", "reset"):
         link = account_link_email(
-            to="riya@geu.ac.in", name="Riya", invite=invite, link=f"{WEB}/set-password#t=abc"
+            to="riya@geu.ac.in", name="Riya", kind=kind, link=f"{WEB}/set-password#t=abc"
         )
         assert link.html and 'href="https://lumiback.test/set-password#t=abc"' in link.html
         assert "/set-password#t=abc" in link.body  # the text part keeps the link too

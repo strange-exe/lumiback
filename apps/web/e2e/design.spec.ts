@@ -59,7 +59,7 @@ const SCREENS: Screen[] = [
     name: "forgot-password",
     auth: false,
     prepare: async (page) => void (await page.goto("/forgot-password")),
-    primary: (page) => page.getByRole("button", { name: "Send code" }),
+    primary: (page) => page.getByRole("button", { name: "Send link" }),
   },
   {
     name: "set-password-expired",
@@ -68,11 +68,13 @@ const SCREENS: Screen[] = [
     primary: (page) => page.getByRole("link", { name: "Forgot password" }),
   },
   {
-    name: "forgot-password-code",
+    name: "forgot-password-sent",
     auth: false,
-    prepare: async (page) =>
-      void (await page.goto("/forgot-password?sent=1&email=new.student%40geu.ac.in")),
-    primary: (page) => page.getByRole("button", { name: "Set new password" }),
+    prepare: async (page) => {
+      await page.goto("/forgot-password?sent=1&email=new.student%40geu.ac.in");
+      await expect(page.getByRole("textbox")).toHaveCount(0);
+    },
+    primary: (page) => page.getByRole("heading", { name: "Check your email" }),
   },
   {
     name: "verify",

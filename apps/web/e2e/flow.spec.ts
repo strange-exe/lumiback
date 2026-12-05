@@ -38,20 +38,22 @@ test.describe("signed out", () => {
     await expect(password).toHaveAttribute("type", "password");
   });
 
-  test("forgot password: ask for a code, a wrong code is refused", async ({ page }) => {
+  test("forgot password: ask for a link, then nothing to type here", async ({ page }) => {
     await page.goto("/sign-in");
     await page.getByRole("link", { name: "Forgot password?" }).click();
     await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
     await page.getByLabel("University email").fill(STUDENT.email);
-    await page.getByRole("button", { name: "Send code" }).click();
-    await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
-    await expect(page.getByText(`If ${STUDENT.email} has an account`)).toBeVisible();
+    await page.getByRole("button", { name: "Send link" }).click();
+    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    await expect(page.getByText(`If ${STUDENT.email} has a Lumiback account`)).toBeVisible();
+    await expect(page.getByText("The link works for 1 hour")).toBeVisible();
+    // The new password is chosen on the emailed link's page, not here.
+    await expect(page.getByRole("textbox")).toHaveCount(0);
 
-    await page.getByLabel("Code").fill("000000");
-    await page.getByLabel("New password", { exact: true }).fill("a-brand-new-passphrase");
-    await page.getByRole("button", { name: "Set new password" }).click();
-    const form = page.getByRole("region", { name: "Check your inbox" });
-    await expect(form.getByRole("alert")).toHaveText("Invalid or expired code");
+    await page.getByRole("button", { name: "Send a new link" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "new link" })).toHaveText(
+      "If that account exists, a new link is on its way. Use it: older links stop working.",
+    );
   });
 
   test("tokens live only in httpOnly cookies", async ({ page, context }) => {

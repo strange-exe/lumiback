@@ -12,7 +12,8 @@ from sqlalchemy import text
 from app.schemas import ContactsIn, HostelContactIn, HostelIn
 from app.security.tokens import create_access_token
 from tests.conftest import FAKE_SECRET
-from tests.helpers import PASSWORD, auth_header, from_ip, last_code, login, register
+from tests.helpers import PASSWORD, auth_header, from_ip, login, register
+from tests.test_password_reset import reset, reset_token
 
 # ---------- registration ----------
 
@@ -400,9 +401,8 @@ def test_a_password_reset_gives_a_students_typos_back_to_the_ip(client, clock):
     assert _wrong(client, "y@example.com").status_code == 401
     assert _wrong(client, "z@example.com").status_code == 429
     assert client.post("/auth/forgot-password", json={"email": "s@example.com"}).status_code == 202
-    body = {"email": "s@example.com", "code": last_code(client, "s@example.com")}
-    r = client.post("/auth/reset-password", json={**body, "password": "lantern-by-the-gate-42"})
-    assert r.status_code == 204, r.text
+    r = reset(client, reset_token(client, "s@example.com"))
+    assert r.status_code == 200, r.text
     for _ in range(3):  # s@'s three places are back
         assert _wrong(client, "z@example.com").status_code == 401
     assert _wrong(client, "z@example.com").status_code == 429

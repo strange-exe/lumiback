@@ -17,7 +17,7 @@ from app.security.breached import (
     split_hash,
 )
 from tests.helpers import PASSWORD, signup
-from tests.test_password_reset import forgot, reset, reset_code
+from tests.test_password_reset import forgot, reset, reset_token
 
 LEAKED = "summer-holidays-2024"  # passes the local rules; tests mark it breached
 PREFIX, SUFFIX = split_hash(LEAKED)
@@ -182,20 +182,20 @@ def test_register_still_works_when_the_api_is_down(client):
     assert r.status_code == 202, r.text
 
 
-def test_reset_refuses_a_breached_password_without_using_up_the_code(client, breaches):
+def test_reset_refuses_a_breached_password_without_using_up_the_link(client, breaches):
     signup(client, "riya@example.com", "Riya Sharma")
     forgot(client, "riya@example.com")
-    code = reset_code(client, "riya@example.com")
+    token = reset_token(client, "riya@example.com")
     breaches.breached.add(LEAKED)
-    for _ in range(6):  # more than the 5 tries a code allows: none of these used one up
-        r = reset(client, "riya@example.com", code, LEAKED)
+    for _ in range(6):
+        r = reset(client, token, LEAKED)
         assert r.status_code == 422
         assert r.json()["detail"] == "Password was found in a data breach. Choose a different one"
-    assert reset(client, "riya@example.com", code).status_code == 204
+    assert reset(client, token).status_code == 200
 
 
 class LockProbe:
-    """A breach checker that notes, while it runs, whether the reset row is locked."""
+    """A breach checker that notes, while it runs, whether the reset link's row is locked."""
 
     def __init__(self, engine) -> None:
         self.engine = engine
@@ -204,7 +204,7 @@ class LockProbe:
     async def is_breached(self, password: str) -> bool:
         with self.engine.connect() as conn:
             try:
-                conn.execute(text("SELECT 1 FROM password_resets FOR UPDATE NOWAIT"))
+                conn.execute(text("SELECT 1 FROM account_links FOR UPDATE NOWAIT"))
                 self.locked.append(False)
             except OperationalError:  # lock_not_available: someone holds the row
                 self.locked.append(True)
@@ -217,23 +217,23 @@ def test_reset_looks_the_password_up_without_holding_the_reset_row(client, clean
     reset still saves atomically and only once."""
     signup(client, "riya@example.com", "Riya Sharma")
     forgot(client, "riya@example.com")
-    code = reset_code(client, "riya@example.com")
+    token = reset_token(client, "riya@example.com")
     probe = LockProbe(clean_db)
     client.app.state.breaches = probe
 
-    r = reset(client, "riya@example.com", code, LEAKED)
+    r = reset(client, token, LEAKED)
     assert r.status_code == 422
     assert r.json()["detail"] == "Password was found in a data breach. Choose a different one"
-    assert reset(client, "riya@example.com", code).status_code == 204  # the code still worked
+    assert reset(client, token).status_code == 200  # the link still worked
     assert probe.locked == [False, False]
-    assert reset(client, "riya@example.com", code).status_code == 400  # and only once
+    assert reset(client, token).status_code == 404  # and only once
 
 
-def test_reset_with_a_wrong_code_never_looks_the_password_up(client, breaches):
+def test_reset_with_a_wrong_link_never_looks_the_password_up(client, breaches):
     signup(client, "riya@example.com", "Riya Sharma")
     forgot(client, "riya@example.com")
-    code = reset_code(client, "riya@example.com")
-    wrong = "000000" if code != "000000" else "111111"
+    token = reset_token(client, "riya@example.com")
+    wrong = ("A" if token[0] != "A" else "B") + token[1:]
     breaches.checked.clear()  # signing up checked the first password
-    assert reset(client, "riya@example.com", wrong, LEAKED).status_code == 400
+    assert reset(client, wrong, LEAKED).status_code == 404
     assert breaches.checked == []

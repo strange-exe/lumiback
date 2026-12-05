@@ -1,5 +1,5 @@
 /**
- * Set-password links (sent to imported students, or by an admin) carry their one-time token
+ * Set-password links (Forgot password, imported students, or sent by an admin) carry their one-time token
  * after "#t=", which browsers never send to a server, so it stays out of access logs.
  */
 

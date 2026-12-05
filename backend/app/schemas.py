@@ -121,13 +121,6 @@ class VerifyEmailIn(Input):
     password: str | None = Field(default=None, min_length=1, max_length=MAX_LENGTH)
 
 
-class ResetPasswordIn(Input):
-    email: EmailStr
-    code: str = Field(pattern=r"^\d{6}$")
-    # Strength is checked after the code (it needs the account's name), see password_reset.py.
-    password: str = Field(max_length=MAX_LENGTH)  # never stripped or altered
-
-
 class ChangePasswordIn(Input):
     current_password: str = Field(max_length=1024)  # re-entered: a stolen session alone can't
     password: str = Field(max_length=MAX_LENGTH)  # the new one; never stripped or altered

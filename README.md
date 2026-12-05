@@ -31,7 +31,7 @@ A summary by area. The running API's OpenAPI docs (FastAPI's `/docs`) are the fu
 | Area | Endpoints |
 |---|---|
 | Sign-up and sign-in | `POST /auth/register` `/auth/verify-email` `/auth/resend-verification` `/auth/login` `/auth/refresh` `/auth/logout`, `GET /auth/me` |
-| Passwords | `POST /auth/forgot-password` `/auth/reset-password` `/auth/password-link` `/auth/set-password` `/auth/change-password` |
+| Passwords | `POST /auth/forgot-password` `/auth/password-link` `/auth/set-password` `/auth/change-password` |
 | Account | `GET /auth/devices`, `DELETE /auth/devices/{id}`, `POST /auth/devices/sign-out-others` `/auth/delete-account`; `GET /profile` `/profile/export`, `PATCH /profile`; `GET /hostels` |
 | Contacts | `POST /contacts`, `GET /contacts`, `POST /contacts/{id}/accept`, `DELETE /contacts/{id}` |
 | Sessions | `POST /sessions`, `GET /sessions/mine` `/sessions/watching` `/sessions/{id}`, `POST /sessions/{id}/stop` |

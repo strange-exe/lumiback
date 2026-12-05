@@ -70,7 +70,7 @@ const PARTS: Part[] = [
   {
     heading: "Where it's stored",
     items: [
-      "The app runs on Render, the database on Supabase, emails (sign-up and password codes, request decisions and “Are you OK?” alerts to students who don't use the app, late-student alerts to admins, and safe-return emails to an emergency contact you chose) are sent through Resend, and app notifications through Expo's push service (Firebase on Android). They process data only to run Lumiback.",
+      "The app runs on Render, the database on Supabase, emails (sign-up codes and password-reset links, request decisions and “Are you OK?” alerts to students who don't use the app, late-student alerts to admins, and safe-return emails to an emergency contact you chose) are sent through Resend, and app notifications through Expo's push service (Firebase on Android). They process data only to run Lumiback.",
       `Emails to ${SUPPORT_EMAIL} are forwarded to the Lumiback team's inbox and answered from there; an automatic reply confirms we got it.`,
       "Map images come from OpenStreetMap's tile servers, which see your IP address and the map area shown; “Open in Google Maps” sends the position to Google only when you click it.",
     ],

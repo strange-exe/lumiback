@@ -1014,10 +1014,9 @@ class PendingRegistration(Base):
 
 
 class PasswordReset(Base):
-    """A "forgot password" code waiting to be used: one per account, replaced by a newer request.
-
-    Like sign-up codes, only HMAC(CODE_PEPPER, "reset:" email:code) is stored, it expires after
-    15 minutes, and it is useless after a few wrong attempts. Deleted when used and by the sweep.
+    """A "forgot password" code from before 2026-12-04, when forgot password moved to a link
+    (AccountLink, purpose FORGOT). No new rows are written; the sweep empties it, and a later
+    migration drops it once no running server still reads it.
     """
 
     __tablename__ = "password_resets"
@@ -1039,14 +1038,17 @@ class PasswordReset(Base):
 class LinkPurpose(enum.StrEnum):
     INVITE = "invite"  # an account an admin imported: the student sets their first password
     RESET = "reset"  # an admin reset the password: the student sets a new one
+    # The student asked (forgot password): the password still works until the link is used.
+    FORGOT = "forgot"
 
 
 class AccountLink(Base):
-    """A one-time "set your password" link an admin sent: one live link per account.
+    """A one-time "set your password" link: one live link per account, sent by an admin
+    (invite, reset) or asked for by the student (forgot).
 
-    Only HMAC(CODE_PEPPER, "link:" token) is stored. The link works once, expires after
-    LINK_TTL, and a newer link for the same account replaces it. Deleted when used and by the
-    sweep once expired.
+    Only HMAC(CODE_PEPPER, "link:" token) is stored. The link works once, expires (see
+    account_links.TTL), and a newer link for the same account replaces it. Deleted when used
+    and by the sweep once expired.
     """
 
     __tablename__ = "account_links"

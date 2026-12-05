@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.25.3",
+    "date": "2026-12-04",
+    "kind": "fix",
+    "title": "Reset your password with a link",
+    "summary": "Password reset now uses an emailed link instead of a code.",
+    "points": [
+      "Forgot password emails you a link. Open it, choose a new password on the web page, then sign in here.",
+      "The link works for 1 hour, and only the newest link works."
+    ]
+  },
+  {
     "version": "1.25.2",
     "date": "2026-12-02",
     "kind": "fix",

@@ -398,11 +398,16 @@ def test_a_new_email_kills_an_admin_reset_link_too(client, admin, anna):
     assert set_password(client, token).status_code == 404
 
 
-@pytest.mark.parametrize("kind", ["reset", "invite"])
+@pytest.mark.parametrize("kind", ["forgot", "reset", "invite"])
 def test_turning_off_kills_links_and_codes_already_sent(client, db, admin, anna, kind):
-    """An account turned off keeps no way back in: a set-password link or reset code already
-    out dies with it. Turning it back on, the office sends a new link if needed."""
-    if kind == "reset":
+    """An account turned off keeps no way back in: a set-password link already out (the
+    office's, or one asked for with Forgot password) dies with it. Turning it back on, the
+    office sends a new link if needed."""
+    if kind == "forgot":
+        email = ANNA
+        uid = user_id(client, admin, ANNA)
+        assert client.post("/auth/forgot-password", json={"email": ANNA}).status_code == 202
+    elif kind == "reset":
         email = ANNA
         uid = user_id(client, admin, ANNA)
         assert client.post("/auth/forgot-password", json={"email": ANNA}).status_code == 202

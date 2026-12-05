@@ -35,7 +35,6 @@ from app.schemas import (
     RefreshIn,
     RegisteredOut,
     RegisterIn,
-    ResetPasswordIn,
     SetPasswordIn,
     SetPasswordOut,
     TokenOut,
@@ -105,14 +104,13 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 #   back if it has no account, so a burst sent at once gets no more, and past the limit every
 #   address gets the same 429): a script walking roll numbers is stopped, while a student who
 #   taps Create account again (an imported student, or yesterday's sign-up) counts once.
-# - Codes typed in (verify, reset): a reset code allows 5 tries. A sign-up code allows 5 open
-#   tries, which anyone may use (verification.OPEN_TRIES), then 3 more that only a try sending
-#   the sign-up's own password can use (verification.OWNER_TRIES; audit run-18: a stranger
-#   could use up every code a student was sent). One IP can have at most 10 codes a day sent to
-#   one inbox: 50 guesses at a reset code (1 in 20,000), 80 at a sign-up code for whoever holds
-#   its password (1 in 12,500). From many IPs, the service's email budget caps the codes: at
-#   most 80 a day for everyone together at the default, 400 guesses at reset codes (1 in 2,500)
-#   or 640 at sign-up codes (1 in 1,563), and spending it stops every sign-in email that day.
+# - Codes typed in (verify): a sign-up code allows 5 open tries, which anyone may use
+#   (verification.OPEN_TRIES), then 3 more that only a try sending the sign-up's own password
+#   can use (verification.OWNER_TRIES; audit run-18: a stranger could use up every code a
+#   student was sent). One IP can have at most 10 codes a day sent to one inbox: 80 guesses at
+#   a sign-up code for whoever holds its password (1 in 12,500). From many IPs, the service's
+#   email budget caps the codes: at most 80 a day for everyone together at the default, 640
+#   guesses (1 in 1,563), and spending it stops every sign-in email that day.
 #   The per-IP failure limits are a bound on the work, not on guessing. A wrong sign-up code in
 #   its open tries runs no Argon2, password or not. After them, every try that sends a password
 #   runs one Argon2 check (on a dummy hash when there is no sign-up), at most
@@ -120,9 +118,11 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 #   there gets the wrong-code answer, since the mismatch one would confirm a code uncounted.
 #   Someone on the student's own IP can still fill that limit, as they can VERIFY_FAILURES_PER_IP
 #   (the student can switch to mobile data), and an app that sends no password can't finish a
-#   code past its open tries (owner, 2026-12-02: the password becomes required later). Reset
-#   codes can still be used up by anyone who knows the address (tracked separately, D6).
-# - Set-password links: 32 random bytes, unguessable; the per-IP failure limit bounds the work.
+#   code past its open tries (owner, 2026-12-02: the password becomes required later).
+# - Set-password links (an admin's, or Forgot password's since 2026-12-04, replacing reset
+#   codes that anyone knowing the address could use up, audit run-19): 32 random bytes,
+#   unguessable, so no try count to use up; the per-IP failure limit bounds the work. Asking
+#   for one changes nothing until it is used; a newer one replaces it (one per account).
 # - Refresh: a live sign-in's renewal is counted per sign-in and per account, never per IP (a
 #   campus NAT carries every student's renewals), which bounds the token rows each account can
 #   write (each renewal writes one, kept 37 days). Tokens that aren't live are counted per IP.
@@ -169,7 +169,6 @@ RESEND_PER_IP = Limit(max_hits=200, window_seconds=3600)
 DELETE_FAILURES_PER_USER = Limit(max_hits=5, window_seconds=3600)
 FORGOT_PER_EMAIL = Limit(max_hits=3, window_seconds=900)
 FORGOT_PER_IP = Limit(max_hits=200, window_seconds=3600)
-RESET_FAILURES_PER_IP = Limit(max_hits=200, window_seconds=3600)
 LINK_FAILURES_PER_IP = Limit(max_hits=200, window_seconds=3600)
 DEVICE_SIGN_OUTS = Limit(max_hits=30, window_seconds=3600)
 # Wrong current passwords: a stolen session can't guess its way to a new password.
@@ -463,45 +462,51 @@ async def forgot_password(
     limiter: LimiterDep,
     mailer: MailerDep,
 ) -> Response:
-    """Emails a reset code if a verified account uses this address. Always 202: the response
-    never says which emails have accounts."""
+    """Emails a one-time set-password link if an account that's on uses this address (a turned
+    off one couldn't sign in with it). Always 202: the response never says which emails have
+    accounts. Asking changes nothing else: the password keeps working until the link is used."""
     email = body.email.lower()
     ip = client_ip(request)
     await _check_email_budgets(limiter, settings, email, ip)  # first: see register
     await enforce(limiter, "forgot:ip", ip, FORGOT_PER_IP)
     await enforce(limiter, "forgot:email", email, FORGOT_PER_EMAIL)
-    mailer = _CountedMailer(mailer, limiter, settings, ip)  # both emails below are counted
+    user = await session.scalar(select(User).where(User.email == email))
+    if user is not None:
+        # Locked and read again before the link is saved: an admin changing the address (or
+        # turning the account off) meanwhile deletes its links first, and a link saved after
+        # that would reach the old inbox (review, 2026-12-05). Like every password change.
+        await refresh_tokens.lock_user(session, user.id)
+        user = await session.get(User, user.id, populate_existing=True)
+    if user is None or user.email != email or user.deactivated_at is not None:
+        await session.commit()
+        return Response(status_code=status.HTTP_202_ACCEPTED)
+    # An imported student who lost (or let expire) their set-up email gets a fresh invite. An
+    # account an admin reset has no password, and its new link says so and lasts as long as
+    # the office's (which it replaces: it reaches the same inbox). Everyone else gets a
+    # forgot link: their password keeps working until it is used.
+    if user.email_verified_at is None:
+        purpose = LinkPurpose.INVITE
+    elif not account_links.has_password(user):
+        purpose = LinkPurpose.RESET
+    else:
+        purpose = LinkPurpose.FORGOT
+    uid, name = user.id, user.name
     pepper = settings.code_pepper.get_secret_value()
-    # An imported student who lost (or let expire) their set-up email gets a fresh one: they
-    # have no password a code could replace, and the link proves the inbox is theirs.
-    imported = await session.scalar(
-        select(User).where(
-            User.email == email,
-            User.email_verified_at.is_(None),
-            User.deactivated_at.is_(None),  # turned off: nothing is sent, same 202
-        )
-    )
+    token = await account_links.issue(session, uid, purpose, pepper, created_by=None)
+    await session.commit()
     try:
-        if imported is not None:
-            uid, name = imported.id, imported.name
-            token = await account_links.issue(
-                session, uid, LinkPurpose.INVITE, pepper, created_by=None
-            )
-            await session.commit()
-            await account_links.send(
-                session,
-                mailer,
-                user_id=uid,
-                to=email,
-                name=name,
-                purpose=LinkPurpose.INVITE,
-                token=token,
-                web_url=settings.web_url,
-                pepper=pepper,
-            )
-        else:
-            await password_reset.start(session, email, pepper, mailer)
-    except (password_reset.EmailNotSent, account_links.EmailNotSent) as e:
+        await account_links.send(
+            session,
+            _CountedMailer(mailer, limiter, settings, ip),
+            user_id=uid,
+            to=email,
+            name=name,
+            purpose=purpose,
+            token=token,
+            web_url=settings.web_url,
+            pepper=pepper,
+        )
+    except account_links.EmailNotSent as e:
         raise _not_sent(e) from None
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
@@ -539,8 +544,9 @@ async def set_password(
     limiter: LimiterDep,
     breaches: BreachesDep,
 ) -> SetPasswordOut:
-    """Chooses a password with a link an admin sent (imported student or admin reset). The
-    link then stops working, the email counts as verified, and every device is signed out."""
+    """Chooses a password with a set-password link (an admin's, or one asked for with Forgot
+    password). The link then stops working, the email counts as verified, and every device is
+    signed out."""
     ip = client_ip(request)
     try:
         await limiter.check("link:ip", ip, LINK_FAILURES_PER_IP)
@@ -557,47 +563,21 @@ async def set_password(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Password {e.problem}"
         ) from None
+    # A locked-out login (too many wrong passwords) shouldn't outlive the password that fixes
+    # it, and like a right password, it shows this account's typos from this IP were theirs.
     await limiter.reset("login:email", user.email)
+    await limiter.reset(limiter.scope_for("login:ip", ip), user.email)
     return SetPasswordOut(email=user.email)
 
 
-@router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)
-async def reset_password(
-    body: ResetPasswordIn,
-    request: Request,
-    session: SessionDep,
-    settings: SettingsDep,
-    limiter: LimiterDep,
-    breaches: BreachesDep,
-) -> Response:
-    """Sets a new password with the emailed code and signs out every device. The app then signs
-    in with the new password. Each code allows 5 tries."""
-    ip = client_ip(request)
-    try:
-        await limiter.check("reset:ip", ip, RESET_FAILURES_PER_IP)
-    except RateLimited as e:
-        raise too_many(e) from None
-    try:
-        await password_reset.finish(
-            session,
-            body.email,
-            body.code,
-            body.password,
-            settings.code_pepper.get_secret_value(),
-            breaches,
-        )
-    except password_reset.ResetFailed:
-        await limiter.record("reset:ip", ip)
-        raise INVALID_CODE from None
-    except password_reset.WeakPassword as e:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Password {e.problem}"
-        ) from None
-    # A locked-out login (too many wrong passwords) shouldn't outlive the reset that fixes it,
-    # and like a right password, the reset shows this account's typos from this IP were theirs.
-    await limiter.reset("login:email", body.email.lower())
-    await limiter.reset(limiter.scope_for("login:ip", ip), body.email.lower())
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/reset-password", status_code=status.HTTP_410_GONE, include_in_schema=False)
+async def reset_password_gone() -> Response:
+    """The 6-digit reset code is gone (2026-12-04): apps without the 1.25.3 update still show
+    its screen, and show this message, whatever they send."""
+    raise HTTPException(
+        status.HTTP_410_GONE,
+        detail="Password reset now uses a link: open the link in the email we sent you",
+    )
 
 
 @router.post("/login")

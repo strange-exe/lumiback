@@ -1,5 +1,5 @@
-"""One-time "set your password" links that an admin sends: for imported students (invite) and
-for an admin password reset (reset).
+"""One-time "set your password" links: an admin sends them to imported students (invite) and
+for an admin password reset (reset), and a student asks for one with Forgot password (forgot).
 
 No password is ever emailed. The link carries a random 256-bit token in the URL fragment
 (never sent to a server log or in a Referer); only HMAC(CODE_PEPPER, "link:" token) is stored.
@@ -30,7 +30,10 @@ logger = logging.getLogger(__name__)
 
 INVITE_TTL = timedelta(days=7)  # imported in bulk: students may not read email for days
 RESET_TTL = timedelta(hours=24)
-TTL = {LinkPurpose.INVITE: INVITE_TTL, LinkPurpose.RESET: RESET_TTL}
+# Asked for just now, by whoever knows the address: short, and asking changes nothing else
+# (the password keeps working, nobody is signed out) until the link is used.
+FORGOT_TTL = timedelta(hours=1)
+TTL = {LinkPurpose.INVITE: INVITE_TTL, LinkPurpose.RESET: RESET_TTL, LinkPurpose.FORGOT: FORGOT_TTL}
 
 # Stored for accounts that have no password yet (imported) or had theirs reset by an admin.
 # Not an Argon2 hash, so no password can ever match it (verify_password returns False).
@@ -106,9 +109,7 @@ async def send(
     """Emails a saved link and records when it went (only if it is still the live link)."""
     try:
         await mailer.send(
-            account_link_email(
-                to=to, name=name, invite=purpose is LinkPurpose.INVITE, link=url(web_url, token)
-            )
+            account_link_email(to=to, name=name, kind=purpose.value, link=url(web_url, token))
         )
     except Exception as e:
         logger.exception("could not send a set-password link")
@@ -156,8 +157,8 @@ async def finish(
 ) -> User:
     """Sets the password with a live link, in one transaction; the link then stops working.
 
-    Like password_reset.finish, the breached-password lookup (a network call) runs with no
-    row lock held, and the link is re-checked under the lock before saving."""
+    The breached-password lookup (a network call) runs with no row lock held, and the link is
+    re-checked under the lock before saving."""
     user = await peek(session, token, pepper)
     problem = password_problem(new_password, email=user.email, name=user.name)
     if problem is None and await breaches.is_breached(new_password):

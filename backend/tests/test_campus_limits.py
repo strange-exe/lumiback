@@ -463,15 +463,6 @@ def test_a_burst_of_verifies_cant_all_pass_the_per_ip_limit(client, clock, monke
     assert ran == 0
 
 
-def test_reset_code_typos_are_limited_at_two_hundred_an_hour_per_ip(client, clock):
-    for i in range(200):  # was 20
-        body = {"email": f"s{i}@geu.ac.in", "code": "000000", "password": "lantern-by-the-gate-42"}
-        assert client.post("/auth/reset-password", json=body).status_code == 400, i
-    _too_many(client.post("/auth/reset-password", json=body), 3600)
-    elsewhere = client.post("/auth/reset-password", json=body, headers=from_ip(client, "192.0.2.9"))
-    assert elsewhere.status_code == 400
-
-
 def test_dead_set_password_links_are_limited_at_two_hundred_an_hour_per_ip(client, clock):
     for i in range(100):  # was 20 for the two together
         token = {"token": f"no-such-link-{i:04d}-xxxxxxxxxxxx"}

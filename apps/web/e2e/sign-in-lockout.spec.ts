@@ -55,5 +55,7 @@ test("5 wrong passwords in a row offer a password reset for that email", async (
 
   await expect(page).toHaveURL(/\/forgot-password\?email=/);
   await expect(page.getByLabel("University email")).toHaveValue(email);
+  // The reset is a link by email: no code to type on this page.
+  await expect(page.getByRole("button", { name: "Send link" })).toBeVisible();
   expect(errors).toEqual([]);
 });

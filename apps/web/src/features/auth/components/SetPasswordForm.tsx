@@ -53,8 +53,8 @@ function Gone({ message }: { message: string }): ReactNode {
 }
 
 /**
- * The page for a set-password link (an imported student's first password, or an admin's
- * reset). The token is in the fragment (#t=...), which never reaches a server: it's read
+ * The page for a set-password link (Forgot password, an imported student's first password, or
+ * an admin's reset). The token is in the fragment (#t=...), which never reaches a server: it's read
  * once, removed from the address bar, and sent only in Server Action bodies.
  */
 export function SetPasswordForm(): ReactNode {
@@ -164,7 +164,7 @@ function ChooseForm({ token, info }: { token: string; info: PasswordLinkInfo }):
         <p className="mt-2 text-muted">
           {info.invite
             ? `Your Lumiback account is ready. Choose a password to sign in with ${info.email}.`
-            : `For ${info.email}. Your old password no longer works, and you were signed out everywhere.`}
+            : `For ${info.email}. Saving it signs you out on every device, then you sign in with the new one.`}
         </p>
       </div>
       <form action={action} className="flex flex-col gap-4" noValidate>

@@ -1,11 +1,10 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useRef, useState, type ReactNode } from "react";
-import { type TextInput, View } from "react-native";
+import { useState, type ReactNode } from "react";
+import { View } from "react-native";
 
 import { api, ApiError } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
 import { firstParam } from "@/lib/route-param";
-import { Button, Field, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
+import { Button, Field, FormError, Notice, Screen, T } from "@/ui/kit";
 import { space } from "@/ui/theme";
 
 function message(e: unknown): string {
@@ -13,25 +12,21 @@ function message(e: unknown): string {
 }
 
 /**
- * Forgot password: ask for a code by email, then set a new password with it. The server
- * answers the same whether or not an account exists, so this screen never says either way.
- * A new password signs out every other device; this one signs straight in.
+ * Forgot password: ask for a link by email. The link opens the website's set-password page,
+ * where they choose a new password (which signs out every device), then they sign in here.
+ * The server answers the same whether or not an account exists, so this screen never says
+ * either way.
  */
 export default function ForgotPassword(): ReactNode {
-  const { signIn } = useAuth();
   const initial = firstParam(useLocalSearchParams<{ email?: string | string[] }>().email);
   const [email, setEmail] = useState(initial);
-  const [step, setStep] = useState<"email" | "reset">("email");
-  const [code, setCode] = useState("");
-  const [password, setPassword] = useState("");
+  const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const passwordRef = useRef<TextInput>(null);
   const normalized = email.trim().toLowerCase();
 
-  const sendCode = async (): Promise<void> => {
-    if (!normalized.includes("@")) return setError("Enter your university email.");
+  const send = async (): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
@@ -40,57 +35,27 @@ export default function ForgotPassword(): ReactNode {
         auth: false,
         body: { email: normalized },
       });
-      setNotice(null);
-      setStep("reset");
+      return true;
     } catch (e) {
       setError(message(e));
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const resetPassword = async (): Promise<void> => {
-    const digits = code.replace(/\s/g, "");
-    if (!/^\d{6}$/.test(digits)) return setError("Enter the 6-digit code from your email.");
-    if (!password) return setError("Choose a new password.");
-    setBusy(true);
-    setError(null);
-    try {
-      await api("/auth/reset-password", {
-        method: "POST",
-        auth: false,
-        body: { email: normalized, code: digits, password },
-      });
-    } catch (e) {
-      setError(message(e));
-      setBusy(false);
-      return;
-    }
-    try {
-      await signIn(normalized, password); // the auth layout then moves on to Today
-    } catch {
-      // Password changed; signing in can still be refused (e.g. offline): let them do it.
-      router.replace({ pathname: "/sign-in", params: { verified: normalized } });
-    } finally {
-      setBusy(false);
-    }
+  const sendLink = async (): Promise<void> => {
+    if (!normalized.includes("@")) return setError("Enter your university email.");
+    setNotice(null);
+    if (await send()) setSent(true);
   };
 
   const again = async (): Promise<void> => {
-    setError(null);
-    try {
-      await api("/auth/forgot-password", {
-        method: "POST",
-        auth: false,
-        body: { email: normalized },
-      });
-      setNotice("A new code is on its way. Only the newest code works.");
-    } catch (e) {
-      setError(message(e));
-    }
+    setNotice(null);
+    if (await send()) setNotice("A new link is on its way. Only the newest link works.");
   };
 
-  if (step === "email") {
+  if (!sent) {
     return (
       <Screen>
         <View style={{ gap: space(2) }}>
@@ -98,8 +63,8 @@ export default function ForgotPassword(): ReactNode {
             Reset your password
           </T>
           <T tone="muted">
-            Enter your university email. If it has a Lumiback account, we&apos;ll send a 6-digit
-            code to set a new password.
+            Enter your university email. If it has a Lumiback account, we&apos;ll email you a link
+            to choose a new password.
           </T>
         </View>
         <View style={{ gap: space(4) }}>
@@ -112,14 +77,14 @@ export default function ForgotPassword(): ReactNode {
             keyboardType="email-address"
             placeholder="student_id@geu.ac.in"
             returnKeyType="send"
-            onSubmitEditing={() => void sendCode()}
+            onSubmitEditing={() => void sendLink()}
           />
           <FormError message={error} />
           <Button
-            label="Send code"
+            label="Send link"
             busy={busy}
             busyLabel="Sending…"
-            onPress={() => void sendCode()}
+            onPress={() => void sendLink()}
           />
           <Button label="Back to sign in" variant="quiet" onPress={() => router.back()} />
         </View>
@@ -129,47 +94,31 @@ export default function ForgotPassword(): ReactNode {
 
   return (
     <Screen>
-      <View style={{ gap: space(2) }}>
+      <View style={{ gap: space(2) }} accessibilityLiveRegion="polite">
         <T tone="title" accessibilityRole="header">
-          Check your inbox
+          Check your email
         </T>
-        <T tone="muted">
-          If {normalized} has an account, a code is on its way. It expires in 15 minutes. Look in
-          Junk too.
-        </T>
+        <T tone="muted">If {normalized} has an account, a link is on its way. Look in Junk too.</T>
       </View>
-      {notice ? <Notice>{notice}</Notice> : null}
+      <View style={{ gap: space(2) }}>
+        <T>1. Open the link in the email. It works for 1 hour, and only the newest link works.</T>
+        <T>
+          2. Choose a new password on the web page it opens. You&apos;ll be signed out on other
+          devices.
+        </T>
+        <T>3. Then come back and sign in with your new password.</T>
+      </View>
+      <View accessibilityLiveRegion="polite">{notice ? <Notice>{notice}</Notice> : null}</View>
       <View style={{ gap: space(4) }}>
-        <Field
-          label="Code"
-          value={code}
-          onChangeText={setCode}
-          keyboardType="number-pad"
-          autoComplete="one-time-code"
-          maxLength={7}
-          placeholder="482915"
-          style={{ fontSize: 24, letterSpacing: 6 }}
-          returnKeyType="next"
-          onSubmitEditing={() => passwordRef.current?.focus()}
-        />
-        <PasswordField
-          ref={passwordRef}
-          label="New password"
-          value={password}
-          onChangeText={setPassword}
-          autoComplete="new-password"
-          hint="At least 10 characters. Avoid your name or email. You'll be signed out on other devices."
-          returnKeyType="go"
-          onSubmitEditing={() => void resetPassword()}
-        />
         <FormError message={error} />
+        <Button label="Back to sign in" onPress={() => router.back()} />
         <Button
-          label="Set new password"
+          label="Send another link"
+          variant="quiet"
           busy={busy}
-          busyLabel="Saving…"
-          onPress={() => void resetPassword()}
+          busyLabel="Sending…"
+          onPress={() => void again()}
         />
-        <Button label="Send a new code" variant="quiet" onPress={() => void again()} />
       </View>
     </Screen>
   );

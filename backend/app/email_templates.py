@@ -19,6 +19,7 @@ HTML-escaped.
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
+from typing import Literal
 
 from app.email import Email
 from app.schemas import IST
@@ -194,27 +195,6 @@ def verification_email(
     return code_email(
         verification_message(
             to=to, name=name, code=code, minutes=minutes, requested_at=requested_at
-        )
-    )
-
-
-def password_reset_email(
-    *, to: str, name: str, code: str, minutes: int, requested_at: datetime | None = None
-) -> Email:
-    return code_email(
-        CodeEmail(
-            to=to,
-            first_name=_first(name),
-            heading="Reset your password",
-            purpose="Your Lumiback password reset code is",
-            code=code,
-            minutes=minutes,
-            when=ist_stamp(requested_at or datetime.now(UTC)),
-            ignore_line=(
-                "If you did not ask to reset your password, you can ignore this email. "
-                "Your password stays the same unless this code is used."
-            ),
-            reason="someone asked to reset the Lumiback password for it",
         )
     )
 
@@ -529,8 +509,31 @@ def escalation_email(*, to: str, count: int, web_url: str) -> Email:
 # ever in these emails: the student picks one through the link.
 
 
-def account_link_email(*, to: str, name: str, invite: bool, link: str) -> Email:
-    if invite:
+def account_link_email(
+    *, to: str, name: str, kind: Literal["invite", "reset", "forgot"], link: str
+) -> Email:
+    if kind == "forgot":
+        # Shaped like "account_reset", but nothing has changed yet: whoever asked, the password
+        # keeps working until the link is used. Plain text (not in HTML_NOTICES) until it has
+        # its own GEU inbox test (2026-12-04).
+        notice = Notice(
+            kind="account_forgot",
+            to=to,
+            subject="Lumiback: reset your password",
+            greeting=f"Hi {_first(name)},",
+            label="Password reset",
+            tone="neutral",
+            heading="Choose a new password",
+            paragraphs=(
+                "Someone asked to reset the password of your Lumiback account. If it was you, "
+                "choose a new password with the link below. It works once and expires in 1 hour.",
+                "Choosing a new password signs you out of Lumiback on every device.",
+            ),
+            action=("Choose a new password", link),
+            note="If you didn't ask for this, ignore this email: your password stays the same.",
+            reason="someone asked to reset the Lumiback password for it",
+        )
+    elif kind == "invite":
         notice = Notice(
             kind="account_invite",
             to=to,

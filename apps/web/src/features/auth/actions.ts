@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { isDeviceId, signedOutNotice } from "@/features/account/devices";
 import { changePasswordProblem, passwordChangedNotice } from "@/features/account/password";
 import { isLinkToken } from "@/features/auth/link-token";
+import { LINK_RESENT, linkSentPath, resetRequest } from "@/features/auth/reset-request";
 import { endTabShare } from "@/features/auth/sign-out-share";
 import { verifyRequest } from "@/features/auth/verify-request";
 import { ApiError, callBackend, visitorIp } from "@/lib/backend";
@@ -233,31 +234,34 @@ export async function changePassword(_: FormState, form: FormData): Promise<Form
   return { error: null, notice: passwordChangedNotice(result.signed_out) };
 }
 
-/** Forgot password, step 1: the API answers the same whether or not the account exists. */
+/**
+ * Forgot password: the API emails a one-time link to /set-password, which does the rest. It
+ * answers the same whether or not the account exists.
+ */
 export async function requestPasswordReset(_: FormState, form: FormData): Promise<FormState> {
-  const email = text(form, "email").toLowerCase();
-  if (!email.includes("@")) return { error: "Enter your university email.", fields: { email } };
+  const request = resetRequest(form);
+  if ("error" in request) return request;
   try {
-    await sendResetCode(email);
+    await sendResetLink(request.email);
   } catch (error) {
-    return failure(error, { email });
+    return failure(error, { email: request.email });
   }
-  redirect(`/forgot-password?sent=1&email=${encodeURIComponent(email)}`);
+  redirect(linkSentPath(request.email));
 }
 
-/** "Send a new code" on step 2: stays on the page and says what happened. */
+/** "Send a new link" on the sent page: stays on the page and says what happened. */
 export async function resendPasswordReset(_: FormState, form: FormData): Promise<FormState> {
-  const email = text(form, "email").toLowerCase();
-  if (!email.includes("@")) return { error: "Start again with your university email." };
+  const request = resetRequest(form);
+  if ("error" in request) return { error: "Start again with your university email." };
   try {
-    await sendResetCode(email);
+    await sendResetLink(request.email);
   } catch (error) {
     return failure(error);
   }
-  return { error: null, notice: "If that account exists, a new code is on its way." };
+  return { error: null, notice: LINK_RESENT };
 }
 
-async function sendResetCode(email: string): Promise<void> {
+async function sendResetLink(email: string): Promise<void> {
   await callBackend("/auth/forgot-password", {
     method: "POST",
     body: { email },
@@ -265,39 +269,7 @@ async function sendResetCode(email: string): Promise<void> {
   });
 }
 
-/** Step 2: the emailed code sets a new password (signing out every device), then sign in here. */
-export async function resetPassword(_: FormState, form: FormData): Promise<FormState> {
-  const email = text(form, "email").toLowerCase();
-  const code = text(form, "code").replace(/\s/g, "");
-  const password = form.get("password");
-  if (!/^\d{6}$/.test(code)) return { error: "Enter the 6-digit code from your email." };
-  if (typeof password !== "string" || !password) return { error: "Choose a new password." };
-  const clientIp = await visitorIp();
-  try {
-    await callBackend("/auth/reset-password", {
-      method: "POST",
-      body: { email, code, password },
-      clientIp,
-    });
-  } catch (error) {
-    return failure(error);
-  }
-  let tokens: TokenPair;
-  try {
-    tokens = await callBackend<TokenPair>("/auth/login", {
-      method: "POST",
-      body: { email, password, user_agent: await browserAgent() },
-      clientIp,
-    });
-  } catch {
-    // The password is changed; if signing in fails right now, let them do it by hand.
-    redirect(`/sign-in?reset=${encodeURIComponent(email)}`);
-  }
-  await storeTokens(tokens);
-  redirect("/home");
-}
-
-// ---------- set-password links (imported students, or sent by an admin) ----------
+// ---------- set-password links (Forgot password, imported students, or sent by an admin) ----------
 
 const LINK_GONE = "This link has expired or was already used.";
 

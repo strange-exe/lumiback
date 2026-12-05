@@ -17,7 +17,7 @@ from app.security.tokens import create_access_token
 from app.services import verification
 from tests.conftest import FAKE_SECRET
 from tests.helpers import PASSWORD, auth_header, last_code, login, make_admin, register, signup
-from tests.test_password_reset import forgot, reset, reset_code
+from tests.test_password_reset import forgot, reset, reset_token
 from tests.test_student_import import link_token, set_password
 
 NEW = "harbour-lantern-quietly-71"
@@ -81,7 +81,7 @@ def test_no_password_flow_runs_argon2_on_the_event_loop(client, db, hasher):
     assert changed.status_code == 200, changed.text
 
     assert forgot(client, "riya@geu.ac.in").status_code == 202
-    assert reset(client, "riya@geu.ac.in", reset_code(client, "riya@geu.ac.in")).status_code == 204
+    assert reset(client, reset_token(client, "riya@geu.ac.in")).status_code == 200
 
     _, admin = signup(client, "office@geu.ac.in", "Office")
     make_admin(db, "office@geu.ac.in")
@@ -521,13 +521,13 @@ def test_a_refused_sign_in_makes_no_new_hash(client, db, hasher, state):
 
 
 def _reset_meanwhile(client, email: str, responses: list):
-    """A password reset, code already sent, that lands while a request waits for Argon2."""
+    """A password reset, link already sent, that lands while a request waits for Argon2."""
     assert forgot(client, email).status_code == 202
-    code = reset_code(client, email)
+    token = reset_token(client, email)
 
     async def land(ac) -> None:
-        body = {"email": email, "code": code, "password": NEW}
-        responses.append(await ac.post("/auth/reset-password", json=body))
+        body = {"token": token, "password": NEW}
+        responses.append(await ac.post("/auth/set-password", json=body))
 
     return land
 
@@ -547,7 +547,7 @@ def test_a_reset_that_lands_while_a_sign_in_waits_for_argon2_wins(client, db, mo
         [("/auth/login", {"email": "riya@geu.ac.in", "password": PASSWORD}, None)],
         _reset_meanwhile(client, "riya@geu.ac.in", landed),
     )
-    assert [x.status_code for x in landed] == [204]
+    assert [x.status_code for x in landed] == [200]
     assert r.status_code == 401, r.text
     live = db.execute(
         text(
@@ -594,7 +594,7 @@ def _delete_while_a_reset_lands(client, db, monkeypatch, headers: dict) -> None:
         [("/auth/delete-account", {"password": PASSWORD}, headers)],
         _reset_meanwhile(client, "riya@geu.ac.in", landed),
     )
-    assert [x.status_code for x in landed] == [204]
+    assert [x.status_code for x in landed] == [200]
     assert r.status_code == 403, r.text
     assert r.json()["detail"] == "That password isn't right"
     assert _account_exists(db, "riya@geu.ac.in")
