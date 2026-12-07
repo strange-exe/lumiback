@@ -185,6 +185,7 @@ export function T({
   numberOfLines?: number;
   accessibilityRole?: "header" | "text" | "alert" | "link";
   accessibilityLabel?: string;
+  accessibilityLiveRegion?: "none" | "polite" | "assertive";
   onPress?: () => void;
 }): ReactNode {
   const c = useColors();
@@ -329,6 +330,8 @@ export function Button({
           borderColor: border ?? bg,
           backgroundColor: bg,
           paddingHorizontal: space(5),
+          // Room above and below a label that wraps at a large font size.
+          paddingVertical: space(2),
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
@@ -343,7 +346,17 @@ export function Button({
       ) : icon ? (
         <Ionicons name={icon} size={iconSize} color={fg} />
       ) : null}
-      <Text style={{ fontFamily: fonts.semibold, fontSize: 16, color: fg }} numberOfLines={1}>
+      {/* Never one line with an ellipsis: at a large font size the label wraps and the button
+          grows, so no words are lost. */}
+      <Text
+        style={{
+          fontFamily: fonts.semibold,
+          fontSize: 16,
+          color: fg,
+          textAlign: "center",
+          flexShrink: 1,
+        }}
+      >
         {busy && busyLabel ? busyLabel : label}
       </Text>
     </Press>
@@ -353,6 +366,8 @@ export function Button({
 type FieldProps = TextInputProps & {
   label: string;
   hint?: string;
+  /** What's wrong with this field: drawn under it in place of the hint, with a danger border. */
+  error?: string;
   /** Drawn inside the box on the right (e.g. the show-password button). */
   trailing?: ReactNode;
 };
@@ -363,11 +378,14 @@ type FieldProps = TextInputProps & {
  * theme's focus colour instead of Android's default teal.
  */
 export const Field = forwardRef<TextInput, FieldProps>(function Field(
-  { label, hint, style, trailing, onFocus, onBlur, ...input },
+  { label, hint, error, style, trailing, onFocus, onBlur, ...input },
   ref,
 ) {
   const c = useColors();
   const [focused, setFocused] = useState(false);
+  // An error outranks focus: the border stays the danger colour until the field is fixed.
+  const border = error ? c.danger : focused ? c.focus : c.field;
+  const thick = focused || Boolean(error);
   return (
     <View style={{ gap: space(1.5) }}>
       <T tone="label">{label}</T>
@@ -378,17 +396,18 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
           minHeight: 52,
           borderRadius: radius.control,
           borderCurve: "continuous",
-          borderWidth: focused ? 2 : 1,
+          borderWidth: thick ? 2 : 1,
           // Keep the text from shifting when the border thickens on focus.
-          paddingHorizontal: focused ? space(4) - 1 : space(4),
+          paddingHorizontal: thick ? space(4) - 1 : space(4),
           backgroundColor: c.raised,
-          borderColor: focused ? c.focus : c.field,
+          borderColor: border,
         }}
       >
         <TextInput
           ref={ref}
           accessibilityLabel={label}
-          accessibilityHint={hint}
+          // Read with the field each time it's focused, so the problem is heard where it is.
+          accessibilityHint={error ?? hint}
           placeholderTextColor={c.muted}
           cursorColor={c.focus}
           selectionHandleColor={c.focus}
@@ -417,7 +436,14 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
         />
         {trailing}
       </View>
-      {hint ? <T tone="caption">{hint}</T> : null}
+      {error ? (
+        // Announced as it appears (Android), without taking focus from the form.
+        <T tone="caption" accessibilityLiveRegion="polite" style={{ color: c.danger }}>
+          {error}
+        </T>
+      ) : hint ? (
+        <T tone="caption">{hint}</T>
+      ) : null}
     </View>
   );
 });
@@ -800,9 +826,14 @@ export function Row({
   trailing?: ReactNode;
   onPress?: () => void;
   danger?: boolean;
+  /** Replaces the spoken "title, detail". */
   accessibilityLabel?: string;
-  /** "radio" for one choice of several (Appearance); then `selected` says whether it's this one. */
-  accessibilityRole?: "button" | "radio";
+  /**
+   * "radio" for one choice of several (Appearance); "switch" for a row that turns something on
+   * or off (Notifications: the drawn Switch inside is then hidden, so the row is one focus stop).
+   * For both, `selected` says whether it's chosen or on.
+   */
+  accessibilityRole?: "button" | "radio" | "switch";
   selected?: boolean;
 }): ReactNode {
   const c = useColors();
@@ -824,7 +855,14 @@ export function Row({
         </T>
         {detail ? <T tone="caption">{detail}</T> : null}
       </View>
-      {trailing}
+      {accessibilityRole === "switch" && onPress ? (
+        // The row is the switch for screen readers; the drawn one is only its picture.
+        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          {trailing}
+        </View>
+      ) : (
+        trailing
+      )}
     </View>
   );
   if (!onPress) return body;
@@ -832,11 +870,115 @@ export function Row({
     <Pressable
       onPress={onPress}
       accessibilityRole={accessibilityRole}
-      accessibilityState={accessibilityRole === "radio" ? { checked: !!selected } : undefined}
-      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityState={accessibilityRole === "button" ? undefined : { checked: !!selected }}
+      // An explicit label replaces the children's text, so the detail line is read with it.
+      accessibilityLabel={accessibilityLabel ?? (detail ? `${title}, ${detail}` : title)}
       android_ripple={{ color: c.line }}
     >
       {body}
     </Pressable>
+  );
+}
+
+/** A grey block standing in for text or a picture until the first load answers. */
+function Bone({
+  width,
+  height,
+  round = false,
+  corner = 6,
+  testID,
+}: {
+  width: number | `${number}%`;
+  height: number;
+  round?: boolean;
+  corner?: number;
+  testID?: string;
+}): ReactNode {
+  const c = useColors();
+  return (
+    <View
+      testID={testID}
+      style={{
+        width,
+        height,
+        borderRadius: round ? height / 2 : corner,
+        borderCurve: "continuous",
+        backgroundColor: c.line,
+      }}
+    />
+  );
+}
+
+/**
+ * Placeholders shaped like what's coming, so a slow first load never looks like an empty or
+ * broken screen. Static (nothing pulses, so nothing to stop for reduced motion), and one element
+ * for screen readers: "Loading", announced politely.
+ */
+function Loading({ children }: { children: ReactNode }): ReactNode {
+  return (
+    <View
+      accessible
+      accessibilityLabel="Loading"
+      accessibilityLiveRegion="polite"
+      style={{ gap: space(3) }}
+    >
+      {children}
+    </View>
+  );
+}
+
+/** List rows (History's trips, Follow's sharers), with a round picture for people. */
+export function LoadingRows({
+  count = 2,
+  avatar = false,
+}: {
+  count?: number;
+  avatar?: boolean;
+}): ReactNode {
+  const c = useColors();
+  return (
+    <Loading>
+      {Array.from({ length: count }, (_, i) => (
+        <View
+          key={i}
+          testID="bone-row"
+          style={{
+            minHeight: 76,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: space(3),
+            padding: space(4),
+            borderRadius: radius.card,
+            borderCurve: "continuous",
+            borderWidth: 1,
+            borderColor: c.line,
+            backgroundColor: c.surface,
+          }}
+        >
+          {avatar ? <Bone width={44} height={44} round /> : <Bone width={56} height={14} />}
+          <View style={{ flex: 1, gap: space(2) }}>
+            <Bone width="60%" height={14} />
+            <Bone width="40%" height={12} />
+          </View>
+        </View>
+      ))}
+    </Loading>
+  );
+}
+
+/** A card of text lines, and with `map` the live map's block below it (Share, a followed share). */
+export function LoadingCard({ map = false }: { map?: boolean }): ReactNode {
+  return (
+    <Loading>
+      <Card flat>
+        <View style={{ gap: space(3) }}>
+          <Bone width={96} height={14} />
+          <Bone width="70%" height={26} />
+          <Bone width="90%" height={14} />
+        </View>
+      </Card>
+      {/* The live map's size and corners (ui/LiveMap.tsx). */}
+      {map ? <Bone testID="bone-map" width="100%" height={220} corner={radius.sheet} /> : null}
+    </Loading>
   );
 }

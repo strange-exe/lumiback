@@ -78,6 +78,22 @@ describe("api errors", () => {
     expect(failure).toBeInstanceOf(ApiError);
     expect(failure.detail).toBe("Outing not found");
     expect(failure.problem).toBeNull();
+    expect(failure.issues).toEqual([]);
+  });
+
+  it("keeps a 422's validation list, so a form can name the field", async () => {
+    const issue = {
+      type: "string_too_short",
+      loc: ["body", "name"],
+      msg: "String should have at least 1 character",
+      ctx: { min_length: 1 },
+    };
+    fetchMock.mockResolvedValueOnce(reply(422, { detail: [issue] }));
+    const failure = (await api("/auth/register", { method: "POST", body: {} }).catch(
+      (e: unknown) => e,
+    )) as ApiError;
+    expect(failure.issues).toEqual([issue]);
+    expect(failure.detail).toBe("String should have at least 1 character");
   });
 });
 

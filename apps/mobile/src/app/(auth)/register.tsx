@@ -1,10 +1,17 @@
 import { Link, router } from "expo-router";
-import { useState, type ReactNode } from "react";
-import { Linking, View } from "react-native";
+import { useRef, useState, type ReactNode } from "react";
+import { Linking, TextInput, View } from "react-native";
 
-import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { WEB_URL } from "@/lib/config";
+import {
+  checkSignUp,
+  fieldErrors,
+  SIGN_UP_FIELDS,
+  SIGN_UP_ORDER,
+  type FieldErrors,
+  type SignUpField,
+} from "@/lib/form-errors";
 import { Button, Field, FormError, PasswordField, Screen, T } from "@/ui/kit";
 import { fonts, space, useColors } from "@/ui/theme";
 
@@ -13,21 +20,47 @@ const PRIVACY_URL = `${WEB_URL}/privacy`;
 export default function Register(): ReactNode {
   const { register } = useAuth();
   const c = useColors();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [rollNo, setRollNo] = useState("");
+  const [values, setValues] = useState({ name: "", email: "", password: "", rollNo: "" });
+  // Each field's own problem, shown under it; `error` is for what belongs to no field.
+  const [problems, setProblems] = useState<FieldErrors<SignUpField>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const nameRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const rollNoRef = useRef<TextInput>(null);
+  /** Put the cursor in a field (from a handler, never during render). */
+  const focus = (field: SignUpField): void => {
+    const ref = { name: nameRef, email: emailRef, password: passwordRef, rollNo: rollNoRef }[field];
+    ref.current?.focus();
+  };
+
+  const change = (field: SignUpField) => (text: string) => {
+    setValues((v) => ({ ...v, [field]: text }));
+    // Typing in a field is fixing it: its error goes until the next try.
+    setProblems((p) => (p[field] ? { ...p, [field]: undefined } : p));
+  };
+
+  /** Show these problems and put the cursor in the first field that has one. */
+  const show = (found: FieldErrors<SignUpField>): boolean => {
+    setProblems(found);
+    const first = SIGN_UP_ORDER.find((f) => found[f]);
+    if (first) focus(first);
+    return Boolean(first);
+  };
 
   const submit = async (): Promise<void> => {
-    setBusy(true);
+    if (busy) return;
     setError(null);
+    if (show(checkSignUp(values))) return;
+    setBusy(true);
     try {
-      const { email: sentTo } = await register({ name, email, password, rollNo });
+      const { email: sentTo } = await register(values);
       router.push({ pathname: "/verify", params: { email: sentTo } });
     } catch (e) {
-      setError(e instanceof ApiError ? e.detail : "Something went wrong. Try again.");
+      const { fields, form } = fieldErrors(e, SIGN_UP_FIELDS);
+      show(fields);
+      setError(form);
     } finally {
       setBusy(false);
     }
@@ -45,34 +78,53 @@ export default function Register(): ReactNode {
       </View>
       <View style={{ gap: space(4) }}>
         <Field
+          ref={nameRef}
           label="Full name"
-          value={name}
-          onChangeText={setName}
+          value={values.name}
+          onChangeText={change("name")}
+          error={problems.name}
           autoComplete="name"
           placeholder="Abhinesh Gangwar"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => focus("email")}
         />
         <Field
+          ref={emailRef}
           label="University email"
-          value={email}
-          onChangeText={setEmail}
+          value={values.email}
+          onChangeText={change("email")}
+          error={problems.email}
           autoCapitalize="none"
           autoComplete="email"
           keyboardType="email-address"
           placeholder="student_id@geu.ac.in"
           hint="We'll send a 6-digit code to confirm it's yours."
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => focus("password")}
         />
         <PasswordField
+          ref={passwordRef}
           label="Password"
-          value={password}
-          onChangeText={setPassword}
+          value={values.password}
+          onChangeText={change("password")}
+          error={problems.password}
           autoComplete="new-password"
           hint="At least 10 characters. Avoid your name or email."
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => focus("rollNo")}
         />
         <Field
+          ref={rollNoRef}
           label="Roll number (optional)"
-          value={rollNo}
-          onChangeText={setRollNo}
+          value={values.rollNo}
+          onChangeText={change("rollNo")}
+          error={problems.rollNo}
           keyboardType="number-pad"
+          returnKeyType="go"
+          onSubmitEditing={() => void submit()}
         />
         <FormError message={error} />
         <Button
