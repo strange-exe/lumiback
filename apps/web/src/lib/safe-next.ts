@@ -32,8 +32,13 @@ export function safeNext(value: unknown): string | null {
     return null;
   }
   if (url.origin !== BASE) return null;
-  if (url.pathname === "/sign-in") return null; // back to sign-in would go round in a circle
-  return value;
+  // Hand back the folded path, never the input: "/..//evil.com" folds to "//evil.com", which the
+  // router would read as another host. So the check runs on exactly what the browser will follow.
+  const path = url.pathname + url.search + url.hash;
+  if (path.startsWith("//") || UNSAFE.test(path)) return null;
+  const page = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
+  if (page === "/sign-in") return null; // back to sign-in would go round in a circle
+  return path;
 }
 
 /** The sign-in page, remembering `next` when there's somewhere worth returning to. */

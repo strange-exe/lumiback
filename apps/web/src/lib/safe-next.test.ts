@@ -9,6 +9,11 @@ test("a same-site path is kept, with its query", () => {
   assert.equal(safeNext("/share"), "/share");
 });
 
+test("the path handed back is the folded one, the same path the browser would go to", () => {
+  assert.equal(safeNext("/admin/./escalations"), "/admin/escalations");
+  assert.equal(safeNext("/x/../admin?tab=1#top"), "/admin?tab=1#top");
+});
+
 test("open-redirect payloads fall back (null)", () => {
   for (const payload of [
     "//evil.com",
@@ -23,6 +28,12 @@ test("open-redirect payloads fall back (null)", () => {
     "data:text/html,hi",
     "evil.com",
     "%2F%2Fevil.com",
+    // Dot segments a URL parser folds away, leaving "//evil.com" behind.
+    "/..//evil.com",
+    "/.//evil.com",
+    "/a/..//evil.com",
+    "/%2e%2e//evil.com",
+    "/a/%2E%2E//evil.com",
     "/\t/evil.com",
     "/\n/evil.com",
     "/ /evil.com",
@@ -43,6 +54,8 @@ test("anything that isn't one string falls back", () => {
 test("sign-in itself and over-long paths fall back", () => {
   assert.equal(safeNext("/sign-in"), null);
   assert.equal(safeNext("/sign-in?next=%2Fadmin"), null);
+  assert.equal(safeNext("/sign-in/"), null);
+  assert.equal(safeNext("/a/../sign-in"), null);
   assert.equal(safeNext(`/${"a".repeat(600)}`), null);
 });
 
