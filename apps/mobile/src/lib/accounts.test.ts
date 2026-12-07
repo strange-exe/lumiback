@@ -330,10 +330,13 @@ describe("personBody", () => {
   });
 });
 
-test("a sign-out the student didn't choose is explained without guessing which cause", () => {
+test("a sign-out the student didn't choose names the usual causes, never as the full list", () => {
+  // Others exist (a refresh token reused after a lost answer ends the login; the account was
+  // deleted on the website): "can happen" keeps the list from claiming one of these four.
   expect(SIGNED_OUT_BY_SERVER).toBe(
-    "You were signed out. This happens when your password changes, this phone is signed out " +
-      "from another device, your account is turned off, or the sign-in expires. Sign in again.",
+    "You were signed out. This can happen when your password changes, this phone is signed " +
+      "out from another device, your account is turned off, or the sign-in expires. Sign in " +
+      "again.",
   );
 });
 
