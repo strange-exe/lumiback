@@ -67,18 +67,20 @@ test("the hostel board switch: on by default, kept when off, and survives a roun
   expect(parsePrefs(JSON.stringify(off))).toEqual(off);
 });
 
-test("the hostel board switch shows for students only, and counts in 'All on' only for them", () => {
+test("the hostel board and return reminder switches show for students only, and count in 'All on' only for them", () => {
   expect(notificationSwitches(true)).toEqual([
     "followRequests",
     "returnReminders",
     "shareStatus",
     "hostelBoard",
   ]);
-  expect(notificationSwitches(false)).toEqual(["followRequests", "returnReminders", "shareStatus"]);
+  // Staff have no outings to be reminded about, and their escalations come on Safety alerts.
+  expect(notificationSwitches(false)).toEqual(["followRequests", "shareStatus"]);
   const boardOff = { ...DEFAULT_PREFS, hostelBoard: false };
   expect(allSwitchesOn(DEFAULT_PREFS, true)).toBe(true);
   expect(allSwitchesOn(boardOff, true)).toBe(false);
   expect(allSwitchesOn(boardOff, false)).toBe(true);
+  expect(allSwitchesOn({ ...DEFAULT_PREFS, returnReminders: false }, false)).toBe(true);
   expect(allSwitchesOn({ ...DEFAULT_PREFS, shareStatus: false }, false)).toBe(false);
 });
 

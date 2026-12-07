@@ -46,7 +46,7 @@ from app.models import (
     RequestStatus,
     User,
 )
-from app.push import DAY, HOUR, PushMessage
+from app.push import DAY, HOUR, LATE_CHECK, REMINDERS_CHANNEL, SAFETY_CHANNEL, PushMessage
 from app.schemas import OfficeContact
 from app.security.rate_limit import Limit, RateLimited, RateLimiter
 from app.services import escalations, outbox
@@ -57,7 +57,8 @@ from app.services.safe_return import canonical_address
 from app.services.staff import Staff, head_office, hostel_wardens, office_for
 
 MINUTE = timedelta(minutes=1)
-URGENT = "return-reminders"  # the Android channel safety messages use
+# The Android channel safety messages use ("Return reminders" on older apps: push.for_phone).
+URGENT = SAFETY_CHANNEL
 REQUESTS = "share-status"  # the app's "Sharing and requests" switch
 
 
@@ -167,7 +168,9 @@ async def late_alerts(session: AsyncSession, now: datetime, web_url: str) -> int
                 url="/today",
                 channel=URGENT,
                 urgent=True,
+                # The app reads the outing from the tag: its buttons answer only this one.
                 tag=f"late:{x.outing_id}",
+                category=LATE_CHECK,  # On my way / I'm safe, answered without opening the app
                 ttl=HOUR,
             ),
             email=late_alert_email(
@@ -398,7 +401,9 @@ async def notice(
                 title=title,
                 body=message,
                 url="/today",
-                channel=URGENT,
+                # A recall is a safety message; a plain notice isn't, and the student's
+                # Return reminders switch can still mute it.
+                channel=URGENT if recall else REMINDERS_CHANNEL,
                 urgent=recall,
                 tag=f"notice:{batch}",  # each notice its own; a repeat delivery replaces it
                 ttl=DAY,  # a recall too: a phone back on after an hour must still get it

@@ -1,7 +1,5 @@
-import * as Notifications from "expo-notifications";
-import { useFocusEffect } from "expo-router";
-import { useCallback, useState, type ReactNode } from "react";
-import { Linking, Switch } from "react-native";
+import type { ReactNode } from "react";
+import { Switch } from "react-native";
 
 import { useAuth } from "@/lib/auth";
 import { isStaff } from "@/lib/office";
@@ -13,9 +11,9 @@ import {
   type Prefs,
 } from "@/lib/prefs";
 import { registerPush } from "@/notify/push";
-import { allowNotifications } from "@/notify/notify";
+import { NotificationProblemCard } from "@/screens/notification-problem";
 import { haptic } from "@/ui/haptics";
-import { Button, Card, Row, Screen, Section, T } from "@/ui/kit";
+import { Row, Screen, Section } from "@/ui/kit";
 import { useColors } from "@/ui/theme";
 
 type Toggle = NotificationSwitch;
@@ -49,16 +47,8 @@ export default function NotificationSettings(): ReactNode {
   const c = useColors();
   const prefs = usePrefs();
   const { user } = useAuth();
-  // The hostel board's switch is a student's only (staff get no board pushes).
+  // Return reminders and the hostel board are a student's switches (notificationSwitches).
   const shown = notificationSwitches(!isStaff(user?.role));
-  const [system, setSystem] = useState<"granted" | "denied" | "undetermined" | null>(null);
-
-  // Re-checked on focus: the student may come back from Android settings.
-  useFocusEffect(
-    useCallback(() => {
-      void Notifications.getPermissionsAsync().then((p) => setSystem(p.status));
-    }, []),
-  );
 
   const toggle = (key: Toggle, value: boolean): void => {
     haptic.tap();
@@ -68,25 +58,8 @@ export default function NotificationSettings(): ReactNode {
 
   return (
     <Screen edges={["bottom"]}>
-      {system && system !== "granted" ? (
-        <Card style={{ borderColor: c.accent }}>
-          <T tone="headline">Notifications are off</T>
-          <T tone="muted">
-            Android is blocking notifications from Lumiback, so none of the choices below can reach
-            you.
-          </T>
-          {system === "undetermined" ? (
-            <Button
-              label="Allow notifications"
-              onPress={() =>
-                void allowNotifications().then((ok) => setSystem(ok ? "granted" : "denied"))
-              }
-            />
-          ) : (
-            <Button label="Open Android settings" onPress={() => void Linking.openSettings()} />
-          )}
-        </Card>
-      ) : null}
+      {/* Off for the whole app, or only the Safety alerts channel (Android's settings). */}
+      <NotificationProblemCard offBody="Android is blocking notifications from Lumiback, so none of the choices below can reach you." />
 
       <Section footer="Changes apply straight away, on this phone.">
         {TOGGLES.filter((t) => shown.includes(t.key)).map((t) => (

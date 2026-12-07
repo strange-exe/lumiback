@@ -81,6 +81,19 @@ it("tells the server board=false when the channels can't be made, and true once 
   expect(lastBody()).toMatchObject({ board: true });
 });
 
+/**
+ * Safety messages name the "safety-alerts" channel only for phones that say `safety: true`;
+ * the rest get them on "Return reminders", which older apps made. `draws_checks`: this app
+ * draws the late check itself (update-task.ts), with its answer buttons.
+ */
+it("tells the server whether the Safety alerts channel exists, and that it draws the late check", async () => {
+  ensureChannels.mockRejectedValueOnce(new Error("no"));
+  await registerPush();
+  expect(lastBody()).toMatchObject({ safety: false, draws_checks: true });
+  await registerPush();
+  expect(lastBody()).toMatchObject({ safety: true, draws_checks: true });
+});
+
 it("sends the hostel board's switch as a muted channel", async () => {
   await registerPush();
   expect(lastBody().muted).toEqual(["hostel-board"]);

@@ -1,8 +1,14 @@
 import * as Notifications from "expo-notifications";
 import * as TaskManager from "expo-task-manager";
 
+import { answerLateCheck, drawLateCheck } from "@/notify/late-check";
 import { ensureCategories, ensureChannels } from "@/notify/notify";
-import { APP_UPDATE_CATEGORY, APP_UPDATES_CHANNEL, updateFromTask } from "@/notify/plan";
+import {
+  APP_UPDATE_CATEGORY,
+  APP_UPDATES_CHANNEL,
+  lateAnswerFromTask,
+  updateFromTask,
+} from "@/notify/plan";
 
 /**
  * Draws the developers' update announcement with its Changelog and Update buttons, even with
@@ -43,6 +49,16 @@ export async function drawUpdate(taskData: unknown): Promise<void> {
   }
 }
 
-TaskManager.defineTask(UPDATE_TASK, ({ data }) => drawUpdate(data));
+/** A late check's button pressed while the app wasn't open (Expo hands it to this task). */
+async function answerFromTask(taskData: unknown): Promise<void> {
+  const answer = lateAnswerFromTask(taskData);
+  if (answer) await answerLateCheck(answer);
+}
+
+// One task for every push the app draws, and for the late check's buttons: its name is what
+// phones registered (registerTaskAsync), so it stays. Each part ignores what isn't its own.
+TaskManager.defineTask(UPDATE_TASK, async ({ data }) => {
+  await Promise.all([drawUpdate(data), drawLateCheck(data), answerFromTask(data)]);
+});
 
 void Notifications.registerTaskAsync(UPDATE_TASK).catch(() => undefined);

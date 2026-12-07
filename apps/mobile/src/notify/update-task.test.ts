@@ -119,13 +119,16 @@ it("hides the data-only push while the app is open: the task draws it then too",
   const handler = Notifications.setNotificationHandler.mock.calls[0][0] as Handler;
   // The push itself, as the handler sees it (Expo parses dataString into data).
   expect((await handler.handleNotification(received(sent))).shouldShowBanner).toBe(false);
+  // The late check's data-only push too: the task draws it, with its buttons.
+  const late = { lumiback: "late_check", tag: `late:${OUTING}`, url: "/today" };
+  expect((await handler.handleNotification(received(late))).shouldShowBanner).toBe(false);
   // The notice the task drew, and every other notification, show as before.
-  for (const data of [{ kind: "app-update" }, { url: "/live" }, {}, undefined]) {
+  for (const data of [{ kind: "app-update" }, { url: "/live" }, { url: "/today" }, {}, undefined]) {
     expect((await handler.handleNotification(received(data))).shouldShowBanner).toBe(true);
   }
 });
 
-it("tells the server this app draws the update notice itself", async () => {
+it("tells the server this app draws the update notice and the late check itself", async () => {
   await registerPush();
   expect(api).toHaveBeenCalledWith("/devices/push-token", {
     method: "POST",
@@ -135,6 +138,38 @@ it("tells the server this app draws the update notice itself", async () => {
       muted: [],
       draws_updates: true,
       board: true,
+      safety: true,
+      draws_checks: true,
     },
+  });
+});
+
+const OUTING = "3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b";
+
+it("the same task draws the late check and answers its buttons with the app closed", async () => {
+  const task = TaskManager.defineTask.mock.calls[0][1] as (body: { data: unknown }) => unknown;
+  const late = {
+    lumiback: "late_check",
+    title: "Return overdue: 31 min",
+    body: "Are you OK?",
+    tag: `late:${OUTING}`,
+    url: "/today",
+  };
+  await task({ data: handed(late) });
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+    expect.objectContaining({
+      identifier: `late:${OUTING}`,
+      trigger: { channelId: "safety-alerts" },
+    }),
+  );
+  expect(api).not.toHaveBeenCalled(); // drawing it answers nothing
+  // I'm safe, pressed with the app closed: Expo hands the press to the task.
+  await task({
+    data: { actionIdentifier: "safe", notification: { request: { identifier: `late:${OUTING}` } } },
+  });
+  expect(api).toHaveBeenCalledWith("/outings/current/late-reply", {
+    method: "POST",
+    body: { reply: "safe", outing_id: OUTING },
+    self: true,
   });
 });

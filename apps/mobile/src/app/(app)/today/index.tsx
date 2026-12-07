@@ -53,6 +53,7 @@ import {
 } from "@/notify/notify";
 import { BoardCard, CARD_POSTS, useMarkSeen, useOnScreen } from "@/screens/board";
 import { CorrectionSheet } from "@/screens/correction-sheet";
+import { NotificationProblemCard } from "@/screens/notification-problem";
 import { OfflineTrip } from "@/screens/offline-trip";
 import { RunningLate } from "@/screens/running-late";
 import { NoticeSheet } from "@/screens/office/NoticeSheet";
@@ -611,7 +612,9 @@ function LogTripSheet({
       haptic.success();
       setDestination("");
       onClose();
-      await allowNotifications().catch(() => false); // for the return reminders
+      // For the return reminders and the late check. Refused or blocked: the Out view shown
+      // next checks again and says so (NotificationProblemCard).
+      await allowNotifications().catch(() => false);
       // Ticked: send location for the share the check-out started, like a manual share.
       const sessionId = outing.safe_return_session_id;
       const started = safeReturn && sessionId ? await sendForOuting(sessionId) : null;
@@ -779,6 +782,9 @@ function Out({
           ) : null}
         </LedBoard>
       </View>
+
+      {/* The "are you OK?" check and the reminders come as notifications: say when they can't. */}
+      <NotificationProblemCard />
 
       <PhaseStrip outing={outing} overdue={overdue} />
 

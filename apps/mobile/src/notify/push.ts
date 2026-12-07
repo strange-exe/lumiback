@@ -43,13 +43,23 @@ async function register(): Promise<void> {
   const muted = mutedChannels(await loadPrefs()); // the switches in Profile -> Notifications
   // Board posts name the "hostel-board" channel: without it Android would draw them in a
   // fallback channel the student can't mute, so the server pushes them only when it exists.
-  const board = await ensureChannels().then(
+  // Safety messages name "safety-alerts": without it the server uses "Return reminders", as
+  // for older apps. ensureChannels makes them all or fails.
+  const made = await ensureChannels().then(
     () => true,
     () => false,
   );
-  // This app draws the update announcement itself (update-task.ts), so the server sends it
-  // data-only here and the notice keeps its buttons with the app closed.
-  const body = { token, platform: "android", muted, draws_updates: true, board };
+  // This app draws the update announcement and the late check itself (update-task.ts), so the
+  // server sends them data-only here and they keep their buttons with the app closed.
+  const body = {
+    token,
+    platform: "android",
+    muted,
+    draws_updates: true,
+    board: made,
+    safety: made,
+    draws_checks: true,
+  };
   const session = sessionGeneration();
   await api("/devices/push-token", { method: "POST", body });
   // Signed out (or someone else signed in) while this was on its way: not this phone's token now.
