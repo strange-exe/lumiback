@@ -111,6 +111,21 @@ test.describe("signed out", () => {
   });
 });
 
+test.describe("signed out, without JavaScript", () => {
+  test.use({ storageState: SIGNED_OUT, javaScriptEnabled: false });
+
+  test("a new code can be asked for before (or without) the page's scripts", async ({ page }) => {
+    await page.goto("/verify");
+    await page.getByLabel("University email").fill(`e2e-resend-${Date.now()}@geu.ac.in`);
+    await page.getByRole("button", { name: "Send a new code" }).click();
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "If that account needs it, a new code is on its way." }),
+    ).toBeVisible();
+  });
+});
+
 test("download my data saves the student's own records as JSON", async ({ page }) => {
   await page.goto("/account");
   const download = page.waitForEvent("download");

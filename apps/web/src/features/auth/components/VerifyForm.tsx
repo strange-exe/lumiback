@@ -61,16 +61,9 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
   );
   const form = useRef<HTMLFormElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
-  // The standalone page's resend reads the address typed above it.
-  const [resent, resend] = useActionState<FormState, FormData>(
-    email
-      ? resendCode
-      : (previous, data) => {
-          data.set("email", emailInput.current?.value ?? "");
-          return resendCode(previous, data);
-        },
-    INITIAL,
-  );
+  // "Send a new code" is a second button in the same form, with the Server Action as its own
+  // formAction: it sends the email field above it, also before (or without) the page's scripts.
+  const [resent, resend] = useActionState<FormState, FormData>(resendCode, INITIAL);
   useFocusInvalid(form, state.fieldErrors);
   useEffect(() => {
     if (email) return;
@@ -142,16 +135,18 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
               Sign up again
             </Link>
           ))}
-        <SubmitButton pendingLabel="Checking…">Verify email</SubmitButton>
-      </form>
-      <form action={resend} className="flex flex-col items-center gap-1">
-        {email ? <input type="hidden" name="email" value={email} /> : null}
-        <SubmitButton variant="quiet" pendingLabel="Sending…">
-          Send a new code
+        {/* First in the form, so Enter in a field verifies rather than resends. */}
+        <SubmitButton formAction={action} pendingLabel="Checking…">
+          Verify email
         </SubmitButton>
-        <p role="status" className="min-h-5 text-sm text-muted">
-          {resent.error ?? resent.notice ?? ""}
-        </p>
+        <div className="mt-2 flex flex-col items-center gap-1">
+          <SubmitButton formAction={resend} variant="quiet" pendingLabel="Sending…">
+            Send a new code
+          </SubmitButton>
+          <p role="status" className="min-h-5 text-sm text-muted">
+            {resent.error ?? resent.notice ?? ""}
+          </p>
+        </div>
       </form>
     </div>
   );
