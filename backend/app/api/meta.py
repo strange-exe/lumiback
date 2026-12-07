@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, SessionDep, SettingsDep
 from app.models import UserRole
+from app.services import outbox
 
 router = APIRouter(prefix="/meta", tags=["meta"])
 
@@ -38,6 +39,9 @@ class StatusOut(BaseModel):
     commit: str | None
     database: DatabaseStatus
     server_time: datetime
+    # Safety alerts given up on after every retry, in the last 7 days (services/outbox.py);
+    # None when the database can't be read.
+    undelivered_alerts: int | None
 
 
 @cache
@@ -71,9 +75,10 @@ async def meta_status(
     try:
         async with asyncio.timeout(REVISION_TIMEOUT_SECONDS):
             revision = await read_revision(session)
+            undelivered = await outbox.undelivered_count(session)
         reachable = True
     except Exception:  # unreachable or timed out; the reason is never passed on
-        revision, reachable = None, False
+        revision, reachable, undelivered = None, False, None
     return StatusOut(
         api_version=request.app.version,
         commit=settings.render_git_commit,
@@ -84,4 +89,5 @@ async def meta_status(
             up_to_date=reachable and revision is not None and revision == head,
         ),
         server_time=datetime.now(UTC),
+        undelivered_alerts=undelivered,
     )

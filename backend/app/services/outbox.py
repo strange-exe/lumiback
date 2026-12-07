@@ -26,7 +26,9 @@ caused (help, a notice), straight away as a background task:
   address now, not the one it had when queued.
 - Sent: `sent_at` set and the payload emptied (it can hold an address or a location).
 - Failed: tried again after a backoff that doubles from 30 s up to 30 min; after
-  MAX_ATTEMPTS it is given up on (`failed_at`, logged as an error).
+  MAX_ATTEMPTS it is given up on (`failed_at`, logged as an error), and counted by kind in
+  the developer's daily digest and on the status panel (services/error_reports.py,
+  api/meta.py).
 - Idempotent: each alert has a unique `key`, so enqueuing it twice adds nothing. An email
   carries the key to Resend, which sends one key at most once in 24 hours, so a retry after
   a send whose answer was lost can't arrive twice. Expo push has no such key: a push whose
@@ -43,11 +45,11 @@ import time
 import uuid
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import anyio
-from sqlalchemy import and_, case, delete, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -72,6 +74,10 @@ MAX_RETRY = timedelta(minutes=30)
 MAX_ATTEMPTS = 8  # about an hour of tries in all
 # Sent rows (and given-up ones) are kept this long for troubleshooting, then deleted.
 KEEP_DONE = timedelta(days=7)
+# The two ways a row is given up on without a delivery failure (`last_error`); any other
+# given-up row failed every try.
+CANCELLED = "cancelled"
+NO_LONGER_ELIGIBLE = "recipient no longer eligible"
 # One pass stops claiming after this, and cuts off a push still waiting then, so a dead push
 # service can't hold the sweep (whose health check goes stale after 90 s); the rest wait for
 # the next pass. An email in progress finishes (its own timeout is 15 s).
@@ -144,7 +150,7 @@ async def cancel(session: AsyncSession, key_prefixes: Iterable[str]) -> int:
             AlertOutbox.failed_at.is_(None),
             or_(*(AlertOutbox.key.startswith(p, autoescape=True) for p in prefixes)),
         )
-        .values(failed_at=func.now(), payload={}, last_error="cancelled")
+        .values(failed_at=func.now(), payload={}, last_error=CANCELLED)
     )
     return result.rowcount
 
@@ -360,10 +366,10 @@ async def _finish(
             values: dict[str, Any] = {
                 "failed_at": func.now(),
                 "payload": {},
-                "last_error": "recipient no longer eligible",
+                "last_error": NO_LONGER_ELIGIBLE,
             }
             outcome = "dropped"
-            logger.info("dropped alert %s (%s): recipient no longer eligible", row.id, row.kind)
+            logger.info("dropped alert %s (%s): %s", row.id, row.kind, NO_LONGER_ELIGIBLE)
         elif error is None:
             values = {"sent_at": func.now(), "payload": {}, "last_error": None}
             outcome = "sent"
@@ -436,6 +442,33 @@ async def deliver(
             logger.error("alert %s (%s, %s) failed: %s", row.id, row.kind, row.mode, error)
         counts[await _finish(sessionmaker, row, error, given_up)] += 1
     return Delivery(counts["sent"], counts["retry"], counts["failed"], counts["dropped"])
+
+
+def _undelivered(since: datetime | None) -> ColumnElement[bool]:
+    """Given up after MAX_ATTEMPTS failed tries (not cancelled, not dropped)."""
+    given_up = and_(
+        AlertOutbox.failed_at.is_not(None),
+        AlertOutbox.last_error.not_in([CANCELLED, NO_LONGER_ELIGIBLE]),
+    )
+    return given_up if since is None else and_(given_up, AlertOutbox.failed_at >= since)
+
+
+async def given_up_by_kind(session: AsyncSession, since: datetime) -> list[tuple[str, int]]:
+    """Alerts that could not be delivered since `since`: (kind, how many), most first. Kinds
+    only: never a recipient (for the digest)."""
+    n = func.count(AlertOutbox.id)
+    rows = await session.execute(
+        select(AlertOutbox.kind, n)
+        .where(_undelivered(since))
+        .group_by(AlertOutbox.kind)
+        .order_by(n.desc(), AlertOutbox.kind)
+    )
+    return [(kind, count) for kind, count in rows.all()]
+
+
+async def undelivered_count(session: AsyncSession) -> int:
+    """Alerts given up on that are still kept (KEEP_DONE), for the status panel."""
+    return await session.scalar(select(func.count(AlertOutbox.id)).where(_undelivered(None))) or 0
 
 
 async def delete_old(session: AsyncSession) -> int:

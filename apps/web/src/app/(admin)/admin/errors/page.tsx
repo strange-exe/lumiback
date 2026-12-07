@@ -12,10 +12,12 @@ const PLATFORM: Record<ErrorGroup["platform"], string> = {
   web: "Website",
   android: "Android app",
   ios: "iPhone app",
+  server: "API server",
 };
 
 /**
- * For developers: what broke on the website and in the app, the same error grouped together,
+ * For developers: what broke on the website, in the app and on the API server (crashes and
+ * failed sweep steps, recorded by the API itself), the same error grouped together,
  * the most recent first. Everything here was scrubbed by the API before it was stored (no
  * emails, phone numbers, roll numbers, names, places or tokens), and nothing says who it was.
  */
@@ -30,8 +32,8 @@ export default async function ErrorsPage(): Promise<ReactNode> {
           Errors
         </h1>
         <p className="max-w-[65ch] text-muted">
-          What broke on the website and in the app, with the same error counted together. Each one
-          is kept for 30 days after it was last seen. Reload to check again.
+          What broke on the website, in the app and on the API server, with the same error counted
+          together. Each one is kept for 30 days after it was last seen. Reload to check again.
         </p>
       </div>
 

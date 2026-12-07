@@ -32,7 +32,7 @@ const PARTS: Part[] = [
       "If you allow notifications in the app: a push token for your phone, used to tell you about follow requests, approvals, reminders before you're due back, when you're 30 minutes past your return time, news about someone you follow (back, late, running late, sharing timed out), new hostel board posts, and app update notices. If you don't use the app, request decisions and the late alert are emailed to your university address instead.",
       "Hostel board: the posts the hostel office (or a Lumiback developer, who can do anything the office can) puts up for your hostel or for every hostel (timings, mess, laundry, maintenance), a record of which posts were shown to you, so new ones can be marked New, and a record of which posts were for you when they were sent. Neither record has a time or anything else in it.",
       "On your phone, while you're out: a copy of your current trip (destination, times and your hostel office's number) so the app can show it without a connection. The app drops it the next time it loads after you're back, and deletes it when you sign in or out.",
-      "Error reports: when something breaks on the website or in the app, it sends us what went wrong so we can fix it: the error message, where in the code it happened, the page's path (never what follows a ? or #), the app version and whether it was the website, Android or iPhone. Before anything is stored, our server removes emails, phone numbers, roll numbers, your name, coordinates, tokens and other secrets from it. The same error is counted together, and only the latest report is kept with a link to your account, if you were signed in.",
+      "Error reports: when something breaks on the website or in the app, it sends us what went wrong so we can fix it: the error message, where in the code it happened, the page's path (never what follows a ? or #), the app version and whether it was the website, Android or iPhone. Before anything is stored, our server removes emails, phone numbers, roll numbers, your name, coordinates, tokens and other secrets from it. The same error is counted together, and only the latest report is kept with a link to your account, if you were signed in. When something breaks on our own server, it keeps only the kind of error, where in our code it happened and which feature was in use, never what you sent or who you are.",
     ],
   },
   {
@@ -112,7 +112,7 @@ export default function PrivacyPage(): ReactNode {
           <h1 className="font-display text-title text-ink">Privacy</h1>
           <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">
             Lumiback exists to share your location with people you choose, so this page says exactly
-            what is kept, who can see it, and for how long. Last updated 27 November 2026.
+            what is kept, who can see it, and for how long. Last updated 7 December 2026.
           </p>
         </div>
         {PARTS.map((part) => (

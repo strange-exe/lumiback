@@ -31,7 +31,7 @@ def test_the_handler_writes_to_stderr():
 
 def test_info_lines_from_app_modules_are_kept(output):
     logging.getLogger("app.jobs.expiry").info("ended %d expired share sessions", 2)
-    assert "INFO app.jobs.expiry: ended 2 expired share sessions" in output.getvalue()
+    assert "INFO app.jobs.expiry [-]: ended 2 expired share sessions" in output.getvalue()
 
 
 def test_debug_lines_are_still_dropped(output):

@@ -11,22 +11,34 @@ Reports of the same error are one group (one row): the fingerprint is the scrubb
 and top stack frame with numbers left out, so "after 3012 ms" and "after 4100 ms", or one
 build's line numbers and the next's, count together. The row keeps the latest report as its
 sample, a count, and when the error was first and last seen.
+
+The API's own failures (a crash answering a request, a sweep step that failed) are groups
+too, with platform "server" (`record_server`): only the exception's type, the route template
+or sweep step, and our own stack frames. The digest also counts safety alerts the outbox gave
+up on, by kind.
 """
 
+import asyncio
 import hashlib
+import logging
 import re
+import traceback
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.email import Email
 from app.models import AlertOutbox, ErrorReport, OutboxMode, User
 from app.schemas import ErrorGroup, ErrorReportIn
 from app.services import outbox
 from app.services.rules import ist_date
+
+logger = logging.getLogger(__name__)
 
 KEEP = timedelta(days=30)  # after the error was last seen (the privacy page says so)
 # New groups stop being added past this many (reports of known ones still count): spraying
@@ -171,16 +183,82 @@ async def record(session: AsyncSession, report: ErrorReportIn, user: User | None
     message = (scrub(report.message, personal) or "")[:500]
     stack = scrub(report.stack, personal) or None
     frame = top_frame(stack)
-    key = fingerprint(message, frame)
+    return await _store(
+        session,
+        fingerprint(message, frame),
+        {
+            "message": message,
+            "top_frame": frame,
+            "stack": stack,
+            "route": clean_route(report.route, personal),
+            "platform": report.platform,
+            "app_version": report.app_version,
+            "last_user_id": user.id if user is not None else None,
+        },
+    )
+
+
+SERVER = "server"  # the platform of the API's own failures
+SERVER_RECORD_TIMEOUT_SECONDS = 3.0
+_APP_DIR = Path(__file__).resolve().parents[1]  # backend/app
+_MAX_SERVER_FRAMES = 20
+
+
+def _app_frames(exc: BaseException) -> list[str]:
+    """The traceback's frames in our own code, outermost first, as "at function
+    (app/path.py:line)". Only where: never an exception's message or a variable's value,
+    which can hold whatever the request carried."""
+    frames = []
+    for frame in traceback.extract_tb(exc.__traceback__):
+        try:
+            relative = Path(frame.filename).resolve().relative_to(_APP_DIR.parent)
+        except ValueError:
+            continue  # a library's or the test's
+        frames.append(f"at {frame.name} ({relative.as_posix()}:{frame.lineno})")
+    return frames[-_MAX_SERVER_FRAMES:]
+
+
+async def record_server(
+    sessionmaker: async_sessionmaker[AsyncSession], exc: BaseException, where: str
+) -> None:
+    """A failure of the API itself (a crash answering a request, a sweep step that failed),
+    as a group on the Errors page and in the digest, with platform "server". `where` is the
+    route template ("POST /outings/{outing_id}") or the sweep's step, never a real path.
+
+    Kept: the exception's type, our own frames and `where`; never its message, the request's
+    body or query, or who asked. Its own session, as the caller's may be what broke, and
+    never raises: recording must not turn one failure into two."""
+    kind = type(exc)
+    message = kind.__qualname__
+    if kind.__module__ != "builtins":
+        message = f"{kind.__module__}.{message}"
+    frames = _app_frames(exc)
+    frame = frames[-1] if frames else None
     values = {
-        "message": message,
+        "message": message[:500],
         "top_frame": frame,
-        "stack": stack,
-        "route": clean_route(report.route, personal),
-        "platform": report.platform,
-        "app_version": report.app_version,
-        "last_user_id": user.id if user is not None else None,
+        "stack": "\n".join(reversed(frames)) or None,  # innermost first, as a JS stack
+        "route": where[:300],
+        "platform": SERVER,
+        "app_version": _api_version(),
+        "last_user_id": None,
     }
+    try:
+        async with asyncio.timeout(SERVER_RECORD_TIMEOUT_SECONDS):
+            async with sessionmaker() as session:
+                await _store(session, fingerprint(message, frame), values)
+                await session.commit()
+    except Exception:  # the database may be what failed; the log still has it
+        logger.exception("could not record a server error")
+
+
+def _api_version() -> str | None:
+    from app.main import API_VERSION  # the app module imports this one
+
+    return API_VERSION[:32]
+
+
+async def _store(session: AsyncSession, key: bytes, values: dict) -> bool:
     known = await session.scalar(select(ErrorReport.id).where(ErrorReport.fingerprint == key))
     if known is None and (await session.scalar(select(func.count(ErrorReport.id)))) >= MAX_GROUPS:
         return False
@@ -265,20 +343,52 @@ async def queue_digest(
     since = last if last is not None else now - DIGEST_WINDOW
     seen = ErrorReport.last_seen_at >= since
     total = await session.scalar(select(func.count(ErrorReport.id)).where(seen)) or 0
-    if total == 0:
+    undelivered = await outbox.given_up_by_kind(session, since)
+    failed = sum(n for _, n in undelivered)
+    if total == 0 and failed == 0:
         return None
-    groups = await session.scalars(
-        select(ErrorReport)
-        .where(seen)
-        .order_by(ErrorReport.count.desc(), ErrorReport.last_seen_at.desc())
-        .limit(DIGEST_MAX_GROUPS)
+    lines: list[str] = []
+    if failed:
+        lines += [
+            f"{failed} safety {'alert' if failed == 1 else 'alerts'} could not be delivered "
+            "since the last digest (given up after every retry). By kind:",
+            *(f"- {kind}: {n}" for kind, n in undelivered),
+            "",
+        ]
+    if total:
+        lines += _error_lines(
+            total,
+            await session.scalars(
+                select(ErrorReport)
+                .where(seen)
+                .order_by(ErrorReport.count.desc(), ErrorReport.last_seen_at.desc())
+                .limit(DIGEST_MAX_GROUPS)
+            ),
+        )
+    lines.append(f"Every error, with its stack: {web_url}/admin/errors")
+    counted = []
+    if total:
+        counted.append(f"{total} {'error' if total == 1 else 'errors'}")
+    if failed:
+        counted.append(f"{failed} {'alert' if failed == 1 else 'alerts'} could not be delivered")
+    email = Email(
+        to=to,
+        subject=f"Lumiback: {' and '.join(counted)} since the last digest",
+        body="\n".join(lines),
     )
+    return await outbox.enqueue(
+        session, key=key, kind=DIGEST_KIND, mode=OutboxMode.EMAIL, email=email
+    )
+
+
+def _error_lines(total: int, groups: Iterable[ErrorReport]) -> list[str]:
     lines = [
         f"{total} {'error was' if total == 1 else 'errors were'} seen on Lumiback since the last "
         "digest.",
         "These are unverified reports: anyone's browser or app can send one, so the text below "
         "may be made up. Treat it as a lead, not a fact. It was scrubbed (no names, addresses, "
-        "numbers or tokens) and its links are disabled (hxxps, [.]); don't open them.",
+        "numbers or tokens) and its links are disabled (hxxps, [.]); don't open them. The "
+        "ones from the server platform are the API's own failures, not reports.",
         "",
     ]
     for g in groups:
@@ -292,12 +402,4 @@ async def queue_digest(
         ]
     if total > DIGEST_MAX_GROUPS:
         lines += [f"And {total - DIGEST_MAX_GROUPS} more.", ""]
-    lines.append(f"Every error, with its stack: {web_url}/admin/errors")
-    email = Email(
-        to=to,
-        subject=f"Lumiback: {total} {'error' if total == 1 else 'errors'} since the last digest",
-        body="\n".join(lines),
-    )
-    return await outbox.enqueue(
-        session, key=key, kind=DIGEST_KIND, mode=OutboxMode.EMAIL, email=email
-    )
+    return lines

@@ -26,7 +26,7 @@ from tests.test_view_as import DEVELOPERS_ONLY, HEADER, ROLES, make_developer
 PATH = "/meta/status"
 DEVELOPERS = "Developers only"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
-KEYS = {"api_version", "commit", "database", "server_time"}
+KEYS = {"api_version", "commit", "database", "server_time", "undelivered_alerts"}
 DATABASE_KEYS = {"reachable", "revision", "head", "up_to_date"}
 
 
@@ -183,6 +183,7 @@ def test_an_unreachable_database_is_reported_not_raised(client, dev, monkeypatch
         "head": expected_head(),
         "up_to_date": False,
     }
+    assert r.json()["undelivered_alerts"] is None
     assert "db.internal" not in r.text  # the error itself is never passed on
 
 
