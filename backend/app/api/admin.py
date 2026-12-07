@@ -107,6 +107,14 @@ async def overview(staff: StaffUser, session: SessionDep) -> AdminOverview:
 Search = Annotated[str | None, Query(min_length=2, max_length=100)]
 # ?role=warden&role=head_warden: people with any of these roles (admins and developers only).
 Roles = Annotated[list[UserRole] | None, Query()]
+# The register's lists: REGISTER_MAX rows at most (the default, as before), or one more, which
+# tells the website the list was cut and to say so.
+RegisterLimit = Annotated[int, Query(ge=1, le=svc.REGISTER_MAX + 1)]
+# ?count=true: the list's total across every page in X-Total-Count (the website's "of 412").
+# Off by default, so the app's lists don't pay for a count they never show.
+TOTAL_HEADER = "X-Total-Count"
+# People's account filter: only those who haven't set up yet, or only accounts turned off.
+Account = Literal["invited", "off"] | None
 
 
 def role_filter(role: list[UserRole] | None) -> list[UserRole]:
@@ -155,10 +163,13 @@ async def open_outings(
     state: Literal["all", "out", "overdue", "back"] = "all",
     hostel_id: uuid.UUID | None = None,
     q: Search = None,
+    limit: RegisterLimit = svc.REGISTER_MAX,
 ) -> list[AdminOuting]:
     """`hostel_id`: one of the office's hostels (the outing's hostel). `q`: name or roll no."""
     await searching(limiter, staff.user, "outings")
-    return await svc.open_outings(session, staff, state, own_hostel(staff, hostel_id), q)
+    return await svc.open_outings(
+        session, staff, state, own_hostel(staff, hostel_id), q, limit=limit
+    )
 
 
 @router.get("/late-today")
@@ -168,10 +179,11 @@ async def late_today(
     limiter: LimiterDep,
     hostel_id: uuid.UUID | None = None,
     q: Search = None,
+    limit: RegisterLimit = svc.REGISTER_MAX,
 ) -> list[AdminOuting]:
     """Tonight's latecomers: back after their return time, or still out past it."""
     await searching(limiter, staff.user, "late-today")
-    return await svc.late_today(session, staff, own_hostel(staff, hostel_id), q)
+    return await svc.late_today(session, staff, own_hostel(staff, hostel_id), q, limit=limit)
 
 
 @router.get("/outings.csv")
@@ -627,10 +639,12 @@ async def search_users(
     me: AdminUser,
     session: SessionDep,
     limiter: LimiterDep,
+    response: Response,
     q: Search = None,
     role: Roles = None,
     after: uuid.UUID | None = None,
     limit: Annotated[int | None, Query(ge=1, le=svc.STUDENTS_MAX)] = None,
+    count: bool = False,
 ) -> list[AdminUserOut]:
     """Anyone, by name, email or roll number (`q`; staff first), or everyone with one of the
     roles in `role` (repeatable; with `q` too) by name. `limit` at a time (when not given, as
@@ -642,6 +656,8 @@ async def search_users(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Type at least 2 letters or choose a role"
         )
     await searching(limiter, me, "users")
+    if count:
+        response.headers[TOTAL_HEADER] = str(await svc.users_count(session, q, roles=roles))
     return await svc.search_users(session, q, roles=roles, after=after, limit=limit)
 
 
@@ -650,12 +666,14 @@ async def list_students(
     staff: StaffUser,
     session: SessionDep,
     limiter: LimiterDep,
+    response: Response,
     hostel_id: uuid.UUID | None = None,
     q: Search = None,
-    account: Literal["invited", "off"] | None = None,
+    account: Account = None,
     role: Roles = None,
     after: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=svc.STUDENTS_MAX)] = svc.STUDENTS_MAX,
+    count: bool = False,
 ) -> list[StudentOut]:
     """A hostel's students (a warden: their own hostels only), with contacts and who's out.
     `account`: only those who haven't set up yet, or only accounts turned off. `role`: admins
@@ -666,8 +684,40 @@ async def list_students(
     if hostel_id is not None and staff.hostels is not None and hostel_id not in staff.hostels:
         raise NOT_FOUND
     roles = role_filter(role) if staff.user.is_admin else None
+    if count:
+        total = await svc.students_count(session, staff, hostel_id, q, account, roles)
+        response.headers[TOTAL_HEADER] = str(total)
     return await svc.students(
         session, staff, hostel_id, q, account, roles, after=after, limit=limit
+    )
+
+
+@router.get("/students.csv")
+async def students_csv(
+    staff: StaffUser,
+    session: SessionDep,
+    limiter: LimiterDep,
+    hostel_id: uuid.UUID | None = None,
+    q: Search = None,
+    account: Account = None,
+    role: Roles = None,
+) -> Response:
+    """The office list with the same filters (and the same scope) as GET /admin/students, as a
+    spreadsheet: everyone who hasn't set up yet, say, to chase up during a hostel's rollout."""
+    await searching(limiter, staff.user, "students")
+    if hostel_id is not None and staff.hostels is not None and hostel_id not in staff.hostels:
+        raise NOT_FOUND
+    roles = role_filter(role) if staff.user.is_admin else None
+    body = await svc.students_csv(session, staff, hostel_id, q, account, roles)
+    name = f"people-{account}" if account else "people"
+    today = rules.ist_date(datetime.now(UTC))
+    return Response(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}-{today}.csv"',
+            **NO_STORE,
+        },
     )
 
 

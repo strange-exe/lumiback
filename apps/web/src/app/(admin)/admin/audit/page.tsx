@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { FormError } from "@/components/ui/Field";
 import { adminApi } from "@/features/admin/api";
+import { DateRangePresets } from "@/features/admin/components/DateRangePresets";
 import { formatWhen, istToday } from "@/features/admin/format";
 import { actionLabel, AUDIT_AREA_LABELS, AUDIT_AREAS } from "@/lib/audit-areas";
 import { extrasFrom, filterHref, MAX_Q, pageHref, resolveFilters } from "@/lib/filters";
@@ -67,8 +68,12 @@ export default async function AuditPage({ searchParams }: PageProps): Promise<Re
         </p>
       </div>
 
-      {/* Sent to /admin/filter, which remembers the area (not the search or dates). */}
+      <DateRangePresets path="/admin/audit" params={{ ...chosen, q }} from={from} to={to} />
+
+      {/* Sent to /admin/filter, which remembers the area (not the search or dates). Keyed by
+          the dates, so a quick range shows in the inputs after a client-side navigation. */}
       <form
+        key={`${from ?? ""}/${to ?? ""}`}
         method="get"
         action="/admin/filter"
         role="search"

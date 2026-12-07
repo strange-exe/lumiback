@@ -6,13 +6,26 @@ import {
   listSource,
   onePage,
   PEOPLE_PAGE,
-  resultCount,
+  peopleExportQuery,
   ROLE_CHIPS,
 } from "./people-roles.ts";
 
 const HOSTEL = "7a1b2c3d-0000-4000-8000-0000000000aa";
 const CURSOR = "7a1b2c3d-0000-4000-8000-0000000000bb";
-const NONE = { q: "", account: "", hostel: "", role: "", after: "" };
+const NONE = { q: "", account: "", hostel: "", role: "", after: "", trail: "" };
+
+test("a People download asks the API for the list's own filters, checked", () => {
+  const ask = (input: Record<string, string>) =>
+    peopleExportQuery(new URLSearchParams(input)).toString();
+  assert.equal(
+    ask({ q: " pagerow ", account: "invited", hostel: HOSTEL, role: "student", after: CURSOR }),
+    `q=pagerow&account=invited&hostel_id=${HOSTEL}&role=student`,
+  );
+  // Anything else is dropped: a one-letter search (the API refuses it), an unknown filter or
+  // role, a hostel that isn't an id.
+  assert.equal(ask({ q: "a", account: "all", hostel: "../x", role: "root" }), "");
+  assert.equal(ask({ q: "x".repeat(150) }), `q=${"x".repeat(100)}`);
+});
 
 test("cancelling an invite returns to the same list and page", () => {
   const href = afterCancelHref({
@@ -21,6 +34,7 @@ test("cancelling an invite returns to the same list and page", () => {
     hostel: HOSTEL,
     role: "student",
     after: CURSOR,
+    trail: `${HOSTEL},not-an-id`,
   });
   const url = new URL(href, "https://x.test");
   assert.equal(url.pathname, "/admin/people");
@@ -30,6 +44,8 @@ test("cancelling an invite returns to the same list and page", () => {
     q: "pagerow",
     role: "student",
     after: CURSOR,
+    // The pages before it, for Previous and the "Showing 101-150" line: ids only.
+    trail: HOSTEL,
     cancelled: "1",
   });
   // The first page of a bare list: just the note.
@@ -43,6 +59,7 @@ test("a return address keeps only real filter values", () => {
     hostel: "../../evil",
     role: "superuser",
     after: "https://evil.test/",
+    trail: "https://evil.test/",
   });
   const url = new URL(href, "https://x.test");
   assert.equal(url.origin + url.pathname, "https://x.test/admin/people");
@@ -61,13 +78,6 @@ test("the role chips, in order, with All first", () => {
       ["developer", "Developers"],
     ],
   );
-});
-
-test("how many are shown on a page, never 'cut' (the next page is a link)", () => {
-  assert.equal(resultCount(0), "No one shown.");
-  assert.equal(resultCount(1), "1 person shown.");
-  assert.equal(resultCount(12), "12 people shown.");
-  assert.equal(resultCount(50), "50 people shown.");
 });
 
 test("one page of the office list, and where the next one starts", () => {

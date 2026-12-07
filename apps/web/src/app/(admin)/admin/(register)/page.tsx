@@ -8,7 +8,9 @@ import { FormError } from "@/components/ui/Field";
 import { adminApi } from "@/features/admin/api";
 import { AutoRefresh } from "@/features/admin/components/AutoRefresh";
 import { CorrectionDialog } from "@/features/admin/components/CorrectionForms";
+import { DateRangePresets } from "@/features/admin/components/DateRangePresets";
 import { NoticeForm } from "@/features/admin/components/NoticeForm";
+import { cutList, listCount } from "@/features/admin/lists";
 import { exportDate, exportMessage } from "@/features/admin/export";
 import { Via } from "@/features/admin/components/Via";
 import { formatWhen, istToday } from "@/features/admin/format";
@@ -55,11 +57,14 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
   const q = extrasFrom("register", params).q ?? "";
   const typed = typeof params.q === "string" ? params.q.trim() : "";
   const filters = { hostel: hostel?.id, q: q || undefined };
-  const [overview, outings, late] = await Promise.all([
+  const [overview, outingsAnswer, lateAnswer] = await Promise.all([
     adminApi.overview(token),
     adminApi.outings(token, state, filters),
     adminApi.lateToday(token, filters),
   ]);
+  // Each list is asked for one more than it shows: `cut` says the rest were left out.
+  const { rows: outings, cut: outingsCut } = cutList(outingsAnswer);
+  const { rows: late, cut: lateCut } = cutList(lateAnswer);
   const narrowed = Boolean(hostel || q);
   const where = [hostel ? `in ${hostel.name}` : "", q ? `matching "${q}"` : ""]
     .filter(Boolean)
@@ -178,13 +183,16 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
                 : "Nobody is out right now. Students appear here when they tap out at a gate or check out in the app or on the website."}
           </p>
         ) : (
-          <OutingsTable outings={outings} nowIso={nowIso} />
+          <>
+            <p className="text-sm text-muted">{listCount(outings.length, outingsCut)}</p>
+            <OutingsTable outings={outings} nowIso={nowIso} />
+          </>
         )}
       </section>
 
       <NoticeForm hostels={mine.map((h) => ({ id: h.id, name: h.name }))} />
 
-      <LateToday late={late} nowIso={nowIso} where={where} />
+      <LateToday late={late} cut={lateCut} nowIso={nowIso} where={where} />
 
       <ExportForm
         error={exportMessage(params.export_error)}
@@ -352,10 +360,13 @@ function OutingsTable({ outings, nowIso }: { outings: AdminOuting[]; nowIso: str
 /** Tonight's latecomers: back after their return time, or still out past it. */
 function LateToday({
   late,
+  cut,
   nowIso,
   where,
 }: {
   late: AdminOuting[];
+  /** More were late than the list holds; it keeps the most late. */
+  cut: boolean;
   nowIso: string;
   where: string;
 }): ReactNode {
@@ -375,44 +386,47 @@ function LateToday({
           {where ? `Nobody ${where} has been late today.` : "Nobody has been late today."}
         </p>
       ) : (
-        <ul className="flex flex-col divide-y divide-line border-y border-line">
-          {late.map((o) => (
-            <li
-              key={o.id}
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3"
-            >
-              <div className="min-w-0">
-                <StudentName outing={o} />
-                <p className="truncate text-sm text-muted">
-                  {[o.roll_no, o.hostel].filter(Boolean).join(" · ") || o.email} · due{" "}
-                  {formatWhen(o.expected_return_at)}
-                  {o.returned_at ? `, back ${formatWhen(o.returned_at)}` : ", not back yet"}
-                </p>
-                {inViaLabel(o.in_via) ? (
-                  <p className="text-sm text-muted">{inViaLabel(o.in_via)}</p>
-                ) : null}
-                <RunningLateNote outing={o} />
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-flex rounded-full px-2.5 py-1 text-sm font-bold ${
-                    o.returned_at ? "bg-accent-soft text-accent" : "bg-danger-soft text-danger"
-                  }`}
-                >
-                  {formatMinutes(o.late_minutes)} late
-                </span>
-                {o.returned_at ? (
-                  <>
-                    <CorrectionDialog outing={o} kind="return_time" nowIso={nowIso} />
-                    <CorrectionDialog outing={o} kind="cancel" nowIso={nowIso} />
-                  </>
-                ) : (
-                  <CorrectionDialog outing={o} kind="return" nowIso={nowIso} />
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className="text-sm text-muted">{listCount(late.length, cut)}</p>
+          <ul className="flex flex-col divide-y divide-line border-y border-line">
+            {late.map((o) => (
+              <li
+                key={o.id}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3"
+              >
+                <div className="min-w-0">
+                  <StudentName outing={o} />
+                  <p className="truncate text-sm text-muted">
+                    {[o.roll_no, o.hostel].filter(Boolean).join(" · ") || o.email} · due{" "}
+                    {formatWhen(o.expected_return_at)}
+                    {o.returned_at ? `, back ${formatWhen(o.returned_at)}` : ", not back yet"}
+                  </p>
+                  {inViaLabel(o.in_via) ? (
+                    <p className="text-sm text-muted">{inViaLabel(o.in_via)}</p>
+                  ) : null}
+                  <RunningLateNote outing={o} />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex rounded-full px-2.5 py-1 text-sm font-bold ${
+                      o.returned_at ? "bg-accent-soft text-accent" : "bg-danger-soft text-danger"
+                    }`}
+                  >
+                    {formatMinutes(o.late_minutes)} late
+                  </span>
+                  {o.returned_at ? (
+                    <>
+                      <CorrectionDialog outing={o} kind="return_time" nowIso={nowIso} />
+                      <CorrectionDialog outing={o} kind="cancel" nowIso={nowIso} />
+                    </>
+                  ) : (
+                    <CorrectionDialog outing={o} kind="return" nowIso={nowIso} />
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );
@@ -503,7 +517,22 @@ function ExportForm({
           time.
         </p>
       </div>
-      <form action="/admin/export" method="get" className="flex flex-wrap items-end gap-3">
+      {/* Fills the dates below (the page again, with them); nothing downloads until Download. */}
+      <DateRangePresets
+        path="/admin"
+        params={{}}
+        from={from ?? monthStart}
+        to={to ?? today}
+        hash="export-heading"
+      />
+      {/* Keyed by the dates: a quick range re-renders the inputs with it (defaultValue alone
+          would keep the old dates on a client-side navigation). */}
+      <form
+        key={`${from ?? ""}/${to ?? ""}`}
+        action="/admin/export"
+        method="get"
+        className="flex flex-wrap items-end gap-3"
+      >
         <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
           From
           <input

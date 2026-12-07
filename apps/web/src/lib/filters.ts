@@ -107,8 +107,10 @@ export const VIEWS: Readonly<Record<FilterView, ViewSpec>> = {
   escalations: {
     path: "/admin/escalations",
     fields: { state: oneOf("all") },
-    extras: {},
-    explicit: [],
+    // The All view's date range and hostel: address-only, so coming back to Escalations
+    // never silently hides an open one.
+    extras: { ...RANGE, hostel: uuid },
+    explicit: ["before"],
   },
   audit: {
     path: "/admin/audit",

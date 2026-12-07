@@ -6,6 +6,7 @@
 
 import { pageHref } from "../../lib/filters.ts";
 import { isUuid } from "../../lib/ids.ts";
+import { parseTrail } from "./lists.ts";
 
 export type ChipRole = "student" | "warden" | "head_warden" | "admin" | "developer";
 
@@ -18,17 +19,28 @@ export const ROLE_CHIPS: readonly { value: ChipRole | undefined; label: string }
   { value: "developer", label: "Developers" },
 ];
 
-/**
- * The line above the list: how many are shown on this page. Every list pages, so none is ever
- * cut: a "More people" link follows the rows when more remain.
- */
-export function resultCount(shown: number): string {
-  if (shown === 0) return "No one shown.";
-  return `${shown} ${shown === 1 ? "person" : "people"} shown.`;
-}
-
 /** Every People list (the office list, a search, a role chip) is shown this many at a time. */
 export const PEOPLE_PAGE = 50;
+
+/**
+ * GET /admin/students.csv's query for a People download (export/route.ts): the list's search,
+ * account filter, hostel and role chip from the address, each checked; anything else (a page
+ * cursor, an unknown value) is dropped. The API scopes it to this office again.
+ */
+export function peopleExportQuery(input: URLSearchParams): URLSearchParams {
+  const query = new URLSearchParams();
+  const q = (input.get("q") ?? "").trim().slice(0, 100);
+  if (q.length >= 2) query.set("q", q);
+  const account = input.get("account");
+  if (account === "invited" || account === "off") query.set("account", account);
+  const hostel = input.get("hostel");
+  if (isUuid(hostel)) query.set("hostel_id", hostel.toLowerCase());
+  const role = input.get("role");
+  if (ROLE_CHIPS.some((chip) => chip.value !== undefined && chip.value === role)) {
+    query.set("role", role!);
+  }
+  return query;
+}
 
 /** The list a People row's form came from, sent back with it (hidden fields). */
 export interface BackTo {
@@ -37,6 +49,8 @@ export interface BackTo {
   hostel: string;
   role: string;
   after: string;
+  /** The pages before this one (features/admin/lists.ts parseTrail), comma separated. */
+  trail: string;
 }
 
 /**
@@ -52,7 +66,11 @@ export function afterCancelHref(back: BackTo): string {
     { q: back.q.slice(0, 100), role: back.role },
   );
   const query = new URLSearchParams(list.split("?")[1] ?? "");
-  if (isUuid(back.after)) query.set("after", back.after);
+  if (isUuid(back.after)) {
+    query.set("after", back.after);
+    const trail = parseTrail(back.trail);
+    if (trail.length > 0) query.set("trail", trail.join(","));
+  }
   query.set("cancelled", "1");
   return `/admin/people?${query.toString()}`;
 }

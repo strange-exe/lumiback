@@ -66,8 +66,22 @@ test.describe("as an admin", () => {
       await expect(rows(page)).toHaveCount(50);
       await expect(rows(page).first()).toContainText(`${PREFIX} 001`);
       await expect(rows(page).last()).toContainText(`${PREFIX} 050`);
-      await expect(page.getByText("50 people shown.")).toBeVisible();
+      // Where this page sits in the whole list (the API's total), and no way back from page 1.
+      await expect(page.getByText("Showing 1-50 of 51.")).toBeVisible();
       await expect(page.getByRole("link", { name: "Back to the first page" })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Previous page" })).toHaveCount(0);
+      // The same list as a spreadsheet: the list's own filters, never its page.
+      const download = page.getByRole("link", { name: "Download this list (CSV)" });
+      const href = new URL((await download.getAttribute("href"))!, page.url());
+      expect(href.pathname).toBe("/admin/people/export");
+      expect(href.searchParams.get("q")).toBe(PREFIX.toLowerCase());
+      expect(href.searchParams.get("role")).toBe("student");
+      const csv = await page.request.get(href.toString());
+      expect(csv.ok()).toBe(true);
+      expect(csv.headers()["content-type"]).toContain("text/csv");
+      expect((await csv.text()).split("\n").filter((line) => line.includes(PREFIX))).toHaveLength(
+        COUNT,
+      );
       await designMatrix(page, "people-first-page");
 
       // A plain link: reached and followed from the keyboard.
@@ -78,7 +92,7 @@ test.describe("as an admin", () => {
       await expect(page).toHaveURL(/[?&]after=/);
       await expect(rows(page)).toHaveCount(1);
       await expect(rows(page).first()).toContainText(`${PREFIX} 051`);
-      await expect(page.getByText("1 person shown.")).toBeVisible();
+      await expect(page.getByText("Showing 51 of 51.")).toBeVisible();
       await expect(page.getByRole("link", { name: "More people" })).toHaveCount(0);
       // The same search and chip on the next page.
       await expect(page.getByRole("searchbox", { name: "Name, email or roll number" })).toHaveValue(
@@ -88,6 +102,14 @@ test.describe("as an admin", () => {
         page.getByRole("navigation", { name: "Role" }).getByRole("link", { name: "Students" }),
       ).toHaveAttribute("aria-current", "page");
       await designMatrix(page, "people-later-page");
+
+      // Previous page: page 2's way back is page 1, with the same search.
+      await page.getByRole("link", { name: "Previous page" }).click();
+      await expect(rows(page)).toHaveCount(50);
+      expect(new URL(page.url()).searchParams.get("after")).toBeNull();
+      expect(new URL(page.url()).searchParams.get("q")).toBe(PREFIX.toLowerCase());
+      await page.getByRole("link", { name: "More people" }).click();
+      await expect(page).toHaveURL(/[?&]after=/);
 
       await page.getByRole("link", { name: "Back to the first page" }).click();
       await expect(rows(page)).toHaveCount(50);
@@ -103,7 +125,7 @@ test.describe("as an admin", () => {
       // 20 with no way on.
       await page.goto(`/admin/people?q=${PREFIX.toLowerCase()}`);
       await expect(rows(page)).toHaveCount(50);
-      await expect(page.getByText("50 people shown.")).toBeVisible();
+      await expect(page.getByText("Showing 1-50 of 51.")).toBeVisible();
       await page.getByRole("link", { name: "More people" }).click();
       await expect(page).toHaveURL(/[?&]after=/);
       await expect(rows(page)).toHaveCount(1);

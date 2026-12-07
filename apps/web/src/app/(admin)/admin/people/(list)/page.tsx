@@ -10,10 +10,16 @@ import { BULK_FORM, BulkActions, SelectAllShown } from "@/features/admin/compone
 import { MoveForm } from "@/features/admin/components/MoveForm";
 import { PasswordLinkForm } from "@/features/admin/components/PasswordLinkForm";
 import {
+  nextTrail,
+  pageNumber,
+  parseTrail,
+  peopleRange,
+  previousPage,
+} from "@/features/admin/lists";
+import {
   listSource,
   onePage,
   PEOPLE_PAGE,
-  resultCount,
   ROLE_CHIPS,
   type ChipRole,
 } from "@/features/admin/people-roles";
@@ -42,6 +48,8 @@ interface PageProps {
     role?: string | string[];
     cancelled?: string | string[];
     after?: string | string[];
+    trail?: string | string[];
+    download_error?: string | string[];
   }>;
 }
 
@@ -90,17 +98,19 @@ async function load(
   hostel: string | undefined,
   role: ChipRole | undefined,
   after: string | undefined,
-): Promise<{ rows: Row[]; next: string | null }> {
+): Promise<{ rows: Row[]; next: string | null; total: number | null }> {
   const search = q.length >= 2 ? q : undefined;
   const limit = PEOPLE_PAGE + 1;
   if (listSource({ isAdmin, search, role, account, hostel }) === "students") {
     const filters = { q: search, account, hostel, role, after, limit };
-    const { rows, next } = onePage(await adminApi.students(token, filters));
-    return { rows: rows.map(fromStudent), next };
+    const answer = await adminApi.students(token, filters);
+    const { rows, next } = onePage(answer.rows);
+    return { rows: rows.map(fromStudent), next, total: answer.total };
   }
   // The search knows roles, a warden's hostels and phone numbers.
-  const { rows, next } = onePage(await adminApi.users(token, { q: search, role, after, limit }));
-  return { rows: rows.map((person) => ({ person, full: true })), next };
+  const answer = await adminApi.users(token, { q: search, role, after, limit });
+  const { rows, next } = onePage(answer.rows);
+  return { rows: rows.map((person) => ({ person, full: true })), next, total: answer.total };
 }
 
 export default async function PeoplePage({ searchParams }: PageProps): Promise<ReactNode> {
@@ -128,7 +138,9 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
   const role = isAdmin ? (extrasFrom("people", params).role as ChipRole | undefined) : undefined;
   // A later page: the last id of the page before (anything but one id is the first page).
   const after = isUuid(params.after) ? params.after : undefined;
-  const { rows, next } = await load(token, isAdmin, q, account, hostel, role, after);
+  // The pages before this one (their cursors), for Previous and "Showing 101-150".
+  const trail = after ? parseTrail(params.trail) : [];
+  const { rows, next, total } = await load(token, isAdmin, q, account, hostel, role, after);
   // The list as shown, for a form that reloads the page (cancelling an invite).
   const back = {
     q,
@@ -136,6 +148,7 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
     hostel: hostel ?? "",
     role: role ?? "",
     after: after ?? "",
+    trail: trail.join(","),
   };
   // The list's own address with the same filters: the first page, and the next one.
   const first = pageHref(
@@ -144,8 +157,18 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
     { q, role },
   );
   const later = after !== undefined;
+  const at = (page: { after: string | undefined; trail: readonly string[] }): string => {
+    if (!page.after) return first;
+    const query = new URLSearchParams({ after: page.after });
+    if (page.trail.length > 0) query.set("trail", page.trail.join(","));
+    return `${first}${first.includes("?") ? "&" : "?"}${query.toString()}`;
+  };
   // Only an id goes in the address (run-12 hardening note): anything else, no link.
-  const more = isUuid(next) ? `${first}${first.includes("?") ? "&" : "?"}after=${next}` : null;
+  const more = isUuid(next) ? at({ after: next, trail: nextTrail(trail, after) }) : null;
+  const before = previousPage(after, trail);
+  const previous = before ? at(before) : null;
+  // The same people as a spreadsheet: the list's filters, every page (export/route.ts).
+  const download = `/admin/people/export${first.slice("/admin/people".length)}`;
 
   // Who each row's checkbox may act on (the same tests as the row's own controls).
   const marks = rows.map(({ person }) => {
@@ -200,6 +223,11 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
       {params.cancelled === "1" && (
         <p role="status" className="rounded-sheet border border-line px-4 py-3 text-ink">
           Invite cancelled. The emailed set-up link no longer works.
+        </p>
+      )}
+      {params.download_error === "1" && (
+        <p role="alert" className="rounded-sheet border border-danger px-4 py-3 text-danger">
+          The list couldn&apos;t be downloaded just now. Try again in a minute.
         </p>
       )}
 
@@ -260,7 +288,18 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
         </p>
       ) : (
         <>
-          <p className="text-sm text-muted">{resultCount(rows.length)}</p>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <p className="text-sm text-muted">
+              {peopleRange(pageNumber(after, trail), rows.length, total, PEOPLE_PAGE)}
+            </p>
+            {/* A plain link to a file: the route sends it, or brings them back with why not. */}
+            <a
+              href={download}
+              className="flex min-h-11 items-center text-sm font-bold text-link underline-offset-4 hover:underline"
+            >
+              Download this list (CSV)
+            </a>
+          </div>
           {anyTickable && <SelectAllShown />}
           <ul
             aria-labelledby="people-heading"
@@ -327,14 +366,27 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
         </>
       )}
 
-      {more && (
-        <Link
-          href={more}
-          prefetch={false}
-          className="flex min-h-11 items-center self-center font-bold text-link underline-offset-4 hover:underline"
-        >
-          More people
-        </Link>
+      {(previous || more) && (
+        <nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-x-6">
+          {previous && (
+            <Link
+              href={previous}
+              prefetch={false}
+              className="flex min-h-11 items-center font-bold text-link underline-offset-4 hover:underline"
+            >
+              Previous page
+            </Link>
+          )}
+          {more && (
+            <Link
+              href={more}
+              prefetch={false}
+              className="flex min-h-11 items-center font-bold text-link underline-offset-4 hover:underline"
+            >
+              More people
+            </Link>
+          )}
+        </nav>
       )}
     </section>
   );

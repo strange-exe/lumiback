@@ -7,9 +7,11 @@ from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
+from pydantic import AwareDatetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.api.admin import day_range, own_hostel
 from app.api.deps import (
     HubDep,
     LimiterDep,
@@ -541,11 +543,30 @@ async def list_escalations(
     session: SessionDep,
     viewing_as: ViewingAsDep,
     state: Literal["open", "all"] = "open",
+    before: AwareDatetime | None = None,
+    start: Annotated[date | None, Query(alias="from")] = None,
+    end: Annotated[date | None, Query(alias="to")] = None,
+    hostel_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=escalations.LIST_MAX + 1)] = escalations.LIST_MAX,
 ) -> list[EscalationOut]:
-    """Reading a student's live position here is logged on their share's access log. A
-    developer viewing as a role sees no live positions (nothing to log, nothing shown)."""
+    """Newest first, `limit` at a time (100 when not given). `before`: the created_at of the
+    last one on the page before. `from`/`to`: raised on these IST days (inclusive).
+    `hostel_id`: one of the office's hostels (else a 404). Reading a student's live position
+    here is logged on their share's access log. A developer viewing as a role sees no live
+    positions (nothing to log, nothing shown)."""
+    hostel_id = own_hostel(staff, hostel_id)
+    days = day_range(start, end)
+    since, until = audit_svc.ist_days(*days) if days else (None, None)
     return await escalations.listing(
-        session, staff, open_only=state == "open", live_ok=viewing_as is None
+        session,
+        staff,
+        open_only=state == "open",
+        live_ok=viewing_as is None,
+        before=before,
+        since=since,
+        until=until,
+        hostel_id=hostel_id,
+        limit=limit,
     )
 
 

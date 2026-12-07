@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { SignOutButton } from "@/features/auth/components/SignOutButton";
 import { AdminNav } from "@/features/admin/components/AdminNav";
+import { PrintStamp } from "@/features/admin/components/PrintStamp";
 import { ViewAsBanner } from "@/features/developer/components/ViewAsBanner";
 import { Tour } from "@/features/tour/Tour";
 import { TourReplayButton } from "@/features/tour/TourReplayButton";
@@ -70,7 +71,10 @@ export default async function AdminLayout({
               it's in the banner, and the nav is the viewed role's. */}
           <AdminNav role={user.role} viewAs={developer && !viewingAs} />
         </header>
-        <main className="flex-1 py-6 sm:py-8">{children}</main>
+        <main className="flex-1 py-6 sm:py-8">
+          <PrintStamp name={user.name} />
+          {children}
+        </main>
       </div>
       <Tour userId={user.id} audience="staff" current={CURRENT.version} enabled={!viewingAs} />
     </>

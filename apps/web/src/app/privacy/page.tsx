@@ -39,7 +39,7 @@ const PARTS: Part[] = [
     heading: "Who can see it",
     items: [
       "Nobody sees your location unless you start sharing and approve them. That includes hostel admins, with one safety exception below.",
-      "Hostel admins (wardens and security staff given admin access) see the outing register: your name, email, roll number, hostel, destination, when you left, when you're due and when you returned, and whether each was scanned at a gate or self-reported. They also see gate scans, including refused ones, and can download the register as a spreadsheet.",
+      "Hostel admins (wardens and security staff given admin access) see the outing register: your name, email, roll number, hostel, destination, when you left, when you're due and when you returned, and whether each was scanned at a gate or self-reported. They also see gate scans, including refused ones, and can download the register as a spreadsheet. They can also download the list of students they look after (name, email, roll number, hostel, whether the account is set up, and phone number, never your emergency contact) as a spreadsheet, for example to follow up with students who haven't set up yet.",
       "Admins see your outing requests, including the phone numbers on them, so they can decide and call if needed.",
       "Running late: the hostel office is told (your hostel's wardens; if it has none, the head wardens, or else the admins). Hostel admins see the new due-back time, the earlier one and your reason in the outing register, and the wardens' phone notification shows your name and reason (it passes through Expo and Google's push service, and may show on a locked screen). The people you share your location with see only the times, never the reason.",
       "While you share your location and are out on an outing, the people following you see when you're due back (and the earlier time if you said you're running late). People who follow you with a Lumiback account are also notified, in the app or by email if they don't use it, when you're back, when you're 30 minutes late, when you say you're running late, and when a share with them times out while you're still out (its time ran out, or your phone or tab stopped sending your location). That last notice says only that it timed out, not that you're out or when you're due. If you stop sharing yourself, nobody is told.",
@@ -112,7 +112,7 @@ export default function PrivacyPage(): ReactNode {
           <h1 className="font-display text-title text-ink">Privacy</h1>
           <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">
             Lumiback exists to share your location with people you choose, so this page says exactly
-            what is kept, who can see it, and for how long. Last updated 27 November 2026.
+            what is kept, who can see it, and for how long. Last updated 7 December 2026.
           </p>
         </div>
         {PARTS.map((part) => (

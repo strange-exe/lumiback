@@ -59,6 +59,9 @@ from app.services.staff import (
 
 ALERT_AFTER = LATE_ALERT_AFTER  # past the return time
 ESCALATE_AFTER = timedelta(minutes=10)  # after the alert, with no answer
+# The escalations list: at most this many in one answer (the default, as before paging). A
+# caller may ask for one more, to know whether an older page follows.
+LIST_MAX = 100
 # An answer ("on my way", "I'm safe") holds the escalation off for this long. A student who
 # answered and still isn't back after it is escalated all the same: one reply mustn't silence the
 # hostel office for the whole night.
@@ -353,20 +356,39 @@ async def _out(
 
 
 async def listing(
-    session: AsyncSession, staff: Staff, *, open_only: bool, live_ok: bool = True
+    session: AsyncSession,
+    staff: Staff,
+    *,
+    open_only: bool,
+    live_ok: bool = True,
+    before: datetime | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    hostel_id: uuid.UUID | None = None,
+    limit: int = LIST_MAX,
 ) -> list[EscalationOut]:
-    """Newest first; a warden sees their hostels' students only. `live_ok` False: no live
-    positions (a developer viewing as this office; see _last_seen)."""
+    """Newest first, `limit` at a time; a warden sees their hostels' students only. `before`:
+    older than the last one of the page before. [`since`, `until`): raised in that window.
+    `hostel_id`: the outing's hostel (the caller checks it is the office's own). `live_ok`
+    False: no live positions (a developer viewing as this office; see _last_seen)."""
     query = (
         select(Escalation, Outing, User)
         .join(Outing, Outing.id == Escalation.outing_id)
         .outerjoin(User, User.id == Outing.student_id)  # a deleted account's record too
         .where(staff.covers(Outing.hostel_id))
         .order_by(Escalation.created_at.desc())
-        .limit(100)
+        .limit(limit)
     )
     if open_only:
         query = query.where(Escalation.resolved_at.is_(None))
+    if before is not None:
+        query = query.where(Escalation.created_at < before)
+    if since is not None:
+        query = query.where(Escalation.created_at >= since)
+    if until is not None:
+        query = query.where(Escalation.created_at < until)
+    if hostel_id is not None:
+        query = query.where(Outing.hostel_id == hostel_id)
     rows = [_Row(*r) for r in (await session.execute(query)).all()]
     out = [await _out(session, r, staff.user, live_ok=live_ok) for r in rows]
     await session.commit()  # the access-log entries for live positions read just now
