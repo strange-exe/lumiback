@@ -71,7 +71,9 @@ const SCREENS: Screen[] = [
     name: "forgot-password-sent",
     auth: false,
     prepare: async (page) => {
-      await page.goto("/forgot-password?sent=1&email=new.student%40geu.ac.in");
+      await page.goto("/forgot-password");
+      await page.getByLabel("University email").fill("new.student@geu.ac.in");
+      await page.getByRole("button", { name: "Send link" }).click();
       await expect(page.getByRole("textbox")).toHaveCount(0);
     },
     primary: (page) => page.getByRole("heading", { name: "Check your email" }),

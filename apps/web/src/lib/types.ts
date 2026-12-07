@@ -293,6 +293,8 @@ export interface FormState {
    * Never includes passwords.
    */
   fields?: Record<string, string>;
+  /** Forgot password only: the address a link was sent to (kept here, never in the URL). */
+  sentTo?: string | null;
   /** Sign-up only: the address a code was sent to, so the page asks for it next. */
   registered?: string | null;
 }

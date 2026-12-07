@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { isDeviceId, signedOutNotice } from "@/features/account/devices";
 import { changePasswordProblem, passwordChangedNotice } from "@/features/account/password";
 import { isLinkToken } from "@/features/auth/link-token";
-import { LINK_RESENT, linkSentPath, resetRequest } from "@/features/auth/reset-request";
+import { LINK_RESENT, linkSent, resetRequest } from "@/features/auth/reset-request";
 import { endTabShare } from "@/features/auth/sign-out-share";
 import { verifyRequest } from "@/features/auth/verify-request";
 import { ApiError, callBackend, visitorIp } from "@/lib/backend";
@@ -246,7 +246,7 @@ export async function requestPasswordReset(_: FormState, form: FormData): Promis
   } catch (error) {
     return failure(error, { email: request.email });
   }
-  redirect(linkSentPath(request.email));
+  return linkSent(request.email);
 }
 
 /** "Send a new link" on the sent page: stays on the page and says what happened. */

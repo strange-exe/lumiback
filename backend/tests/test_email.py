@@ -79,7 +79,9 @@ def test_the_forgot_password_email_sends_a_link_and_says_nothing_changed_yet():
     assert "your password stays the same" in email.body
     assert "The hostel office" not in email.body  # the student asked, not the office
     assert "https://lumiback.test/set-password#t=abc" in email.body
-    assert email.html is None  # plain text until its own inbox test
+    # HTML since 2026-12-07 (owner skipped the inbox test), with the same words as the text part.
+    assert email.html and "your password stays the same" in email.html
+    assert 'href="https://lumiback.test/set-password#t=abc"' in email.html
 
 
 def test_request_time_is_shown_in_ist():
@@ -253,7 +255,8 @@ def test_only_inbox_tested_notices_send_html():
     """HTML_NOTICES lists the kinds that reached the GEU inbox as HTML (2026-10-09, and
     safe_return_start and safe_return_overdue at GEU and Gmail on 2026-11-06, and
     escalation_follow_up on 2026-11-21). The office, follower and help notices switched on
-    2026-11-22 at the owner's request without their own inbox test."""
+    2026-11-22 at the owner's request without their own inbox test, and account_forgot on
+    2026-12-07 ("skip inbox test for now and assume it works")."""
     assert HTML_NOTICES == {
         "approved",
         "declined",
@@ -263,6 +266,7 @@ def test_only_inbox_tested_notices_send_html():
         "safe_return_overdue",
         "account_invite",
         "account_reset",
+        "account_forgot",
         "safe_return_back",
         "request_waiting",
         "call_me",
@@ -272,7 +276,7 @@ def test_only_inbox_tested_notices_send_html():
         "help_office",
         "help_contact",
     }
-    for kind in ("invite", "reset"):
+    for kind in ("invite", "reset", "forgot"):
         link = account_link_email(
             to="riya@geu.ac.in", name="Riya", kind=kind, link=f"{WEB}/set-password#t=abc"
         )
