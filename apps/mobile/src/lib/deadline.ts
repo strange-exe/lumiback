@@ -15,6 +15,15 @@ export const AWAKE_DEADLINE_MS = 20_000;
 export const WAKING_DEADLINE_MS = 75_000;
 /** How long after an answer the server counts as awake; it sleeps after 15 quiet minutes. */
 export const AWAKE_FOR_MS = 10 * 60_000;
+/**
+ * The token refresh's own deadline, awake or waking. The server rotates the refresh token
+ * before it answers and treats the old one sent again as theft (it ends the whole sign-in, and
+ * with it a safe-return share). Cutting an answer that is only slow makes the next refresh send
+ * the old one, so the refresh gives up only on a connection that is plainly dead: two minutes
+ * is well past a cold start or a wait behind another request. Can drop to requestDeadline()
+ * once the server lets a just-retired token be retried for a short while.
+ */
+export const REFRESH_DEADLINE_MS = 120_000;
 
 let lastAnswer: number | null = null;
 

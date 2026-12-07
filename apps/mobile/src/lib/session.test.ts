@@ -9,7 +9,12 @@ import {
   storedRefreshToken,
   storeTokens,
 } from "@/lib/session";
-import { WAKING_DEADLINE_MS } from "@/lib/deadline";
+import {
+  AWAKE_DEADLINE_MS,
+  noteAnswer,
+  REFRESH_DEADLINE_MS,
+  WAKING_DEADLINE_MS,
+} from "@/lib/deadline";
 import type { TokenPair } from "@/lib/types";
 
 const mockStore = new Map<string, string>();
@@ -102,7 +107,7 @@ describe("a refresh that outlives its session", () => {
         refresh_token: "rb",
       });
       // The old one gives up at its deadline and touches nothing of the new session.
-      await jest.advanceTimersByTimeAsync(WAKING_DEADLINE_MS);
+      await jest.advanceTimersByTimeAsync(REFRESH_DEADLINE_MS);
       await old;
       expect(await storedRefreshToken()).toBe("rc");
     } finally {
@@ -162,7 +167,7 @@ describe("a refresh that never answers", () => {
     const pending = refresh().catch((e: unknown) => e);
     // Every caller shares it meanwhile (reusing a rotated token would end the login).
     const second = accessToken().catch((e: unknown) => e);
-    await jest.advanceTimersByTimeAsync(WAKING_DEADLINE_MS);
+    await jest.advanceTimersByTimeAsync(REFRESH_DEADLINE_MS);
     expect(await pending).toBeInstanceOf(SessionUnavailable);
     expect(await second).toBeInstanceOf(SessionUnavailable);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -183,6 +188,42 @@ describe("a refresh that never answers", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1].body))).toEqual({ refresh_token: "r1" });
     off();
+  });
+
+  // Review 2026-12-07: the server rotates the token before it answers, and treats the old one
+  // sent again as theft (it ends the whole sign-in). A slow answer cut by a request deadline
+  // made the next refresh resend it, so the refresh waits longer than any request does.
+  function answersAfter(ms: number, tokens: TokenPair): void {
+    fetchMock.mockReturnValueOnce(
+      new Promise<Response>((resolve) => setTimeout(() => resolve(reply(200, tokens)), ms)),
+    );
+  }
+  const rotated: TokenPair = {
+    access_token: "a5",
+    token_type: "bearer",
+    expires_in: 900,
+    refresh_token: "r5",
+  };
+
+  test("is waited for past a cold start, so a rotation the server made reaches the phone", async () => {
+    const signedOut = jest.fn();
+    const off = onSignedOut(signedOut);
+    answersAfter(WAKING_DEADLINE_MS + 15_000, rotated);
+    const pending = refresh();
+    await jest.advanceTimersByTimeAsync(WAKING_DEADLINE_MS + 15_000);
+    expect(await pending).toBe("a5");
+    expect(await storedRefreshToken()).toBe("r5");
+    expect(signedOut).not.toHaveBeenCalled();
+    off();
+  });
+
+  test("is waited for past a request's deadline while the server is awake", async () => {
+    noteAnswer();
+    answersAfter(AWAKE_DEADLINE_MS + 10_000, rotated);
+    const pending = refresh();
+    await jest.advanceTimersByTimeAsync(AWAKE_DEADLINE_MS + 10_000);
+    expect(await pending).toBe("a5");
+    expect(await storedRefreshToken()).toBe("r5");
   });
 });
 

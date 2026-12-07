@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 import { API_URL } from "@/lib/config";
-import { noteAnswer, requestDeadline, withDeadline } from "@/lib/deadline";
+import { noteAnswer, REFRESH_DEADLINE_MS, withDeadline } from "@/lib/deadline";
 import type { TokenPair } from "@/lib/types";
 
 /**
@@ -127,9 +127,10 @@ export function refresh(): Promise<string | null> {
       let response: Response;
       try {
         // A deadline, or a stalled connection would hold this shared refresh, and with it
-        // every request, until the next sign-in. If the server did rotate the token but the
-        // answer never came, the next refresh sends the old one, as after any lost answer.
-        response = await withDeadline(requestDeadline(), (signal) =>
+        // every request, until the next sign-in. A long one (REFRESH_DEADLINE_MS): a rotation
+        // the server made but whose answer was cut makes the next refresh send the old token,
+        // which ends the sign-in. Only a plainly dead connection gets there.
+        response = await withDeadline(REFRESH_DEADLINE_MS, (signal) =>
           fetch(`${API_URL}/auth/refresh`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json" },
