@@ -5,9 +5,11 @@ import {
   onSignedOut,
   refresh,
   SessionUnavailable,
+  signedOutByServer,
   storedRefreshToken,
   storeTokens,
 } from "@/lib/session";
+import { WAKING_DEADLINE_MS } from "@/lib/deadline";
 import type { TokenPair } from "@/lib/types";
 
 const mockStore = new Map<string, string>();
@@ -28,7 +30,7 @@ globalThis.fetch = fetchMock as unknown as typeof fetch;
 
 beforeEach(async () => {
   fetchMock.mockReset();
-  await clearTokens();
+  await clearTokens("user");
   mockStore.set("lumiback.refresh", "r1");
 });
 
@@ -80,8 +82,10 @@ describe("a refresh that outlives its session", () => {
   });
 
   test("a refresh after the sign-in is its own request, with the new token", async () => {
-    fetchMock.mockReturnValueOnce(new Promise(() => undefined)); // the old one never answers
-    void refresh();
+    // The old one never answers (until its deadline, which these fake timers never reach).
+    jest.useFakeTimers({ doNotFake: ["Date"] });
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+    const old = refresh().catch(() => undefined);
     await untilSent(1);
     await storeTokens(next as TokenPair);
     fetchMock.mockResolvedValueOnce(
@@ -92,8 +96,18 @@ describe("a refresh that outlives its session", () => {
         refresh_token: "rc",
       }),
     );
-    expect(await refresh()).toBe("b2");
-    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1].body))).toEqual({ refresh_token: "rb" });
+    try {
+      expect(await refresh()).toBe("b2");
+      expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1].body))).toEqual({
+        refresh_token: "rb",
+      });
+      // The old one gives up at its deadline and touches nothing of the new session.
+      await jest.advanceTimersByTimeAsync(WAKING_DEADLINE_MS);
+      await old;
+      expect(await storedRefreshToken()).toBe("rc");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("never signs the new session out when the old one is refused", async () => {
@@ -135,6 +149,75 @@ test("server errors and offline are 'unavailable', not signed out: the token is 
   expect(await storedRefreshToken()).toBe("r1");
   expect(signedOut).not.toHaveBeenCalled();
   off();
+});
+
+describe("a refresh that never answers", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test("is given up as unavailable: the token is kept and the next refresh is its own", async () => {
+    const signedOut = jest.fn();
+    const off = onSignedOut(signedOut);
+    fetchMock.mockReturnValueOnce(new Promise<Response>(() => undefined)); // a dead connection
+    const pending = refresh().catch((e: unknown) => e);
+    // Every caller shares it meanwhile (reusing a rotated token would end the login).
+    const second = accessToken().catch((e: unknown) => e);
+    await jest.advanceTimersByTimeAsync(WAKING_DEADLINE_MS);
+    expect(await pending).toBeInstanceOf(SessionUnavailable);
+    expect(await second).toBeInstanceOf(SessionUnavailable);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+    expect(await storedRefreshToken()).toBe("r1");
+    expect(signedOut).not.toHaveBeenCalled();
+
+    // No longer in flight: the next call asks again, with the kept token.
+    fetchMock.mockResolvedValueOnce(
+      reply(200, {
+        access_token: "a4",
+        token_type: "bearer",
+        expires_in: 900,
+        refresh_token: "r4",
+      }),
+    );
+    expect(await refresh()).toBe("a4");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1].body))).toEqual({ refresh_token: "r1" });
+    off();
+  });
+});
+
+describe("why the session ended", () => {
+  test("a refused refresh says the server ended it, and the phone remembers that", async () => {
+    const signedOut = jest.fn();
+    const off = onSignedOut(signedOut);
+    fetchMock.mockResolvedValueOnce(reply(401, { detail: "revoked" }));
+    expect(await refresh()).toBeNull();
+    expect(signedOut).toHaveBeenCalledWith("refused");
+    // Kept across a restart: the location service may have got the refusal with no screen open.
+    expect(await signedOutByServer()).toBe(true);
+    off();
+  });
+
+  test("the student's own sign-out says so, and forgets an earlier refusal", async () => {
+    await clearTokens("refused");
+    const signedOut = jest.fn();
+    const off = onSignedOut(signedOut);
+    await clearTokens("user");
+    expect(signedOut).toHaveBeenCalledWith("user");
+    expect(await signedOutByServer()).toBe(false);
+    off();
+  });
+
+  test("signing in again forgets the refusal", async () => {
+    await clearTokens("refused");
+    await storeTokens({
+      access_token: "a1",
+      token_type: "bearer",
+      expires_in: 900,
+      refresh_token: "r1",
+    });
+    expect(await signedOutByServer()).toBe(false);
+  });
 });
 
 test("a new refresh can start once the previous one settled", async () => {

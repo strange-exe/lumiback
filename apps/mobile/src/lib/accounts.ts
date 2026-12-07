@@ -198,6 +198,14 @@ export function personBody(form: PersonForm): { body: NewPerson } | { error: str
   return { body };
 }
 
+/**
+ * The sign-in screen's explanation after the server ended the session (a refused refresh):
+ * the app can't tell which cause it was, so it lists them rather than guess one.
+ */
+export const SIGNED_OUT_BY_SERVER =
+  "You were signed out. This happens when your password changes, this phone is signed out " +
+  "from another device, your account is turned off, or the sign-in expires. Sign in again.";
+
 /** The API's code for 5 wrong passwords in a row on one email (a password reset lifts it). */
 export const LOGIN_LOCKED = "login_locked";
 

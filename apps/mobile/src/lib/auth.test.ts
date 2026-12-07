@@ -27,10 +27,13 @@ jest.mock("expo-secure-store", () => ({
   deleteItemAsync: jest.fn(async () => undefined),
 }));
 // The provider's listener for a forced sign-out (the server refused the session).
-let mockSignedOutListener: (() => void) | null = null;
+let mockSignedOutListener: ((reason: "user" | "refused") => void) | null = null;
+// Whether the phone remembers the server ending the last session (session.signedOutByServer).
+let mockSignedOutByServer = false;
 
 jest.mock("@/location/task", () => ({
   stopSending: () => mockStopSending(),
+  stopSendingSignedOut: jest.fn(async () => void mockCalls.push("stopSendingSignedOut")),
   sendingShareIds: () => mockSendingShareIds(),
 }));
 jest.mock("@/lib/api", () => ({
@@ -53,10 +56,11 @@ function bodyOf(path: string): Record<string, unknown> | undefined {
 let mockStoredToken: string | null = null;
 jest.mock("@/lib/session", () => ({
   clearTokens: jest.fn(async () => void mockCalls.push("clearTokens")),
-  onSignedOut: (listener: () => void) => {
+  onSignedOut: (listener: (reason: "user" | "refused") => void) => {
     mockSignedOutListener = listener;
     return () => undefined;
   },
+  signedOutByServer: jest.fn(async () => mockSignedOutByServer),
   storedRefreshToken: jest.fn(async () => mockStoredToken),
   storeTokens: jest.fn(async () => void mockCalls.push("storeTokens")),
 }));
@@ -89,6 +93,24 @@ async function mount(): Promise<{ auth: Auth; tree: ReactTestRenderer }> {
   return { auth: auth!, tree: tree! };
 }
 
+/** Mounts, and reads the provider's latest value (each render makes a new one). */
+async function mountWithProbe(): Promise<{
+  auth: Auth;
+  tree: ReactTestRenderer;
+  probe: () => Auth;
+}> {
+  let latest: Auth | undefined;
+  function Probe(): ReactNode {
+    latest = useAuth();
+    return null;
+  }
+  let tree: ReactTestRenderer | undefined;
+  await act(async () => {
+    tree = create(createElement(AuthProvider, null, createElement(Probe)));
+  });
+  return { auth: latest!, tree: tree!, probe: () => latest! };
+}
+
 // Most tests look only at what happens after launch: signed out on screen, with a stored
 // session for signOut to end, and a clean record.
 async function mountQuietly(): Promise<{ auth: Auth; tree: ReactTestRenderer }> {
@@ -109,6 +131,7 @@ beforeEach(() => {
   mockApi.mockImplementation(mockRecord);
   mockShareSource = "app";
   mockStoredToken = null;
+  mockSignedOutByServer = false;
   clearSafeReturn();
 });
 
@@ -387,8 +410,10 @@ describe("a forced sign-out leaves nothing of the student on the phone", () => {
   it("stops sending, clears return reminders and forgets an armed intent", async () => {
     const id = armSafeReturn();
     const { tree } = await mountQuietly();
-    await act(async () => mockSignedOutListener?.());
-    expect(mockCalls).toEqual(expect.arrayContaining(["stopSending", "syncReturnReminders"]));
+    await act(async () => mockSignedOutListener?.("refused"));
+    expect(mockCalls).toEqual(
+      expect.arrayContaining(["stopSendingSignedOut", "syncReturnReminders"]),
+    );
     expect(safeReturnFor({ intent: id })).toBe(false);
     act(() => tree.unmount());
   });
@@ -396,8 +421,73 @@ describe("a forced sign-out leaves nothing of the student on the phone", () => {
   it("forgets the phone's push token, so it no longer counts as signed up for pushes", async () => {
     const { tree } = await mountQuietly();
     mockCalls.length = 0;
-    await act(async () => mockSignedOutListener?.());
+    await act(async () => mockSignedOutListener?.("refused"));
     expect(mockCalls).toContain("forgetPushToken");
+    act(() => tree.unmount());
+  });
+});
+
+describe("a sign-out the student didn't choose is explained", () => {
+  it("the server ending the session stops sharing with a notice, and sign-in says why", async () => {
+    const { tree, probe } = await mountWithProbe();
+    expect(probe().signedOutByServer).toBe(false);
+    mockCalls.length = 0; // the launch's own clean-up
+    await act(async () => mockSignedOutListener?.("refused"));
+    expect(mockCalls).toContain("stopSendingSignedOut");
+    expect(mockCalls).not.toContain("stopSending");
+    expect(probe().status).toBe("signedOut");
+    expect(probe().signedOutByServer).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("a refusal at launch says why too", async () => {
+    const { ApiError } = jest.requireMock("@/lib/api");
+    const session = jest.requireMock("@/lib/session");
+    mockStoredToken = "r1";
+    mockApi.mockRejectedValue(new ApiError(401));
+    const { tree, probe } = await mountWithProbe();
+    expect(session.clearTokens).toHaveBeenLastCalledWith("refused");
+    // The mocked clearTokens fires no listener: the launch check sets the notice itself.
+    expect(probe().signedOutByServer).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("a refusal while no screen was open is still explained at the next launch", async () => {
+    mockSignedOutByServer = true; // the location service got it; the tokens are gone
+    const { tree, probe } = await mountWithProbe();
+    expect(probe().status).toBe("signedOut");
+    expect(probe().signedOutByServer).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("the student's own sign-out says nothing and stops sharing quietly", async () => {
+    const session = jest.requireMock("@/lib/session");
+    const { auth, tree, probe } = await mountWithProbe();
+    mockStoredToken = "r1";
+    mockCalls.length = 0;
+    await act(async () => {
+      await auth.signOut();
+      mockSignedOutListener?.("user");
+    });
+    expect(session.clearTokens).toHaveBeenLastCalledWith("user");
+    expect(mockCalls).not.toContain("stopSendingSignedOut");
+    expect(probe().signedOutByServer).toBe(false);
+    act(() => tree.unmount());
+  });
+
+  it("deleting the account is the student's own choice too", async () => {
+    const session = jest.requireMock("@/lib/session");
+    const { auth, tree } = await mountQuietly();
+    await auth.deleteAccount("pw");
+    expect(session.clearTokens).toHaveBeenLastCalledWith("user");
+    act(() => tree.unmount());
+  });
+
+  it("signing in again clears the notice", async () => {
+    const { tree, probe } = await mountWithProbe();
+    await act(async () => mockSignedOutListener?.("refused"));
+    await act(async () => probe().signIn("next@geu.ac.in", "pw"));
+    expect(probe().signedOutByServer).toBe(false);
     act(() => tree.unmount());
   });
 });
@@ -405,7 +495,7 @@ describe("a forced sign-out leaves nothing of the student on the phone", () => {
 describe("the office's remembered hostel and filter choices belong to one person", () => {
   it("a sign-out (forced or not) forgets them", async () => {
     const { tree } = await mountQuietly();
-    await act(async () => mockSignedOutListener?.());
+    await act(async () => mockSignedOutListener?.("refused"));
     expect(mockCalls).toContain("clearOfficeFilters");
     act(() => tree.unmount());
   });

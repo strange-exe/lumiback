@@ -1,4 +1,5 @@
 import { api, ApiError, detailOf, problemOf, SERVER_BUSY } from "@/lib/api";
+import { AWAKE_DEADLINE_MS, WAKING_DEADLINE_MS } from "@/lib/deadline";
 
 jest.mock("@/lib/config", () => ({ API_URL: "https://api.test" }));
 jest.mock("@/lib/session", () => ({
@@ -104,6 +105,47 @@ describe("a request pinned to the session it began in", () => {
   });
 });
 
+describe("a request that never answers", () => {
+  // React Native's HTTP client has no timeouts of its own: a stalled connection would leave
+  // the screen (or the location service) waiting forever.
+  beforeEach(() => {
+    fetchMock.mockReset();
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  /** A fetch that never settles, as a dead connection does; it ignores its signal too. */
+  const stalled = (): Promise<Response> => new Promise<Response>(() => undefined);
+
+  it("fails as offline once the deadline passes, and cancels the request", async () => {
+    fetchMock.mockImplementationOnce(stalled);
+    const failure = api("/outings/current").catch((e: unknown) => e);
+    await jest.advanceTimersByTimeAsync(WAKING_DEADLINE_MS);
+    const error = (await failure) as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(0);
+    expect(error.detail).toBe("Can't reach Lumiback. Check your connection and try again.");
+    expect(fetchMock.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+  });
+
+  it("waits no longer than the caller's own deadline", async () => {
+    fetchMock.mockImplementationOnce(stalled);
+    const failure = api("/sessions/s1/location", { method: "PUT", timeoutMs: 15_000 }).catch(
+      (e: unknown) => e,
+    );
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(((await failure) as ApiError).status).toBe(0);
+  });
+
+  it("gives an awake server a short deadline", async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, {})).mockImplementationOnce(stalled);
+    await api("/auth/me"); // the server answered: it is awake
+    const failure = api("/outings/current").catch((e: unknown) => e);
+    await jest.advanceTimersByTimeAsync(AWAKE_DEADLINE_MS);
+    expect(((await failure) as ApiError).status).toBe(0);
+  });
+});
+
 describe("a turned-off account", () => {
   const session = jest.requireMock<{ refresh: jest.Mock; clearTokens: jest.Mock }>("@/lib/session");
   const OFF = "This account has been turned off. Ask your hostel office to turn it back on.";
@@ -141,5 +183,6 @@ describe("a turned-off account", () => {
     const failure = (await api("/admin/overview").catch((e: unknown) => e)) as ApiError;
     expect(failure.status).toBe(401);
     expect(session.clearTokens).toHaveBeenCalledTimes(1);
+    expect(session.clearTokens).toHaveBeenCalledWith("refused"); // sign-in then says why
   });
 });
