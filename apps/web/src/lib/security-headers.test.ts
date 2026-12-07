@@ -1,25 +1,93 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SECURITY_HEADERS } from "./security-headers.ts";
+import { contentSecurityPolicy, newNonce, SECURITY_HEADERS } from "./security-headers.ts";
 
 const header = (key: string): string | undefined =>
   SECURITY_HEADERS.find((h) => h.key.toLowerCase() === key.toLowerCase())?.value;
 
-test("no other site can frame a page (clickjacking on sign-out, share and approve buttons)", () => {
-  const csp = header("Content-Security-Policy") ?? "";
-  assert.match(csp, /(^|;)\s*frame-ancestors 'self'\s*(;|$)/);
-  assert.equal(header("X-Frame-Options"), "SAMEORIGIN"); // browsers without frame-ancestors
+/** directive name -> its sources, from a policy string. */
+function directives(policy: string): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  for (const part of policy.split(";")) {
+    const [name, ...sources] = part.trim().split(/\s+/);
+    if (!name) continue;
+    assert.ok(!found.has(name), `${name} appears twice`);
+    found.set(name, sources);
+  }
+  return found;
+}
+
+const NONCE = "bm9uY2UtZm9yLXRlc3Rz";
+const production = directives(contentSecurityPolicy(NONCE, { dev: false }));
+const development = directives(contentSecurityPolicy(NONCE, { dev: true }));
+
+test("scripts run only from this site and with this response's nonce, never inline or eval", () => {
+  const scripts = production.get("script-src") ?? [];
+  assert.ok(scripts.includes(`'nonce-${NONCE}'`), scripts.join(" "));
+  assert.ok(scripts.includes("'strict-dynamic'")); // Next's own chunks load from nonced scripts
+  assert.ok(!scripts.includes("'unsafe-inline'"));
+  assert.ok(!scripts.includes("'unsafe-eval'"));
+  assert.ok(!scripts.some((s) => s === "*" || s === "https:" || s === "data:"));
 });
 
-test("the policy only limits framing, so it can't block the app's own scripts or styles", () => {
-  const directives = (header("Content-Security-Policy") ?? "")
-    .split(";")
-    .map((d) => d.trim().split(/\s+/)[0])
-    .filter(Boolean);
-  assert.deepEqual(directives, ["frame-ancestors"]);
+test("only development allows eval (React's dev error stacks need it)", () => {
+  assert.ok((development.get("script-src") ?? []).includes("'unsafe-eval'"));
+  assert.ok(!(development.get("script-src") ?? []).includes("'unsafe-inline'"));
+});
+
+test("no plugins, no <base> hijack, forms post only here, and no other site frames a page", () => {
+  assert.deepEqual(production.get("object-src"), ["'none'"]);
+  assert.deepEqual(production.get("base-uri"), ["'self'"]);
+  assert.deepEqual(production.get("form-action"), ["'self'"]);
+  // Clickjacking of sign-out, share and approve buttons.
+  assert.deepEqual(production.get("frame-ancestors"), ["'self'"]);
+  assert.deepEqual(production.get("default-src"), ["'self'"]);
+});
+
+test("the browser talks only to this site; map tiles come from OpenStreetMap", () => {
+  // Every API call and the live view's stream go through this app's /api routes.
+  assert.deepEqual(production.get("connect-src"), ["'self'"]);
+  const images = production.get("img-src") ?? [];
+  assert.ok(images.includes("https://tile.openstreetmap.org"), images.join(" "));
+  assert.ok(images.includes("data:")); // Leaflet's own CSS icons
+  assert.ok(!images.includes("*") && !images.includes("https:"));
+});
+
+test("the policy carries the nonce it was built with, and each nonce is fresh", () => {
+  assert.match(contentSecurityPolicy("abc123", { dev: false }), /'nonce-abc123'/);
+  const a = newNonce();
+  const b = newNonce();
+  assert.notEqual(a, b);
+  assert.match(a, /^[A-Za-z0-9+/]{16,}={0,2}$/);
+});
+
+test("the static headers leave the CSP to the proxy, which adds the per-request nonce", () => {
+  // Two places setting Content-Security-Policy would race (next.config headers vs proxy.ts).
+  assert.equal(header("Content-Security-Policy"), undefined);
+});
+
+test("browsers without frame-ancestors still refuse to frame a page", () => {
+  assert.equal(header("X-Frame-Options"), "SAMEORIGIN");
 });
 
 test("responses are never MIME-sniffed", () => {
   assert.equal(header("X-Content-Type-Options"), "nosniff");
+});
+
+test("a link to another site sends only the origin", () => {
+  assert.equal(header("Referrer-Policy"), "strict-origin-when-cross-origin");
+});
+
+test("location is for this site only; camera and microphone for nobody", () => {
+  const policy = new Map(
+    (header("Permissions-Policy") ?? "").split(",").map((p) => {
+      const [name, value] = p.trim().split("=");
+      return [name, value] as const;
+    }),
+  );
+  assert.equal(policy.get("geolocation"), "(self)"); // sharing, gate check-out, office help
+  assert.equal(policy.get("camera"), "()");
+  assert.equal(policy.get("microphone"), "()");
+  assert.equal(policy.get("payment"), "()");
 });

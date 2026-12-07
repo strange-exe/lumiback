@@ -6,7 +6,11 @@ import { AuthShell } from "@/components/ui/AuthShell";
 import { VerifyForm } from "@/features/auth/components/VerifyForm";
 import { VerifyHeading } from "@/features/auth/components/VerifyHeading";
 
-export const metadata: Metadata = { title: "Verify your email" };
+export const metadata: Metadata = {
+  title: "Verify your email",
+  // Its address carries the email being verified.
+  robots: { index: false, follow: false },
+};
 
 interface PageProps {
   searchParams: Promise<{ email?: string }>;
