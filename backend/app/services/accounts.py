@@ -27,11 +27,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.email_templates import email_changed_email
 from app.models import (
     AccountLink,
     Escalation,
     HelpRequest,
     LinkPurpose,
+    OutboxMode,
     Outing,
     OutingCorrection,
     OutingRequest,
@@ -152,12 +154,13 @@ class Changes:
 
 async def edit(
     session: AsyncSession, staff: Staff, user_id: uuid.UUID, changes: Changes, settings: Settings
-) -> tuple[User, tuple[LinkPurpose, str] | None]:
-    """The edited account, and the set-password link to email to its new address (when the
-    email changed)."""
+) -> tuple[User, tuple[LinkPurpose, str] | None, int | None]:
+    """The edited account, and when the email changed: the set-password link to email to its
+    new address, and the outbox id of the notice queued to the old one."""
     target = await _target(session, staff, user_id)
     changed: list[str] = []
     link: tuple[LinkPurpose, str] | None = None
+    notice: int | None = None
     if changes.name is not None and changes.name != target.name:
         target.name = changes.name
         changed.append("name")
@@ -181,6 +184,20 @@ async def edit(
         # Signed out everywhere (first: it takes the user lock before any link row): a session
         # opened under the old address must not outlive it.
         await sign_out_everywhere(session, target.id)
+        # The address it leaves is told, so a change can't happen silently (a wrong edit, or
+        # someone at the office taking the account over). Queued with the change: a failed
+        # send is retried, never blocking it. No user_id: it goes to the old address, not
+        # to the account's address at send time.
+        now = datetime.now(UTC)
+        notice = await outbox.enqueue(
+            session,
+            key=f"email-changed:{target.id}:{now.timestamp()}",
+            kind="email_changed",
+            mode=OutboxMode.EMAIL,
+            email=email_changed_email(
+                to=target.email, name=target.name, new_address=changes.email, at=now
+            ),
+        )
         target.email = changes.email
         # A set-password link (or reset code) went to the old address, and whoever reads that
         # inbox could still use it: they die with it.
@@ -209,7 +226,7 @@ async def edit(
         await session.rollback()
         raise Refused(409, "Someone else already has that email address") from None
     await session.refresh(target)
-    return target, link
+    return target, link, notice
 
 
 # ---------- a student (or anyone) deleting their own account ----------

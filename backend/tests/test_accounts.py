@@ -318,6 +318,39 @@ def test_an_admin_corrects_a_typo_in_an_email(client, db, admin, anna):
     assert cleared.status_code == 200 and cleared.json()["roll_no"] is None
 
 
+def test_the_old_address_is_told_when_the_office_changes_it(client, admin, anna):
+    """As Google and Microsoft do: the address an account leaves hears about it, so a change
+    can't happen silently. It names the new address only in part (the old inbox may be a
+    mistyped stranger's) and carries no link."""
+    uid = user_id(client, admin, ANNA)
+    assert edit(client, admin, uid, email="anna.rawat@geu.ac.in").status_code == 200
+    [notice] = [
+        m
+        for m in client.app.state.mailer.outbox
+        if m.to == ANNA and m.subject == "Lumiback: your account's email address was changed"
+    ]
+    assert notice.html is None  # plain text: no inbox test for an HTML version yet
+    assert "Hi Anna," in notice.body
+    assert "IST" in notice.body
+    assert "a***@geu.ac.in" in notice.body
+    assert "anna.rawat@geu.ac.in" not in notice.body
+    assert "hostel office" in notice.body
+    assert "set-password" not in notice.body
+    # The new address gets its set-password link, not this notice.
+    assert not [
+        m
+        for m in client.app.state.mailer.outbox
+        if m.to == "anna.rawat@geu.ac.in" and "address was changed" in m.subject
+    ]
+
+
+def test_other_edits_send_the_old_address_nothing(client, admin, anna):
+    uid = user_id(client, admin, ANNA)
+    before = len(client.app.state.mailer.outbox)
+    assert edit(client, admin, uid, name="Anna R", phone="98765 43210").status_code == 200
+    assert len(client.app.state.mailer.outbox) == before
+
+
 def test_a_new_email_clears_a_half_finished_sign_up_for_it(client, db, admin, anna):
     """Someone started signing up with the address the office now gives to Anna: that sign-up
     can never become an account, so it goes (as an import does)."""

@@ -23,6 +23,7 @@ from app.api.deps import (
     HubDep,
     LimiterDep,
     MailerDep,
+    OutboxDep,
     SessionDep,
     SettingsDep,
     StaffUser,
@@ -903,9 +904,11 @@ async def edit_account(
     session: SessionDep,
     settings: SettingsDep,
     mailer: MailerDep,
+    notices: OutboxDep,
 ) -> AdminUserOut:
     """Corrects someone's name, roll no., phone or (admins only) email. A new email address
-    ends the password and gets a set-password link (see services/accounts.py)."""
+    ends the password and gets a set-password link, and the old one is told (see
+    services/accounts.py)."""
     sent = body.model_fields_set
     if "name" in sent and body.name is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A name is needed")
@@ -920,9 +923,11 @@ async def edit_account(
         phone_sent="phone" in sent,
     )
     try:
-        target, link = await accounts.edit(session, staff, user_id, changes, settings)
+        target, link, notice = await accounts.edit(session, staff, user_id, changes, settings)
     except accounts.Refused as e:
         raise HTTPException(e.status, detail=str(e)) from None
+    # Queued with the change: if the link email below fails, the sweep still sends this.
+    notices.send_now([notice] if notice is not None else [])
     if link is not None:
         purpose, token = link
         try:
