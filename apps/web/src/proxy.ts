@@ -23,6 +23,9 @@ import type { TokenPair } from "@/lib/types";
  */
 const REUSE_WINDOW_MS = 30_000;
 
+/** The kiosk polls the API from the browser, so the CSP allows its origin (security-headers.ts). */
+const API_ORIGIN = new URL(BACKEND_URL).origin;
+
 /**
  * "rejected": the backend refused the token (spent, expired, revoked), so the login is over.
  * "unavailable": the backend couldn't answer (asleep on the free tier, restarting, overloaded):
@@ -77,7 +80,7 @@ function cookieHeader(request: NextRequest, overrides: Record<string, string | n
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   // A fresh nonce per request (security-headers.ts). Next.js reads it from the request's CSP
   // header and puts it on its own scripts; the browser enforces the response's copy.
-  const csp = contentSecurityPolicy(newNonce(), { dev: !IS_PRODUCTION });
+  const csp = contentSecurityPolicy(newNonce(), { dev: !IS_PRODUCTION, apiOrigin: API_ORIGIN });
   const headers = new Headers(request.headers);
   headers.set("Content-Security-Policy", csp);
   const secured = (response: NextResponse): NextResponse => {

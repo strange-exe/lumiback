@@ -36,17 +36,22 @@ const MAP_TILES = "https://tile.openstreetmap.org";
  * the tour's spotlight, the kiosk countdown) and Leaflet positions its tiles the same way. A
  * style can't run code, so the script rules above are what stop XSS.
  *
- * Everything the browser fetches is this site (the API is reached through its /api routes) plus
- * the map tiles. Development also allows the dev server's live-reload socket.
+ * The browser fetches from this site (app calls go through its /api routes), the map tiles, and
+ * the API's own origin: the gate kiosk polls /kiosk/qr and /health there directly, so a kiosk
+ * left running keeps only the API awake (KioskScreen). Pass that origin alone, never a scheme
+ * or wildcard. Development also allows the dev server's live-reload socket.
  */
-export function contentSecurityPolicy(nonce: string, { dev }: { dev: boolean }): string {
+export function contentSecurityPolicy(
+  nonce: string,
+  { dev, apiOrigin }: { dev: boolean; apiOrigin: string },
+): string {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${MAP_TILES}`,
     "font-src 'self'",
-    `connect-src 'self'${dev ? " ws: wss:" : ""}`,
+    `connect-src 'self' ${apiOrigin}${dev ? " ws: wss:" : ""}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

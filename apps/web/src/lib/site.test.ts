@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { OPEN_GRAPH_BASE, PUBLIC_PAGES, robotsFor, siteOrigin, sitemapFor } from "./site.ts";
+import {
+  JOIN_OPEN_GRAPH,
+  OPEN_GRAPH_BASE,
+  PUBLIC_PAGES,
+  robotsFor,
+  siteOrigin,
+  sitemapFor,
+} from "./site.ts";
 
 test("the site's address is the deployed origin unless WEB_URL says otherwise", () => {
   assert.equal(siteOrigin(undefined), "https://lumiback.abhinesh.codes");
@@ -74,7 +81,15 @@ test("every link preview carries the 1200x630 card, which exists and stays small
 });
 
 test("a shared /join link previews as an invitation, not as the gate copy", () => {
+  // The page's openGraph replaces the layout's whole, so it must keep the card image itself.
+  assert.deepEqual(JOIN_OPEN_GRAPH.images, OPEN_GRAPH_BASE.images);
+  assert.equal(JOIN_OPEN_GRAPH.siteName, "Lumiback");
+  assert.equal(JOIN_OPEN_GRAPH.title, "Follow someone home on Lumiback");
+  assert.equal(JOIN_OPEN_GRAPH.url, "/join");
+  assert.match(JOIN_OPEN_GRAPH.description, /approve/);
+  assert.doesNotMatch(JOIN_OPEN_GRAPH.description, /gate/i);
+  // And the page really uses it, for both the preview and its own description.
   const join = app("join/page.tsx");
-  assert.match(join, /openGraph:/);
-  assert.match(join, /description:/);
+  assert.match(join, /openGraph: JOIN_OPEN_GRAPH/);
+  assert.match(join, /description: JOIN_OPEN_GRAPH\.description/);
 });

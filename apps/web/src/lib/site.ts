@@ -52,3 +52,12 @@ export const OPEN_GRAPH_BASE = {
   locale: "en_IN",
   images: [{ url: "/og.png", width: 1200, height: 630, alt: "Lumiback: head out, get back safe" }],
 } satisfies NonNullable<Metadata["openGraph"]>;
+
+/** The /join link students send to family (share/InviteCode.tsx): its preview reads as the invite. */
+export const JOIN_OPEN_GRAPH = {
+  ...OPEN_GRAPH_BASE,
+  title: "Follow someone home on Lumiback",
+  description:
+    "A Lumiback student invited you to follow them home. Enter their code; you see their location only after they approve you, and it stops when they stop sharing.",
+  url: "/join",
+} satisfies NonNullable<Metadata["openGraph"]>;

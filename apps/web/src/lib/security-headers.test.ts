@@ -19,8 +19,11 @@ function directives(policy: string): Map<string, string[]> {
 }
 
 const NONCE = "bm9uY2UtZm9yLXRlc3Rz";
-const production = directives(contentSecurityPolicy(NONCE, { dev: false }));
-const development = directives(contentSecurityPolicy(NONCE, { dev: true }));
+const API = "https://lumiback-api.example.onrender.com";
+const production = directives(contentSecurityPolicy(NONCE, { dev: false, apiOrigin: API }));
+const development = directives(
+  contentSecurityPolicy(NONCE, { dev: true, apiOrigin: "http://127.0.0.1:8000" }),
+);
 
 test("scripts run only from this site and with this response's nonce, never inline or eval", () => {
   const scripts = production.get("script-src") ?? [];
@@ -45,9 +48,18 @@ test("no plugins, no <base> hijack, forms post only here, and no other site fram
   assert.deepEqual(production.get("default-src"), ["'self'"]);
 });
 
-test("the browser talks only to this site; map tiles come from OpenStreetMap", () => {
-  // Every API call and the live view's stream go through this app's /api routes.
-  assert.deepEqual(production.get("connect-src"), ["'self'"]);
+test("the browser talks to this site and the API's own origin; map tiles come from OpenStreetMap", () => {
+  // App calls and the live view's stream go through this app's /api routes; the gate kiosk
+  // polls the API directly (KioskScreen), so its origin, and nothing wider, is allowed too.
+  assert.deepEqual(production.get("connect-src"), ["'self'", API]);
+  assert.ok((development.get("connect-src") ?? []).includes("http://127.0.0.1:8000"));
+  for (const policy of [production, development]) {
+    const connect = policy.get("connect-src") ?? [];
+    assert.ok(
+      !connect.some((s) => s === "*" || s === "https:" || s === "http:"),
+      connect.join(" "),
+    );
+  }
   const images = production.get("img-src") ?? [];
   assert.ok(images.includes("https://tile.openstreetmap.org"), images.join(" "));
   assert.ok(images.includes("data:")); // Leaflet's own CSS icons
@@ -55,7 +67,7 @@ test("the browser talks only to this site; map tiles come from OpenStreetMap", (
 });
 
 test("the policy carries the nonce it was built with, and each nonce is fresh", () => {
-  assert.match(contentSecurityPolicy("abc123", { dev: false }), /'nonce-abc123'/);
+  assert.match(contentSecurityPolicy("abc123", { dev: false, apiOrigin: API }), /'nonce-abc123'/);
   const a = newNonce();
   const b = newNonce();
   assert.notEqual(a, b);

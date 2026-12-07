@@ -4,21 +4,13 @@ import type { ReactNode } from "react";
 import { AuthShell } from "@/components/ui/AuthShell";
 import { JoinForm } from "@/features/watch/components/JoinForm";
 import { currentUser } from "@/lib/session";
-import { OPEN_GRAPH_BASE } from "@/lib/site";
+import { JOIN_OPEN_GRAPH } from "@/lib/site";
 
-const DESCRIPTION =
-  "A Lumiback student invited you to follow them home. Enter their code; you see their location only after they approve you, and it stops when they stop sharing.";
-
-/** The link students send to family (share/InviteCode.tsx): its preview reads as the invite. */
+/** The link students send to family: its preview reads as the invite (site.ts). */
 export const metadata: Metadata = {
   title: "Follow someone home",
-  description: DESCRIPTION,
-  openGraph: {
-    ...OPEN_GRAPH_BASE,
-    title: "Follow someone home on Lumiback",
-    description: DESCRIPTION,
-    url: "/join",
-  },
+  description: JOIN_OPEN_GRAPH.description,
+  openGraph: JOIN_OPEN_GRAPH,
 };
 
 export default async function JoinPage(): Promise<ReactNode> {
