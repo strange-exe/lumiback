@@ -120,7 +120,7 @@ export function SignInForm({ next }: { next?: string | null }): ReactNode {
       >
         Forgot password?
       </Link>
-      <FormError message={formLevelError(state)} />
+      <FormError message={formLevelError(state, ["email", "password"])} />
       {state.unverified && (
         // Shown for the moment before /verify opens (or if scripts are off).
         <p role="status" className="text-sm text-ink">

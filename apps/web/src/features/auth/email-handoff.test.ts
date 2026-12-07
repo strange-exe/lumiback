@@ -69,7 +69,7 @@ test("signing out clears every slot, and leaves the tab's other storage alone", 
 test("a step that succeeds forgets the hand-off; a refusal keeps it for a reload", async () => {
   let forgotten = 0;
   const forget = (): void => void forgotten++;
-  const done = (state: { verified?: string }): boolean => Boolean(state.verified);
+  const done = (state: { verified?: string; error?: string }): boolean => Boolean(state.verified);
 
   const refused = await forgetWhenDone(async () => ({ error: "Wrong code" }), done, forget);
   assert.deepEqual(refused, { error: "Wrong code" });

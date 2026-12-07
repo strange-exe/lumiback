@@ -87,7 +87,7 @@ function RequestResetForm({
         error={state.fieldErrors?.email}
         required
       />
-      <FormError message={formLevelError(state)} />
+      <FormError message={formLevelError(state, ["email"])} />
       <SubmitButton pendingLabel="Sending…">Send link</SubmitButton>
       <Link href="/sign-in" className={LINK}>
         Back to sign in

@@ -38,13 +38,16 @@ export function fieldSentence(field: string, message: string): string {
 
 /**
  * The form's own error line: empty when the message is already under the field it names (the
- * field is focused, and its description reads the message), otherwise the message.
+ * field is focused, and its description reads the message), otherwise the message. `shown` is
+ * the fields this form renders with their error: a refusal about any other (a hidden input, a
+ * password kept in memory) would otherwise show nowhere.
  */
-export function formLevelError(state: {
-  error: string | null;
-  fieldErrors?: Record<string, string>;
-}): string | null {
-  if (state.fieldErrors && Object.keys(state.fieldErrors).length > 0) return null;
+export function formLevelError(
+  state: { error: string | null; fieldErrors?: Record<string, string> },
+  shown: readonly string[],
+): string | null {
+  const named = Object.keys(state.fieldErrors ?? {});
+  if (named.length > 0 && named.every((field) => shown.includes(field))) return null;
   return state.error;
 }
 

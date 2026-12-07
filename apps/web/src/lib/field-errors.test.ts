@@ -53,11 +53,31 @@ test("an unknown field or wording keeps the API's words, with the label in front
 
 test("a message shown under its field isn't repeated at the bottom of the form", () => {
   assert.equal(
-    formLevelError({ error: "Name must contain a letter or digit.", fieldErrors: { name: "x" } }),
+    formLevelError({ error: "Name must contain a letter or digit.", fieldErrors: { name: "x" } }, [
+      "name",
+      "email",
+    ]),
     null,
   );
-  assert.equal(formLevelError({ error: "Invalid email or password" }), "Invalid email or password");
-  assert.equal(formLevelError({ error: null, fieldErrors: {} }), null);
+  assert.equal(
+    formLevelError({ error: "Invalid email or password" }, ["email", "password"]),
+    "Invalid email or password",
+  );
+  assert.equal(formLevelError({ error: null, fieldErrors: {} }, ["email"]), null);
+});
+
+test("a refusal about a field the form doesn't show stays on the form's own line", () => {
+  // The step after sign-up: the email is a hidden input and the kept password has no field.
+  const state = {
+    error: "Password must be at least 10 characters.",
+    fieldErrors: { password: "Password must be at least 10 characters." },
+  };
+  assert.equal(formLevelError(state, ["code"]), "Password must be at least 10 characters.");
+  assert.equal(formLevelError(state, ["code", "password"]), null);
+  assert.equal(
+    formLevelError({ error: "x", fieldErrors: { email: "x", code: "y" } }, ["code"]),
+    "x",
+  );
 });
 
 test("a field refusal becomes form state that marks the field", () => {

@@ -129,7 +129,7 @@ function SignUpFields({
         maxLength={32}
         error={invalid?.roll_no}
       />
-      <FormError message={formLevelError(state)} />
+      <FormError message={formLevelError(state, ["name", "email", "password", "roll_no"])} />
       <SubmitButton pendingLabel="Creating account…">Create account</SubmitButton>
       <p className="text-center text-sm text-muted">
         By creating an account you agree to how we handle your data, described in our{" "}

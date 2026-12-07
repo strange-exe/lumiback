@@ -85,7 +85,9 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
   const keptPassword = Boolean(password);
   const startAgain = state.code != null && SIGN_UP_AGAIN_CODES.has(state.code);
   const invalid = state.fieldErrors;
-  const shown = verifyErrorText(formLevelError(state), state.code, keptPassword);
+  // The step after sign-up hides its email, and shows no password field when it kept one.
+  const fields = [...(email ? [] : ["email"]), "code", ...(keptPassword ? [] : ["password"])];
+  const shown = verifyErrorText(formLevelError(state, fields), state.code, keptPassword);
   return (
     <div className="flex flex-col gap-6">
       <form ref={form} action={action} className="flex flex-col gap-4" noValidate>
