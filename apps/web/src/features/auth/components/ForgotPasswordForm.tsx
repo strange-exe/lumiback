@@ -1,19 +1,78 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Field, FormError } from "@/components/ui/Field";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { requestPasswordReset, resendPasswordReset } from "@/features/auth/actions";
+import { linkSentText, takeResetEmail } from "@/features/auth/reset-request";
 import type { FormState } from "@/lib/types";
 
 const INITIAL: FormState = { error: null };
 
-export function RequestResetForm({ email }: { email?: string }): ReactNode {
+const LINK =
+  "flex min-h-11 items-center self-center text-sm font-bold text-accent underline-offset-4 hover:underline";
+
+/**
+ * Forgot password, start to "Check your email", on one page. The address a link went to stays
+ * in the form state, never in the URL. "Use a different email" starts a fresh round.
+ */
+export function ForgotPasswordFlow(): ReactNode {
+  const [round, setRound] = useState(0);
+  return <Round key={round} onRestart={() => setRound((r) => r + 1)} />;
+}
+
+function Round({ onRestart }: { onRestart: () => void }): ReactNode {
   const [state, action] = useActionState(requestPasswordReset, INITIAL);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const sentTo = state.sentTo ?? null;
+  useEffect(() => {
+    if (sentTo) heading.current?.focus(); // the page changed under the button: say where we are
+  }, [sentTo]);
+
   return (
-    <form action={action} className="flex flex-col gap-4" noValidate>
+    <section aria-labelledby="reset-heading" className="flex flex-col gap-6">
+      <div>
+        <h1
+          id="reset-heading"
+          ref={heading}
+          tabIndex={-1}
+          className="font-display text-title text-ink focus:outline-none"
+        >
+          {sentTo ? "Check your email" : "Reset your password"}
+        </h1>
+        <p className="mt-2 break-words text-muted">
+          {sentTo
+            ? linkSentText(sentTo)
+            : "Enter your university email. If it has a Lumiback account, we'll email you a link to choose a new password."}
+        </p>
+      </div>
+      {sentTo ? (
+        <LinkSentPanel email={sentTo} onRestart={onRestart} />
+      ) : (
+        <RequestResetForm state={state} action={action} />
+      )}
+    </section>
+  );
+}
+
+function RequestResetForm({
+  state,
+  action,
+}: {
+  state: FormState;
+  action: (form: FormData) => void;
+}): ReactNode {
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    // From the sign-in lockout: the email it had, handed over in this tab (read once).
+    const input = form.current?.elements.namedItem("email");
+    const handed = takeResetEmail(window.sessionStorage);
+    if (handed && input instanceof HTMLInputElement && !input.value) input.value = handed;
+  }, []);
+  return (
+    <form ref={form} action={action} className="flex flex-col gap-4" noValidate>
       <Field
         label="University email"
         name="email"
@@ -21,15 +80,12 @@ export function RequestResetForm({ email }: { email?: string }): ReactNode {
         autoComplete="email"
         inputMode="email"
         placeholder="student_id@geu.ac.in"
-        defaultValue={state.fields?.email ?? email}
+        defaultValue={state.fields?.email}
         required
       />
       <FormError message={state.error} />
       <SubmitButton pendingLabel="Sending…">Send link</SubmitButton>
-      <Link
-        href="/sign-in"
-        className="self-center text-sm font-bold text-accent underline-offset-4 hover:underline"
-      >
+      <Link href="/sign-in" className={LINK}>
         Back to sign in
       </Link>
     </form>
@@ -40,7 +96,7 @@ export function RequestResetForm({ email }: { email?: string }): ReactNode {
  * After the request: nothing to type here. The emailed link opens /set-password, where the new
  * password is chosen. Offers a new link (which replaces the old one) or a different email.
  */
-export function LinkSentPanel({ email }: { email: string }): ReactNode {
+function LinkSentPanel({ email, onRestart }: { email: string; onRestart: () => void }): ReactNode {
   const [resent, resend] = useActionState(resendPasswordReset, INITIAL);
   return (
     <div className="flex flex-col gap-4">
@@ -56,16 +112,10 @@ export function LinkSentPanel({ email }: { email: string }): ReactNode {
           {resent.error ?? resent.notice ?? ""}
         </p>
       </form>
-      <Link
-        href="/forgot-password"
-        className="flex min-h-11 items-center self-center text-sm font-bold text-accent underline-offset-4 hover:underline"
-      >
+      <button type="button" onClick={onRestart} className={LINK}>
         Use a different email
-      </Link>
-      <Link
-        href="/sign-in"
-        className="flex min-h-11 items-center self-center text-sm font-bold text-accent underline-offset-4 hover:underline"
-      >
+      </button>
+      <Link href="/sign-in" className={LINK}>
         Back to sign in
       </Link>
     </div>

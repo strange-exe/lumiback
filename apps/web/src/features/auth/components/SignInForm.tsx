@@ -7,6 +7,7 @@ import { Field, FormError } from "@/components/ui/Field";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { signIn } from "@/features/auth/actions";
+import { rememberResetEmail } from "@/features/auth/reset-request";
 import type { FormState } from "@/lib/types";
 
 const INITIAL: FormState = { error: null };
@@ -29,7 +30,6 @@ function LockedDialog({ state }: { state: FormState }): ReactNode {
     if (state.code === LOGIN_LOCKED && !dialog.current?.open) dialog.current?.showModal();
   }, [state]);
   const email = state.fields?.email;
-  const reset = email ? `/forgot-password?email=${encodeURIComponent(email)}` : "/forgot-password";
   return (
     <dialog
       ref={dialog}
@@ -55,7 +55,9 @@ function LockedDialog({ state }: { state: FormState }): ReactNode {
             Not now
           </button>
           <Link
-            href={reset}
+            href="/forgot-password"
+            // The email goes to the reset page through this tab's storage, not the URL.
+            onClick={() => email && rememberResetEmail(window.sessionStorage, email)}
             autoFocus
             className="press inline-flex min-h-12 items-center justify-center rounded-control bg-accent px-5 text-base font-bold text-on-accent shadow-[0_2px_0_rgba(0,0,0,0.12)] hover:brightness-105"
           >

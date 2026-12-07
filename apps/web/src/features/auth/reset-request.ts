@@ -17,9 +17,38 @@ export function resetRequest(form: FormData): ResetRequest {
   return { email };
 }
 
-/** Where the form goes once the request is sent: the "Check your email" state. */
-export function linkSentPath(email: string): string {
-  return `/forgot-password?sent=1&email=${encodeURIComponent(email)}`;
+/**
+ * The form's answer once the request is sent: the "Check your email" state. The address stays
+ * in the form state, never in a URL (history, server and proxy logs keep URLs).
+ */
+export function linkSent(email: string): { error: null; sentTo: string } {
+  return { error: null, sentTo: email };
+}
+
+/**
+ * The sign-in lockout's "Reset password" hands the typed email to the reset page through this
+ * tab's sessionStorage (read once, then removed), so it never goes into the URL.
+ */
+export const RESET_EMAIL_KEY = "lumiback.reset-email";
+
+type SmallStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+export function rememberResetEmail(storage: SmallStorage, email: string): void {
+  try {
+    storage.setItem(RESET_EMAIL_KEY, email.trim().toLowerCase());
+  } catch {
+    // Storage blocked: the student types the email again.
+  }
+}
+
+export function takeResetEmail(storage: SmallStorage): string | null {
+  try {
+    const value = storage.getItem(RESET_EMAIL_KEY);
+    storage.removeItem(RESET_EMAIL_KEY);
+    return value && /^[^\s@<>]+@[^\s@<>]+$/.test(value) && value.length <= 254 ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 export function linkSentText(email: string): string {

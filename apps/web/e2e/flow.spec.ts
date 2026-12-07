@@ -44,7 +44,11 @@ test.describe("signed out", () => {
     await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
     await page.getByLabel("University email").fill(STUDENT.email);
     await page.getByRole("button", { name: "Send link" }).click();
-    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    const sent = page.getByRole("heading", { name: "Check your email" });
+    await expect(sent).toBeVisible();
+    await expect(sent).toBeFocused();
+    // The address stays out of the URL (history and server logs keep URLs).
+    await expect(page).toHaveURL("http://localhost:3000/forgot-password");
     await expect(page.getByText(`If ${STUDENT.email} has a Lumiback account`)).toBeVisible();
     await expect(page.getByText("The link works for 1 hour")).toBeVisible();
     // The new password is chosen on the emailed link's page, not here.
@@ -54,6 +58,10 @@ test.describe("signed out", () => {
     await expect(page.getByRole("status").filter({ hasText: "new link" })).toHaveText(
       "If that account exists, a new link is on its way. Use it: older links stop working.",
     );
+
+    await page.getByRole("button", { name: "Use a different email" }).click();
+    await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
+    await expect(page.getByLabel("University email")).toHaveValue("");
   });
 
   test("tokens live only in httpOnly cookies", async ({ page, context }) => {
