@@ -52,6 +52,7 @@ const PARTS: Part[] = [
       "Error reports are seen only by the Lumiback developers, without saying who sent them. Once a day, a summary of new errors may be emailed to the team.",
       "We don't sell your data, show ads, or use analytics or tracking cookies.",
       "The only cookies keep you signed in, or let a guest keep following one share, and they can't be read by scripts on the page.",
+      "The website's sign-in, sign-up and password pages never put your email in a page's address. When one of them hands it to the next, it is kept in that browser tab only, and removed as soon as the next page fills it in.",
     ],
   },
   {

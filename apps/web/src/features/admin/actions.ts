@@ -19,6 +19,7 @@ import { readQuietHours } from "@/features/admin/quiet-hours";
 import { correctionBody } from "@/features/outings/corrections";
 import { ApiError, callBackend } from "@/lib/backend";
 import { isUuid } from "@/lib/ids";
+import { redirectToSignIn } from "@/lib/session";
 import type {
   AdminUser,
   FormState,
@@ -469,7 +470,7 @@ export async function actOnPeople(_: BulkState, form: FormData): Promise<BulkSta
   try {
     outcomes = await runEach(ids, act);
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) redirect("/sign-in");
+    if (error instanceof ApiError && error.status === 401) return redirectToSignIn();
     throw error;
   }
   revalidatePath("/admin/people");

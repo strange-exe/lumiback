@@ -35,21 +35,40 @@ test.describe("signed out", () => {
     await page.getByRole("button", { name: "Create account" }).click();
 
     await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeFocused();
-    await expect(page).toHaveURL(`/verify?email=${encodeURIComponent(email)}`);
+    // The address stays out of the URL (history and server logs keep URLs).
+    await expect(page).toHaveURL("/verify");
     await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
     expect(await page.content()).not.toContain("harbour-lantern-quietly-71");
     await page.getByLabel("6-digit code").fill("000000");
     await page.getByRole("button", { name: "Verify email" }).click();
     await expect(page.getByRole("main").getByRole("alert")).toHaveText("Invalid or expired code");
 
-    // A reload lands on the code's own page, which asks for the password.
+    // A reload lands on the code's own page, which asks for the password, with the address
+    // filled in from this tab.
     await page.reload();
     await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
+    await expect(page.getByLabel("University email")).toHaveValue(email);
+    await expect(page.getByLabel("University email")).toHaveAttribute("autocomplete", "username");
     await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   });
 
+  test("sign-up names the field a refusal is about and marks it invalid", async ({ page }) => {
+    await page.goto("/register");
+    // Only punctuation: the API refuses it as a name (no letter or digit).
+    await page.getByLabel("Full name").fill("...");
+    await page.getByLabel("University email").fill(`e2e-field-${Date.now()}@geu.ac.in`);
+    await page.getByLabel("Password", { exact: true }).fill("harbour-lantern-quietly-71");
+    await page.getByRole("button", { name: "Create account" }).click();
+    const name = page.getByLabel("Full name");
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAccessibleDescription("Name must contain a letter or digit.");
+    await expect(page.getByLabel("University email")).not.toHaveAttribute("aria-invalid");
+  });
+
   test("the code's own page asks for the password chosen at sign-up", async ({ page }) => {
-    await page.goto("/verify?email=new.student%40geu.ac.in");
+    await page.goto("/verify");
+    await page.getByLabel("University email").fill("new.student@geu.ac.in");
     await page.getByLabel("6-digit code").fill("482915");
     await page.getByRole("button", { name: "Verify email" }).click();
     await expect(page.getByRole("main").getByRole("alert")).toHaveText(

@@ -3,6 +3,8 @@
  * 1 hour, and only the newest one works. The request carries the email and nothing else.
  */
 
+import { handEmail, takeEmail, type SmallStorage } from "./email-handoff.ts";
+
 export const NEED_EMAIL = "Enter your university email.";
 
 export const LINK_RESENT =
@@ -31,24 +33,12 @@ export function linkSent(email: string): { error: null; sentTo: string } {
  */
 export const RESET_EMAIL_KEY = "lumiback.reset-email";
 
-type SmallStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-
 export function rememberResetEmail(storage: SmallStorage, email: string): void {
-  try {
-    storage.setItem(RESET_EMAIL_KEY, email.trim().toLowerCase());
-  } catch {
-    // Storage blocked: the student types the email again.
-  }
+  handEmail(storage, "reset", email);
 }
 
 export function takeResetEmail(storage: SmallStorage): string | null {
-  try {
-    const value = storage.getItem(RESET_EMAIL_KEY);
-    storage.removeItem(RESET_EMAIL_KEY);
-    return value && /^[^\s@<>]+@[^\s@<>]+$/.test(value) && value.length <= 254 ? value : null;
-  } catch {
-    return null;
-  }
+  return takeEmail(storage, "reset");
 }
 
 export function linkSentText(email: string): string {
