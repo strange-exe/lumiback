@@ -8,7 +8,7 @@ import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { useFocusInvalid } from "@/components/ui/use-focus-invalid";
 import { resendCode, verifyEmail } from "@/features/auth/actions";
-import { handEmail, takeEmail } from "@/features/auth/email-handoff";
+import { forgetWhenDone, handEmail, takeEmail } from "@/features/auth/email-handoff";
 import { SIGN_UP_AGAIN_CODES, verifyErrorText } from "@/features/auth/verify-request";
 import { formLevelError } from "@/lib/field-errors";
 import type { FormState } from "@/lib/types";
@@ -44,11 +44,17 @@ type VerifyFormProps =
 export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps): ReactNode {
   // With a kept password the action adds it (a client wrapper); without one the Server Action
   // is the form's own, so the standalone page also works before (or without) its scripts.
+  // The step after sign-up handed its address to this tab for a reload (RegisterForm); once the
+  // email is verified that copy is forgotten, so it doesn't outlive the sign-up.
   const [state, action] = useActionState<FormState, FormData>(
     password
       ? (previous, form) => {
           form.set("password", password);
-          return verifyEmail(previous, form);
+          return forgetWhenDone(
+            () => verifyEmail(previous, form),
+            (next) => Boolean(next.verified),
+            () => takeEmail(window.sessionStorage, "verify"),
+          );
         }
       : verifyEmail,
     INITIAL,

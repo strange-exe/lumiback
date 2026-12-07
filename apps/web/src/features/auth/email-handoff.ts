@@ -36,3 +36,35 @@ export function takeEmail(storage: SmallStorage, to: Handoff): string | null {
     return null;
   }
 }
+
+/** Signing out: no address handed between pages stays in the tab for the next person. */
+export function clearHandoffs(storage: SmallStorage): void {
+  for (const key of Object.values(KEYS)) {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // Storage blocked: nothing was kept.
+    }
+  }
+}
+
+/**
+ * Runs a step that ends a hand-off: once it is done (`done` says so of what it returns, or it
+ * rejects, which is how a Server Action's redirect after signing in arrives), the address is
+ * forgotten. A refusal keeps it, so a reload can still fill it in.
+ */
+export async function forgetWhenDone<T>(
+  run: () => Promise<T>,
+  done: (result: T) => boolean,
+  forget: () => void,
+): Promise<T> {
+  let result: T;
+  try {
+    result = await run();
+  } catch (error) {
+    forget();
+    throw error;
+  }
+  if (done(result)) forget();
+  return result;
+}

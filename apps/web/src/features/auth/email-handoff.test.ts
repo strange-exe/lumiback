@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { handEmail, takeEmail } from "./email-handoff.ts";
+import { clearHandoffs, forgetWhenDone, handEmail, takeEmail } from "./email-handoff.ts";
 
 function memoryStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> & {
   data: Map<string, string>;
@@ -53,4 +53,42 @@ test("blocked storage never throws", () => {
   };
   handEmail(broken, "verify", "riya@geu.ac.in");
   assert.equal(takeEmail(broken, "verify"), null);
+  clearHandoffs(broken);
+});
+
+test("signing out clears every slot, and leaves the tab's other storage alone", () => {
+  const storage = memoryStorage();
+  handEmail(storage, "sign-in", "a@geu.ac.in");
+  handEmail(storage, "verify", "b@geu.ac.in");
+  handEmail(storage, "reset", "c@geu.ac.in");
+  storage.setItem("lumiback.send-here", "1");
+  clearHandoffs(storage);
+  assert.deepEqual([...storage.data.keys()], ["lumiback.send-here"]);
+});
+
+test("a step that succeeds forgets the hand-off; a refusal keeps it for a reload", async () => {
+  let forgotten = 0;
+  const forget = (): void => void forgotten++;
+  const done = (state: { verified?: string }): boolean => Boolean(state.verified);
+
+  const refused = await forgetWhenDone(async () => ({ error: "Wrong code" }), done, forget);
+  assert.deepEqual(refused, { error: "Wrong code" });
+  assert.equal(forgotten, 0);
+
+  await forgetWhenDone(async () => ({ verified: "riya@geu.ac.in" }), done, forget);
+  assert.equal(forgotten, 1);
+
+  // Signed in: the Server Action's redirect to Today reaches the client as a rejection.
+  const redirect = new Error("NEXT_REDIRECT");
+  await assert.rejects(
+    forgetWhenDone(
+      async () => {
+        throw redirect;
+      },
+      done,
+      forget,
+    ),
+    (error) => error === redirect,
+  );
+  assert.equal(forgotten, 2);
 });
