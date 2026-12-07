@@ -42,6 +42,24 @@ describe("sign-up checks before sending", () => {
     );
   });
 
+  it("counts characters as the server does (code points, not UTF-16 units)", () => {
+    // U+1F600 is one character to the server (Python len) but two UTF-16 units in JS.
+    const emoji = (count: number) => String.fromCodePoint(0x1f600).repeat(count);
+    expect(checkSignUp({ ...valid, password: emoji(128) })).toEqual({});
+    expect(checkSignUp({ ...valid, password: emoji(129) }).password).toBe(
+      "Use 128 characters or fewer.",
+    );
+    expect(checkSignUp({ ...valid, password: emoji(9) }).password).toBe(
+      "Use at least 10 characters.",
+    );
+    expect(checkSignUp({ ...valid, name: `R${emoji(99)}` })).toEqual({});
+    expect(checkSignUp({ ...valid, name: `R${emoji(100)}` }).name).toBe(
+      "Use 100 characters or fewer.",
+    );
+    expect(checkSignUp({ ...valid, rollNo: emoji(32) })).toEqual({});
+    expect(checkSignUp({ ...valid, rollNo: emoji(33) }).rollNo).toBe("Use 32 characters or fewer.");
+  });
+
   it("never trims a password (the server never alters one)", () => {
     expect(checkSignUp({ ...valid, password: "  abcdefgh" })).toEqual({});
   });
@@ -110,9 +128,21 @@ describe("server refusals, under the right field", () => {
       { type: "value_error", loc: ["body"], msg: "Value error, password is too common" },
     ]);
     expect(fieldErrors(error, SIGN_UP_FIELDS)).toEqual({
-      fields: { password: "Is too common." },
+      fields: { password: "This password is too common." },
       form: null,
     });
+  });
+
+  it("keeps the field as the subject of every whole-form password reason", () => {
+    const reasons = {
+      "password must not contain your name or email":
+        "This password must not contain your name or email.",
+      "password must be at least 10 characters": "This password must be at least 10 characters.",
+    };
+    for (const [msg, shown] of Object.entries(reasons)) {
+      const error = invalid([{ type: "value_error", loc: ["body"], msg: `Value error, ${msg}` }]);
+      expect(fieldErrors(error, SIGN_UP_FIELDS).fields).toEqual({ password: shown });
+    }
   });
 
   it("says plainly when an email isn't valid", () => {

@@ -342,6 +342,19 @@ describe("field errors", () => {
     ).toEqual([]);
   });
 
+  it("leave the announcing to the field when the form moves focus to it", async () => {
+    // The focused field reads its label and the error (its hint); a live region on top would
+    // make TalkBack say the same problem twice.
+    const root = await render(
+      createElement(Field, { label: "Full name", error: "Enter your full name.", announce: false }),
+    );
+    const message = root.find(
+      (n) => n.type === Text && n.props.children === "Enter your full name.",
+    );
+    expect(message.props.accessibilityLiveRegion).toBeUndefined();
+    expect(root.findAllByType(TextInput)[0]!.props.accessibilityHint).toBe("Enter your full name.");
+  });
+
   it("go back to the hint and the field colour once fixed", async () => {
     const c = palettes["gate/light"];
     const root = await render(

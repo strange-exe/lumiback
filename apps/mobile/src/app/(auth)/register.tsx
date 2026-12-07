@@ -41,7 +41,10 @@ export default function Register(): ReactNode {
     setProblems((p) => (p[field] ? { ...p, [field]: undefined } : p));
   };
 
-  /** Show these problems and put the cursor in the first field that has one. */
+  /**
+   * Show these problems and put the cursor in the first field that has one. TalkBack reads that
+   * field's problem as its hint, so the fields don't also announce theirs (`announce={false}`).
+   */
   const show = (found: FieldErrors<SignUpField>): boolean => {
     setProblems(found);
     const first = SIGN_UP_ORDER.find((f) => found[f]);
@@ -83,6 +86,7 @@ export default function Register(): ReactNode {
           value={values.name}
           onChangeText={change("name")}
           error={problems.name}
+          announce={false}
           autoComplete="name"
           placeholder="Abhinesh Gangwar"
           returnKeyType="next"
@@ -95,6 +99,7 @@ export default function Register(): ReactNode {
           value={values.email}
           onChangeText={change("email")}
           error={problems.email}
+          announce={false}
           autoCapitalize="none"
           autoComplete="email"
           keyboardType="email-address"
@@ -110,6 +115,7 @@ export default function Register(): ReactNode {
           value={values.password}
           onChangeText={change("password")}
           error={problems.password}
+          announce={false}
           autoComplete="new-password"
           hint="At least 10 characters. Avoid your name or email."
           returnKeyType="next"
@@ -122,6 +128,7 @@ export default function Register(): ReactNode {
           value={values.rollNo}
           onChangeText={change("rollNo")}
           error={problems.rollNo}
+          announce={false}
           keyboardType="number-pad"
           returnKeyType="go"
           onSubmitEditing={() => void submit()}

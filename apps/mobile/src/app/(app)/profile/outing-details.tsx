@@ -164,6 +164,14 @@ function ContactsForm({
   const [problems, setProblems] = useState<FieldErrors<ContactField>>({});
   const [saved, setSaved] = useState(false);
 
+  /** Typing in a field is fixing it: its error goes until the next save (as on sign-up). */
+  const change =
+    (field: ContactField, set: (text: string) => void) =>
+    (text: string): void => {
+      set(text);
+      setProblems((p) => (p[field] ? { ...p, [field]: undefined } : p));
+    };
+
   const save = async (): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -215,7 +223,7 @@ function ContactsForm({
       <Field
         label="Your phone number"
         value={phone}
-        onChangeText={setPhone}
+        onChangeText={change("phone", setPhone)}
         error={problems.phone}
         keyboardType="phone-pad"
         autoComplete="tel"
@@ -225,14 +233,14 @@ function ContactsForm({
       <Field
         label="Emergency contact's name"
         value={name}
-        onChangeText={setName}
+        onChangeText={change("name", setName)}
         error={problems.name}
         maxLength={80}
       />
       <Field
         label="Relation"
         value={relation}
-        onChangeText={setRelation}
+        onChangeText={change("relation", setRelation)}
         error={problems.relation}
         placeholder="Mother"
         maxLength={40}
@@ -240,7 +248,7 @@ function ContactsForm({
       <Field
         label="Their phone number"
         value={emergency}
-        onChangeText={setEmergency}
+        onChangeText={change("emergency", setEmergency)}
         error={problems.emergency}
         keyboardType="phone-pad"
         maxLength={24}
@@ -248,7 +256,7 @@ function ContactsForm({
       <Field
         label="Their email (optional)"
         value={email}
-        onChangeText={setEmail}
+        onChangeText={change("email", setEmail)}
         error={problems.email}
         keyboardType="email-address"
         autoCapitalize="none"

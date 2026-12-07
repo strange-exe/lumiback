@@ -368,6 +368,11 @@ type FieldProps = TextInputProps & {
   hint?: string;
   /** What's wrong with this field: drawn under it in place of the hint, with a danger border. */
   error?: string;
+  /**
+   * Announce the error as it appears (default). Pass false when the form moves focus to the
+   * field with the problem: the focused field reads it as its hint, so it isn't said twice.
+   */
+  announce?: boolean;
   /** Drawn inside the box on the right (e.g. the show-password button). */
   trailing?: ReactNode;
 };
@@ -378,7 +383,7 @@ type FieldProps = TextInputProps & {
  * theme's focus colour instead of Android's default teal.
  */
 export const Field = forwardRef<TextInput, FieldProps>(function Field(
-  { label, hint, error, style, trailing, onFocus, onBlur, ...input },
+  { label, hint, error, announce = true, style, trailing, onFocus, onBlur, ...input },
   ref,
 ) {
   const c = useColors();
@@ -437,8 +442,13 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
         {trailing}
       </View>
       {error ? (
-        // Announced as it appears (Android), without taking focus from the form.
-        <T tone="caption" accessibilityLiveRegion="polite" style={{ color: c.danger }}>
+        // Announced as it appears (Android), without taking focus from the form, unless the
+        // form moves focus here and the field reads it.
+        <T
+          tone="caption"
+          accessibilityLiveRegion={announce ? "polite" : undefined}
+          style={{ color: c.danger }}
+        >
           {error}
         </T>
       ) : hint ? (

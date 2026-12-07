@@ -89,6 +89,10 @@ describe("sign-up form", () => {
     expect(field(tree, "Roll number (optional)").props.error).toBeUndefined();
     expect(focus[0]).toHaveBeenCalled();
     expect(focus[1]).not.toHaveBeenCalled();
+    // Focus reads the first problem with its field; live regions would say it a second time.
+    for (const label of ["Full name", "University email", "Password", "Roll number (optional)"]) {
+      expect(field(tree, label).props.announce).toBe(false);
+    }
   });
 
   it("chains the keyboard from field to field and sends from the last", async () => {
@@ -128,7 +132,7 @@ describe("sign-up form", () => {
     await type(tree, "Password", "qwertyuiop");
     await submit(tree);
     expect(mockRegister).toHaveBeenCalledTimes(1);
-    expect(field(tree, "Password").props.error).toBe("Is too common.");
+    expect(field(tree, "Password").props.error).toBe("This password is too common.");
     expect(focus[2]).toHaveBeenCalled();
   });
 

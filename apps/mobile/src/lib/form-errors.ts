@@ -40,13 +40,18 @@ const ROLL_MAX = 32;
 const PASSWORD_MIN = 10;
 const PASSWORD_MAX = 128;
 
+/** Characters as the server counts them (Python len: code points, not UTF-16 units). */
+function characters(text: string): number {
+  return [...text].length;
+}
+
 /** What's wrong with each field, by the server's rules; empty when the form can be sent. */
 export function checkSignUp({ name, email, password, rollNo }: SignUp): FieldErrors<SignUpField> {
   const errors: FieldErrors<SignUpField> = {};
   const n = name.trim();
   if (!n) errors.name = "Enter your full name.";
   else if (!/[\p{L}\p{N}]/u.test(n)) errors.name = "Use at least one letter or digit.";
-  else if (n.length > NAME_MAX) errors.name = `Use ${NAME_MAX} characters or fewer.`;
+  else if (characters(n) > NAME_MAX) errors.name = `Use ${NAME_MAX} characters or fewer.`;
 
   const e = email.trim();
   if (!e) errors.email = "Enter your university email.";
@@ -56,13 +61,13 @@ export function checkSignUp({ name, email, password, rollNo }: SignUp): FieldErr
 
   // The server judges strength (common, breached, contains your name) and says why.
   if (!password) errors.password = "Choose a password.";
-  else if (password.length < PASSWORD_MIN) {
+  else if (characters(password) < PASSWORD_MIN) {
     errors.password = `Use at least ${PASSWORD_MIN} characters.`;
-  } else if (password.length > PASSWORD_MAX) {
+  } else if (characters(password) > PASSWORD_MAX) {
     errors.password = `Use ${PASSWORD_MAX} characters or fewer.`;
   }
 
-  if (rollNo.trim().length > ROLL_MAX) errors.rollNo = `Use ${ROLL_MAX} characters or fewer.`;
+  if (characters(rollNo.trim()) > ROLL_MAX) errors.rollNo = `Use ${ROLL_MAX} characters or fewer.`;
   return errors;
 }
 
@@ -94,7 +99,8 @@ function issueMessage(issue: Issue): string {
 /**
  * A failed request's problems by field. Each 422 issue goes to the field its `loc` names (the
  * last known name in it, so nested bodies like `contacts.phone` work). A whole-body check that
- * names its field first ("password is too common") goes to that field. Anything else, and any
+ * names its field first ("password is too common") goes to that field, still naming it ("This
+ * password is too common."). Anything else, and any
  * other failure (taken, too many tries, offline), is the form's.
  */
 export function fieldErrors<F extends string>(
@@ -114,7 +120,10 @@ export function fieldErrors<F extends string>(
     const msg = issue.msg.replace(/^Value error, /, "");
     const named = Object.keys(fields).find((name) => msg.startsWith(`${name} `));
     if (named) {
-      found[fields[named]!] ??= sentence(msg.slice(named.length + 1));
+      // Keep the field as the subject: "This password is too common.", not "Is too common."
+      found[fields[named]!] ??= sentence(
+        `This ${named.replace(/_/g, " ")} ${msg.slice(named.length + 1)}`,
+      );
       continue;
     }
     unplaced.push(sentence(msg));
