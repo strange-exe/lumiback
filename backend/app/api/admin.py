@@ -180,7 +180,9 @@ async def outings_csv(
     session: SessionDep,
     start: Annotated[date, Query(alias="from")],
     end: Annotated[date, Query(alias="to")],
+    hostel_id: uuid.UUID | None = None,
 ) -> Response:
+    hostel_id = own_hostel(staff, hostel_id)
     if end < start or (end - start).days >= svc.MAX_EXPORT_DAYS:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -189,7 +191,7 @@ async def outings_csv(
     # Dates at the ends of the calendar overflow when converted to IST instants (a 500).
     if start.year < 2000 or end.year > 2999:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Choose real dates")
-    body = await svc.outings_csv(session, staff, start, end)
+    body = await svc.outings_csv(session, staff, start, end, hostel_id)
     return Response(
         content=body,
         media_type="text/csv; charset=utf-8",

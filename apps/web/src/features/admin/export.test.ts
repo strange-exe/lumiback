@@ -6,6 +6,7 @@ import {
   exportMessage,
   exportProblemFor,
   exportRangeProblem,
+  exportUpstreamPath,
   MAX_EXPORT_DAYS,
 } from "./export.ts";
 
@@ -60,5 +61,34 @@ test("the way back keeps valid dates and drops anything else", () => {
   assert.equal(
     exportBackPath("dates", "javascript:alert(1)", "2026-06-30"),
     "/admin?export_error=dates&to=2026-06-30#export-heading",
+  );
+});
+
+const HOSTEL = "4b0f6c1e-9a7d-4c2b-8e3f-1a2b3c4d5e6f";
+
+test("the backend path carries the dates and, if chosen, one hostel", () => {
+  assert.equal(
+    exportUpstreamPath("2026-11-01", "2026-11-07", null),
+    "/admin/outings.csv?from=2026-11-01&to=2026-11-07",
+  );
+  assert.equal(
+    exportUpstreamPath("2026-11-01", "2026-11-07", HOSTEL),
+    `/admin/outings.csv?from=2026-11-01&to=2026-11-07&hostel_id=${HOSTEL}`,
+  );
+  // Anything but an id is dropped, never passed through.
+  assert.equal(
+    exportUpstreamPath("2026-11-01", "2026-11-07", "x&to=2027-01-01"),
+    "/admin/outings.csv?from=2026-11-01&to=2026-11-07",
+  );
+});
+
+test("a failed download keeps the chosen hostel", () => {
+  assert.equal(
+    exportBackPath("busy", "2026-11-01", "2026-11-07", HOSTEL),
+    `/admin?export_error=busy&from=2026-11-01&to=2026-11-07&hostel=${HOSTEL}#export-heading`,
+  );
+  assert.equal(
+    exportBackPath("busy", "2026-11-01", "2026-11-07", "<b>"),
+    "/admin?export_error=busy&from=2026-11-01&to=2026-11-07#export-heading",
   );
 });

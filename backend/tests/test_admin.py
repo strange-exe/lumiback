@@ -187,6 +187,8 @@ def test_csv_export(client, db, admin, riya):
         "Status",
         "Minutes late",
         "Approved form",
+        "Corrected by office",
+        "Originally recorded return (IST)",
     ]
     assert len(rows) == 2
     row = dict(zip(rows[0], rows[1], strict=True))

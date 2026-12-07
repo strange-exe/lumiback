@@ -57,15 +57,38 @@ export function exportMessage(key: string | null | undefined): string | null {
   return MESSAGES[key as ExportProblem];
 }
 
-/** Back to the office page, at the form, with the problem and the dates (only if well formed). */
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function hostelId(value: string | null | undefined): string | null {
+  return typeof value === "string" && ID.test(value) ? value : null;
+}
+
+/** The backend's register download for checked dates, narrowed to one hostel if one is chosen
+ * (the backend checks it is one of the office's own). Anything but an id is dropped. */
+export function exportUpstreamPath(
+  from: string,
+  to: string,
+  hostel: string | null | undefined,
+): string {
+  const params = new URLSearchParams({ from, to });
+  const id = hostelId(hostel);
+  if (id) params.set("hostel_id", id);
+  return `/admin/outings.csv?${params.toString()}`;
+}
+
+/** Back to the office page, at the form, with the problem, the dates and the hostel (only if
+ * well formed). */
 export function exportBackPath(
   problem: ExportProblem,
   from: string | null | undefined,
   to: string | null | undefined,
+  hostel?: string | null,
 ): string {
   const params = new URLSearchParams({ export_error: problem });
   if (typeof from === "string" && DATE.test(from)) params.set("from", from);
   if (typeof to === "string" && DATE.test(to)) params.set("to", to);
+  const id = hostelId(hostel);
+  if (id) params.set("hostel", id);
   return `/admin?${params.toString()}#export-heading`;
 }
 

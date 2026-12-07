@@ -13,12 +13,13 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import case, delete, func, or_, select, tuple_
+from sqlalchemy import case, delete, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.models import (
     AdminAudit,
+    CorrectionKind,
     Escalation,
     Gate,
     GateScan,
@@ -454,6 +455,25 @@ CSV_COLUMNS = (
     "Status",
     "Minutes late",
     "Approved form",
+    "Corrected by office",
+    "Originally recorded return (IST)",
+)
+CANCELLED_STATUS = "Cancelled (mistaken tap)"
+
+# Approved corrections of an outing (correlated: use inside a query over Outing). A cancelled
+# tap was no trip: Reports leaves it out, and the register marks it.
+_approved_fix = (OutingCorrection.outing_id == Outing.id) & (
+    OutingCorrection.status == RequestStatus.APPROVED
+)
+CORRECTED = exists().where(_approved_fix)
+CANCELLED = exists().where(_approved_fix, OutingCorrection.kind == CorrectionKind.CANCEL)
+# What the record said before the first approved change (none: it was still open then).
+ORIGINAL_RETURN = (
+    select(OutingCorrection.old_returned_at)
+    .where(_approved_fix)
+    .order_by(OutingCorrection.decided_at, OutingCorrection.created_at)
+    .limit(1)
+    .scalar_subquery()
 )
 # Excel opens a UTF-8 file without this mark as the PC's own code page, garbling names
 # written in other scripts.
@@ -483,12 +503,28 @@ def _csv_status(o: Outing, late: int, now: datetime) -> str:
             return "Out"
 
 
-async def outings_csv(session: AsyncSession, staff: Staff, start: date, end: date) -> str:
-    """The register for [start, end] (IST dates, inclusive), oldest first."""
+async def outings_csv(
+    session: AsyncSession,
+    staff: Staff,
+    start: date,
+    end: date,
+    hostel_id: uuid.UUID | None = None,
+) -> str:
+    """The register for [start, end] (IST dates, inclusive), oldest first, optionally for one
+    of the office's hostels (checked by the caller)."""
     since, until = ist_days(start, end)
     out_gate, in_gate = aliased(Gate), aliased(Gate)
-    rows = await session.execute(
-        select(Outing, User, out_gate.name, in_gate.name, Hostel.name)
+    query = (
+        select(
+            Outing,
+            User,
+            out_gate.name,
+            in_gate.name,
+            Hostel.name,
+            CORRECTED,
+            CANCELLED,
+            ORIGINAL_RETURN,
+        )
         .outerjoin(User, User.id == Outing.student_id)  # a deleted account's record too
         .outerjoin(out_gate, out_gate.id == Outing.out_gate_id)
         .outerjoin(in_gate, in_gate.id == Outing.in_gate_id)
@@ -496,14 +532,20 @@ async def outings_csv(session: AsyncSession, staff: Staff, start: date, end: dat
         .where(staff.covers(Outing.hostel_id), Outing.left_at >= since, Outing.left_at < until)
         .order_by(Outing.left_at)
     )
+    if hostel_id is not None:
+        query = query.where(Outing.hostel_id == hostel_id)
+    rows = await session.execute(query)
     buffer = io.StringIO()
     buffer.write(CSV_BOM)
     writer = csv.writer(buffer)
     writer.writerow(CSV_COLUMNS)
     now = datetime.now(UTC)
-    for o, u, out_name, in_name, hostel in rows:
+    for o, u, out_name, in_name, hostel, corrected, cancelled, original in rows:
         end_at = o.returned_at or now
         late = max(0, int((end_at - o.expected_return_at).total_seconds() // 60))
+        # A cancel closed the record at the time it started: no return, no lateness.
+        back = "" if cancelled else _ist(o.returned_at)
+        back_through = "" if cancelled else _safe(_through(o.in_via, in_name))
         # Spreadsheet formula injection: every text cell someone typed (name, roll number,
         # hostel, destination, gate names) is neutralised.
         writer.writerow(
@@ -516,11 +558,13 @@ async def outings_csv(session: AsyncSession, staff: Staff, start: date, end: dat
                 _ist(o.left_at),
                 _safe(_through(o.out_via, out_name)),
                 _ist(o.expected_return_at),
-                _ist(o.returned_at),
-                _safe(_through(o.in_via, in_name)),
-                _csv_status(o, late, now),
-                late,
+                back,
+                back_through,
+                CANCELLED_STATUS if cancelled else _csv_status(o, late, now),
+                "" if cancelled else late,
                 "Yes" if o.request_id is not None else "No",
+                "Yes" if corrected else "No",
+                _ist(original),
             ]
         )
     return buffer.getvalue()

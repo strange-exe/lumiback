@@ -4,6 +4,7 @@ import {
   exportBackPath,
   exportProblemFor,
   exportRangeProblem,
+  exportUpstreamPath,
   type ExportProblem,
 } from "@/features/admin/export";
 import { visitorIp } from "@/lib/backend";
@@ -22,15 +23,16 @@ export async function GET(request: NextRequest): Promise<Response> {
   if (!token) return NextResponse.redirect(new URL("/sign-in", request.url), 303);
   const from = request.nextUrl.searchParams.get("from") ?? "";
   const to = request.nextUrl.searchParams.get("to") ?? "";
+  const hostel = request.nextUrl.searchParams.get("hostel");
   const back = (problem: ExportProblem) =>
-    NextResponse.redirect(new URL(exportBackPath(problem, from, to), request.url), 303);
+    NextResponse.redirect(new URL(exportBackPath(problem, from, to, hostel), request.url), 303);
 
   const problem = exportRangeProblem(from, to);
   if (problem) return back(problem);
 
   let upstream: Response;
   try {
-    upstream = await fetch(`${BACKEND_URL}/admin/outings.csv?from=${from}&to=${to}`, {
+    upstream = await fetch(`${BACKEND_URL}${exportUpstreamPath(from, to, hostel)}`, {
       headers: {
         Authorization: `Bearer ${token}`,
         ...visitorHeaders(await visitorIp(), INTERNAL_API_SECRET),
