@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { armSafeReturn, clearSafeReturn, safeReturnFor } from "@/gate/intent";
 import { AuthProvider, SignUpPasswordNeeded, useAuth } from "@/lib/auth";
+import { refusalWasChosen } from "@/lib/chosen-ending";
 
 // Every step of signing out records itself here, so the tests can check the order.
 const mockCalls: string[] = [];
@@ -481,6 +482,64 @@ describe("a sign-out the student didn't choose is explained", () => {
     await auth.deleteAccount("pw");
     expect(session.clearTokens).toHaveBeenLastCalledWith("user");
     act(() => tree.unmount());
+  });
+
+  // Review 2026-12-07: a location fix on its way while the account is deleted gets a 401, and
+  // its refused refresh read as the server signing the student out.
+  describe("a refusal that lands while the account is being deleted", () => {
+    function deleteAnswersLater(): (outcome: "deleted" | "refused") => void {
+      const { ApiError } = jest.requireMock("@/lib/api");
+      let answer!: (outcome: "deleted" | "refused") => void;
+      mockApi.mockImplementation(async (path: string) => {
+        if (path !== "/auth/delete-account") return mockRecord(path);
+        return new Promise((resolve, reject) => {
+          answer = (outcome) =>
+            outcome === "deleted" ? resolve(undefined) : reject(new ApiError(409));
+        });
+      });
+      return (outcome) => answer(outcome);
+    }
+
+    it("is the student's own doing once the account is gone: no notice", async () => {
+      const answer = deleteAnswersLater();
+      const { tree, probe } = await mountWithProbe();
+      mockStoredToken = "r1";
+      let deleted!: Promise<unknown>;
+      await act(async () => {
+        deleted = probe().deleteAccount("pw");
+      });
+      // A fix sent just before the delete went through comes back 401; its refresh is refused.
+      const chosen = refusalWasChosen();
+      await act(async () => mockSignedOutListener?.("refused"));
+      await act(async () => {
+        answer("deleted");
+        await deleted;
+      });
+      expect(await chosen).toBe(true);
+      expect(probe().signedOutByServer).toBe(false);
+      act(() => tree.unmount());
+    });
+
+    it("is the server's when the delete was refused: sign-in says why", async () => {
+      const answer = deleteAnswersLater();
+      const { tree, probe } = await mountWithProbe();
+      mockStoredToken = "r1";
+      let deleted!: Promise<unknown>;
+      await act(async () => {
+        deleted = probe()
+          .deleteAccount("pw")
+          .catch((e: unknown) => e);
+      });
+      const chosen = refusalWasChosen();
+      await act(async () => mockSignedOutListener?.("refused"));
+      await act(async () => {
+        answer("refused");
+        await deleted;
+      });
+      expect(await chosen).toBe(false);
+      expect(probe().signedOutByServer).toBe(true);
+      act(() => tree.unmount());
+    });
   });
 
   it("signing in again clears the notice", async () => {

@@ -12,6 +12,7 @@ import { AppState, Platform } from "react-native";
 
 import { clearSafeReturn } from "@/gate/intent";
 import { api, ApiError } from "@/lib/api";
+import { endingByChoice, refusalWasChosen } from "@/lib/chosen-ending";
 import { deviceLabel } from "@/lib/devices";
 import { clearOfficeFilters } from "@/lib/office-filters";
 import {
@@ -214,10 +215,17 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
       void clearViewAs(); // nobody views as a role once signed out
       void clearOfficeFilters(); // nor sees the last person's hostel choices
       setUser(null);
-      setRefused(reason === "refused");
       setStatus("signedOut");
+      if (reason === "refused") {
+        // Asked now: a refusal that lands while the account is being deleted is the student's
+        // own doing once the delete goes through, and sign-in then says nothing about it.
+        void refusalWasChosen().then((chosen) => setRefused(!chosen));
+      } else {
+        setRefused(false);
+      }
       // Also when the server ended the session (a refused refresh): nothing of this student
-      // stays on the phone for the next one to sign in, best effort.
+      // stays on the phone for the next one to sign in, best effort. (Stopping a share for a
+      // refusal asks the same question before it posts its notice.)
       void forgetStudentOnPhone(reason === "refused");
     });
     void (async () => {
@@ -373,17 +381,24 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
     await clearTokens("user");
   }, []);
 
-  const deleteAccount = useCallback(async (password: string) => {
-    // The server refuses (409) while the student is out or has an open escalation: then nothing
-    // here may stop, so the safe-return share and the "due back" reminders keep going.
-    await api("/auth/delete-account", { method: "POST", body: { password } });
-    clearSafeReturn();
-    // Deleted: stop sending location and drop the stored share (best effort, as on sign-out).
-    await stopSending().catch(() => undefined);
-    await syncReturnReminders(null).catch(() => undefined);
-    await forgetPushToken();
-    await clearTokens("user");
-  }, []);
+  const deleteAccount = useCallback(
+    (password: string) =>
+      // A location fix on its way when the account goes gets a 401 and a refused refresh: until
+      // the tokens are cleared here, that refusal is the student's choice, not a forced sign-out.
+      endingByChoice(async () => {
+        // The server refuses (409) while the student is out or has an open escalation: then
+        // nothing here may stop, so the safe-return share and the "due back" reminders keep
+        // going (which is why sharing can't stop before this call, as it does on sign-out).
+        await api("/auth/delete-account", { method: "POST", body: { password } });
+        clearSafeReturn();
+        // Deleted: stop sending location and drop the stored share (best effort, as on sign-out).
+        await stopSending().catch(() => undefined);
+        await syncReturnReminders(null).catch(() => undefined);
+        await forgetPushToken();
+        await clearTokens("user");
+      }),
+    [],
+  );
 
   const value = useMemo<AuthValue>(
     () => ({

@@ -8,6 +8,7 @@ import {
   TICK_TIMEOUT_MS,
 } from "@/location/task";
 import { ApiError } from "@/lib/api";
+import { endingByChoice } from "@/lib/chosen-ending";
 import { setPrefs } from "@/lib/prefs";
 import { clearViewAs, setViewAs } from "@/lib/view-as";
 import { palettes } from "@/ui/theme";
@@ -359,6 +360,59 @@ describe("the server ending the sign-in while the phone shares", () => {
     );
     await stopSending();
     expect(notifySignedOutSharing).not.toHaveBeenCalled();
+  });
+
+  // Review 2026-12-07: a fix on its way while the student deletes the account gets a 401 once
+  // the account is gone, and was explained as "You were signed out" for an action they chose.
+  describe("while the student deletes the account", () => {
+    function deleting(): { done: (wentThrough: boolean) => Promise<unknown> } {
+      let finish!: (wentThrough: boolean) => void;
+      const ending = endingByChoice(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            finish = (wentThrough) => (wentThrough ? resolve() : reject(new Error("409")));
+          }),
+      ).catch((e: unknown) => e);
+      return {
+        done: async (wentThrough) => {
+          finish(wentThrough);
+          return ending;
+        },
+      };
+    }
+
+    it("a refusal stops sending at once, and tells nobody once the account is gone", async () => {
+      const { notifySignedOutSharing } = jest.requireMock("@/notify/notify");
+      notifySignedOutSharing.mockClear();
+      mockHasStarted.mockResolvedValue(true);
+      mockStore.set(
+        "lumiback.share",
+        JSON.stringify({ shares: [{ sessionId: "u5", endsAt: later() }] }),
+      );
+      const deletion = deleting();
+      const stopped = stopSendingSignedOut();
+      // Sending stops without waiting for the delete to answer.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(mockStop).toHaveBeenCalledTimes(1);
+      await deletion.done(true);
+      await stopped;
+      expect(notifySignedOutSharing).not.toHaveBeenCalled();
+    });
+
+    it("a refusal still explains itself when the delete didn't go through", async () => {
+      const { notifySignedOutSharing } = jest.requireMock("@/notify/notify");
+      notifySignedOutSharing.mockClear();
+      mockHasStarted.mockResolvedValue(true);
+      mockStore.set(
+        "lumiback.share",
+        JSON.stringify({ shares: [{ sessionId: "u6", endsAt: later() }] }),
+      );
+      const deletion = deleting();
+      const stopped = stopSendingSignedOut();
+      await deletion.done(false);
+      await stopped;
+      expect(notifySignedOutSharing).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

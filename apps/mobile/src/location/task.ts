@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
 
 import { api, ApiError } from "@/lib/api";
+import { refusalWasChosen } from "@/lib/chosen-ending";
 import { loadPrefs } from "@/lib/prefs";
 import type { ShareSession } from "@/lib/types";
 import { loadViewAs, READ_ONLY } from "@/lib/view-as";
@@ -306,10 +307,11 @@ export async function stopSending(sessionId?: string): Promise<void> {
 /**
  * The server ended the sign-in: stop every share and, if one was really sending, tell the
  * student once (the open app and the service may both get the refusal). Never used for a
- * sign-out the student chose.
+ * sign-out the student chose, and silent for a refusal that came from deleting the account.
  */
 export async function stopSendingSignedOut(): Promise<void> {
-  if ((await stopShares()).length > 0) await notifySignedOutSharing();
+  const chosen = refusalWasChosen(); // asked now: the delete may finish while sending stops
+  if ((await stopShares()).length > 0 && !(await chosen)) await notifySignedOutSharing();
 }
 
 /** stopSending, returning the shares it stopped (read in the same turn as the write). */
