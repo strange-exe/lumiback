@@ -303,6 +303,62 @@ def test_a_replayed_or_logged_out_token_cant_miss_a_refresh_at_the_same_moment(
     assert live_tokens(db) == 0
 
 
+def test_two_retries_of_one_token_at_once_give_one_answer_and_no_deadlock(
+    client, db, riya, monkeypatch
+):
+    """The app sends one refresh at a time, so a lost answer is retried by one copy of the
+    token. Two retries at the same moment mean two holders: one gets the answer, the other is
+    reuse and ends the sign-in. Both take the account lock, and neither waits on the other."""
+    first = sign_in(client, device="Lumiback app on Android 14")["refresh_token"]
+    lost = client.post("/auth/refresh", json={"refresh_token": first})
+    assert lost.status_code == 200  # the answer that never arrived
+    real_lock = refresh_tokens.lock_user
+
+    async def slow_lock(session, user_id):
+        await asyncio.sleep(0.5)  # both retries have failed their claim before either locks
+        await real_lock(session, user_id)
+
+    monkeypatch.setattr(refresh_tokens, "lock_user", slow_lock)
+    codes = _burst(2, lambda: client.post("/auth/refresh", json={"refresh_token": first}))
+    assert sorted(codes) == [200, 401], codes
+    assert live_tokens(db) == 0
+
+
+def test_a_reset_cant_miss_a_retry_at_the_same_moment(client, db, riya, monkeypatch):
+    """A retry after a lost answer is saving its new token just as the office resets the
+    account. The retry's token must not outlive the reset."""
+    _, admin = signup(client, "office@geu.ac.in", "Office")
+    make_admin(db, "office@geu.ac.in")
+    riya_id = client.get("/admin/users", params={"q": "riya"}, headers=admin).json()[0]["id"]
+    first = sign_in(client)["refresh_token"]
+    assert client.post("/auth/refresh", json={"refresh_token": first}).status_code == 200
+    real_issue = refresh_tokens.issue
+
+    async def slow_issue(*args, **kwargs):
+        if kwargs.get("signed_in_at") is not None:  # only a successor, not a sign-in
+            await asyncio.sleep(1.0)  # the reset arrives here
+        return await real_issue(*args, **kwargs)
+
+    monkeypatch.setattr(refresh_tokens, "issue", slow_issue)
+    result: dict = {}
+    retrying = threading.Thread(
+        target=lambda: result.update(r=client.post("/auth/refresh", json={"refresh_token": first}))
+    )
+    retrying.start()
+    time.sleep(0.4)
+    reset = client.post(f"/admin/users/{riya_id}/password-link", headers=admin)
+    retrying.join(timeout=20)
+    assert reset.status_code == 200, reset.text
+    assert result["r"].status_code == 200, result["r"].text  # the retry finished first...
+    assert live_tokens(db) == 0  # ...and the reset still revoked its token
+    kept = result["r"].json()
+    assert client.get("/auth/me", headers=auth_header(kept)).status_code == 401
+    assert (
+        client.post("/auth/refresh", json={"refresh_token": kept["refresh_token"]}).status_code
+        == 401
+    )
+
+
 def test_a_reset_cant_miss_a_sign_in_at_the_same_moment(client, db, riya, monkeypatch):
     """A sign-in that has checked the old password but not saved its token yet, while the
     office resets the account. The new sign-in must not outlive the reset."""
