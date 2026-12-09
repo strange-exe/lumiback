@@ -786,8 +786,8 @@ class PushToken(Base):
     # again at every registration.
     safety: Mapped[bool] = mapped_column(server_default=text("false"))
     # The app draws the late check itself (its background task), with On my way and I'm safe
-    # buttons that answer it without opening the app, so it gets that alert data-only. Set
-    # again at every registration.
+    # buttons that answer it without opening the app, so it can get that alert data-only (with
+    # push.LATE_CHECK_DRAWN_BY_APP on). Set again at every registration.
     draws_checks: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[datetime] = created_at()
     last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())

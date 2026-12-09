@@ -50,7 +50,8 @@ async function register(): Promise<void> {
     () => false,
   );
   // This app draws the update announcement and the late check itself (update-task.ts), so the
-  // server sends them data-only here and they keep their buttons with the app closed.
+  // server can send them data-only here and they keep their buttons with the app closed (the
+  // late check only once the server's LATE_CHECK_DRAWN_BY_APP is on).
   const earlier = { token, platform: "android", muted, draws_updates: true, board: made };
   const session = sessionGeneration();
   try {

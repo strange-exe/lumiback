@@ -71,6 +71,12 @@ REMINDERS_CHANNEL = "return-reminders"
 # The late check's On my way / I'm safe buttons (apps/mobile/src/notify/plan.ts). Android drops
 # ':' and '-' in category ids, hence the underscore.
 LATE_CHECK = "late_check"
+# Send the late check data-only to phones whose app draws it (draws_checks), so its buttons show
+# while the app is closed. Off until that is tested on a real Android phone closed, in the
+# background and open (review, 2026-12-10): only the update notice was tried on a phone, and a
+# late check the app fails to draw is lost, with no email (Expo accepted the push). Off, those
+# phones get the visible push, which Android always shows (the buttons while the app is open).
+LATE_CHECK_DRAWN_BY_APP = False
 
 
 @dataclass(frozen=True)
@@ -379,14 +385,14 @@ async def push_devices(
 
 def for_phone(message: PushMessage, safety: bool, draws_checks: bool) -> PushMessage:
     """A message as one phone gets it. Safety messages go on "Safety alerts" where the app
-    created it, else on "Return reminders" (older apps). The late check goes data-only to apps
-    that draw it themselves (draws_checks): Android would otherwise draw a backgrounded app's
-    push without the category's buttons (see _data_only_fields)."""
+    created it, else on "Return reminders" (older apps). With LATE_CHECK_DRAWN_BY_APP the late
+    check goes data-only to apps that draw it themselves (draws_checks): Android would otherwise
+    draw a backgrounded app's push without the category's buttons (see _data_only_fields)."""
     if message.channel != SAFETY_CHANNEL:
         return message
     if not safety:
         return replace(message, channel=REMINDERS_CHANNEL)
-    if draws_checks and message.category == LATE_CHECK:
+    if LATE_CHECK_DRAWN_BY_APP and draws_checks and message.category == LATE_CHECK:
         return replace(message, data_only=True)
     return message
 
