@@ -22,6 +22,15 @@ export type PairingAnswer =
   | { kind: "busy" }
   | { kind: "error" };
 
+type PairingProblem = Exclude<PairingAnswer["kind"], "paired" | "refused">;
+
+/** What the tablet says when pairing didn't happen for a reason other than the code. */
+export const PAIRING_PROBLEMS: Record<PairingProblem, string> = {
+  // The limit may be the one for every tablet together, so a right code can get this too.
+  busy: "Too many tries just now. Wait a few minutes and try again, or ask an admin for a kiosk link from Admin, Gates and open it here.",
+  error: "Couldn't reach Lumiback. Check the tablet's Wi-Fi or mobile data, then try again.",
+};
+
 /** What a /kiosk/pair response means for the tablet. */
 export function pairingAnswer(status: number, body: unknown): PairingAnswer {
   const fields = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};

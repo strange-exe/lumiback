@@ -347,6 +347,63 @@ test.describe("as an admin", () => {
     await kiosk.page.context().close();
   });
 
+  test("pair a gate's tablet with a code: the old kiosk link stops, only the latest shows", async ({
+    page,
+    browser,
+  }) => {
+    // A gate of its own: pairing replaces the gate's kiosk token, which other tests rely on.
+    await page.goto("/admin/gates");
+    const form = page.getByRole("form", { name: "Add a gate" });
+    await form.getByLabel("Name").fill("East Gate");
+    await form.getByLabel("Latitude").fill("30.2671");
+    await form.getByLabel("Longitude").fill("77.9963");
+    await form.getByRole("button", { name: "Add gate" }).click();
+    const east = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("heading", { name: "East Gate" }) });
+    const linkPanel = east.getByRole("status").filter({ hasText: "Kiosk link for East Gate" });
+    const codePanel = east.getByRole("status").filter({ hasText: "Pairing code for East Gate" });
+
+    page.once("dialog", (dialog) => void dialog.accept());
+    await east.getByRole("button", { name: "New kiosk link" }).click();
+    const link = await linkPanel.locator("code").textContent();
+    const oldToken = new URL(link ?? "").hash.replace("#k=", "");
+    expect(oldToken.length).toBeGreaterThan(30);
+
+    // A code replaces the link on screen: only the latest of the two is shown.
+    await east.getByRole("button", { name: "Pair a tablet" }).click();
+    await expect(codePanel).toBeVisible();
+    await expect(linkPanel).toHaveCount(0);
+    const code = (await codePanel.getByText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/).textContent()) ?? "";
+    expect(code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+
+    const old = await openKiosk(browser, oldToken);
+    await expect(old.page.getByRole("heading", { name: "East Gate" })).toBeVisible();
+
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const tablet = await context.newPage();
+    await tablet.goto("/kiosk");
+    const pair = tablet.getByRole("form", { name: "Pair this tablet" });
+    await pair.getByLabel("Pairing code").fill(code);
+    await pair.getByRole("button", { name: "Pair this tablet" }).click();
+    await expect(tablet.getByRole("heading", { name: "East Gate" })).toBeVisible();
+    await tablet.reload(); // the tablet remembers the gate
+    await expect(tablet.getByRole("heading", { name: "East Gate" })).toBeVisible();
+
+    await old.page.reload();
+    await expect(
+      old.page.getByRole("heading", { name: "This kiosk link was replaced" }),
+    ).toBeVisible();
+    await old.page.context().close();
+    await context.close();
+
+    // And a later kiosk link hides the code.
+    page.once("dialog", (dialog) => void dialog.accept());
+    await east.getByRole("button", { name: "New kiosk link" }).click();
+    await expect(linkPanel).toBeVisible();
+    await expect(codePanel).toHaveCount(0);
+  });
+
   test("a gate added by mistake can be removed; a used one stays", async ({ page }) => {
     await page.goto("/admin/gates");
     const form = page.getByRole("form", { name: "Add a gate" });

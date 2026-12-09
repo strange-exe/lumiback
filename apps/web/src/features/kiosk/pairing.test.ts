@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { normalizePairingCode, pairingAnswer } from "./pairing.ts";
+import { normalizePairingCode, PAIRING_PROBLEMS, pairingAnswer } from "./pairing.ts";
 
 test("a typed code is read the way the server reads it", () => {
   assert.equal(normalizePairingCode("ABCD-EFGH"), "ABCDEFGH");
@@ -50,4 +50,13 @@ test("too many tries asks to wait, anything else is a connection problem", () =>
   assert.deepEqual(pairingAnswer(429, { detail: "Too many attempts." }), { kind: "busy" });
   assert.deepEqual(pairingAnswer(502, "<html>"), { kind: "error" });
   assert.deepEqual(pairingAnswer(500, null), { kind: "error" });
+});
+
+test("too many tries doesn't blame this tablet, and offers the kiosk link instead", () => {
+  // The limit may be the one for every tablet together, so a right code can be refused too.
+  const busy = PAIRING_PROBLEMS.busy;
+  assert.doesNotMatch(busy, /this tablet/i);
+  assert.match(busy, /kiosk link/);
+  assert.match(busy, /Admin, Gates/);
+  assert.match(PAIRING_PROBLEMS.error, /Wi-Fi/);
 });

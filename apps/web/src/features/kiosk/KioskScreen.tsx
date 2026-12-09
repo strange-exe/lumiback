@@ -7,6 +7,7 @@ import { formatTime } from "@/features/outings/time";
 import {
   normalizePairingCode,
   PAIRING_CODE_LENGTH,
+  PAIRING_PROBLEMS,
   pairingAnswer,
   type PairingAnswer,
 } from "@/features/kiosk/pairing";
@@ -303,11 +304,6 @@ function Body({ view, pairForm }: { view: View; pairForm: ReactNode }): ReactNod
   }
 }
 
-const PAIR_PROBLEM: Record<Exclude<PairingAnswer["kind"], "paired" | "refused">, string> = {
-  busy: "Too many tries from this tablet. Wait a few minutes, then try again.",
-  error: "Couldn't reach Lumiback. Check the tablet's Wi-Fi or mobile data, then try again.",
-};
-
 /** Enter the short code an admin made on Admin, Gates; the answer is this gate's kiosk token. */
 function PairForm({
   apiUrl,
@@ -348,7 +344,7 @@ function PairForm({
       onPaired(answer.token);
       return;
     }
-    setError(answer.kind === "refused" ? answer.message : PAIR_PROBLEM[answer.kind]);
+    setError(answer.kind === "refused" ? answer.message : PAIRING_PROBLEMS[answer.kind]);
   }
 
   return (
