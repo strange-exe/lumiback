@@ -8,7 +8,7 @@ import { DateRangePresets } from "@/features/admin/components/DateRangePresets";
 import { EscalationCard } from "@/features/admin/components/EscalationCard";
 import { HelpCard } from "@/features/admin/components/HelpCard";
 import { istToday } from "@/features/admin/format";
-import { beforeCursor, olderPage } from "@/features/admin/lists";
+import { escalationCursor, olderEscalationsHref, olderPage } from "@/features/admin/lists";
 import { extrasFrom, filterHref, pageHref, resolveFilters } from "@/lib/filters";
 import { rememberedFilters, requireStaff } from "@/lib/session";
 
@@ -16,11 +16,14 @@ export const metadata: Metadata = { title: "Escalations" };
 
 /** The All view shows this many at a time, with "Older escalations" when more follow. */
 const ESCALATIONS_PAGE = 50;
+/** The Open view shows this many (the API's own cap), with "Older escalations" for the rest. */
+const OPEN_PAGE = 100;
 
 interface PageProps {
   searchParams: Promise<{
     state?: string;
     before?: string;
+    before_id?: string;
     from?: string;
     to?: string;
     hostel?: string;
@@ -33,11 +36,12 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
   // The address's filter, or on a bare visit the one chosen last time (lib/filters.ts).
   const { values } = resolveFilters("escalations", params, await rememberedFilters());
   const all = values.state === "all";
-  // The All view's dates, hostel and page (address only); the Open view shows every open one.
+  // The All view's dates and hostel (address only); the Open view has no filters.
   const extras = all ? extrasFrom("escalations", params) : {};
   const { from, to } = extras;
   const backwards = Boolean(from && to && to < from);
-  const before = all ? beforeCursor(params.before) : undefined;
+  // Older pages, in both views: the Open view pages too, so no open one is ever left out.
+  const before = escalationCursor(params);
   // Help requests come first whatever the filter: only the open ones need anyone.
   const [help, mine] = await Promise.all([
     adminApi.help(token, "open"),
@@ -45,19 +49,22 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
   ]);
   // A hostel that isn't (or is no longer) one of theirs is simply not applied.
   const hostel = mine.some((h) => h.id === extras.hostel) ? extras.hostel : undefined;
+  const size = all ? ESCALATIONS_PAGE : OPEN_PAGE;
   const answer = backwards
     ? []
-    : await adminApi.escalations(
-        token,
-        all ? "all" : "open",
-        all ? { before, from, to, hostel, limit: ESCALATIONS_PAGE + 1 } : {},
-      );
-  const { rows: escalations, older } = all
-    ? olderPage(answer, ESCALATIONS_PAGE)
-    : { rows: answer, older: null };
+    : await adminApi.escalations(token, all ? "all" : "open", {
+        ...before,
+        ...(all ? { from, to, hostel } : {}),
+        limit: size + 1,
+      });
+  const { rows: escalations, older } = olderPage(answer, size);
   const kept = { state: "all", ...(hostel ? { hostel } : {}) };
-  const here = pageHref("escalations", { state: "all" }, { from, to, hostel });
-  const olderHref = older ? `${here}&${new URLSearchParams({ before: older }).toString()}` : null;
+  // The newest page of this view. Open: through the filter link, which remembers it, since a
+  // bare /admin/escalations opens whichever view was chosen last.
+  const here = all
+    ? pageHref("escalations", { state: "all" }, { from, to, hostel })
+    : filterHref("escalations", {});
+  const olderHref = olderEscalationsHref(all, { from, to, hostel }, older);
   const filtered = Boolean(from || to || hostel);
   const today = istToday();
   const control = "min-h-11 rounded-control border border-line bg-surface px-3 text-sm text-ink";
@@ -203,10 +210,10 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
       )}
       {escalations.length === 0 ? (
         <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">
-          {!all
-            ? "Nothing to follow up. Everyone late has answered."
-            : before
-              ? "No older escalations."
+          {before
+            ? "No older escalations."
+            : !all
+              ? "Nothing to follow up. Everyone late has answered."
               : filtered
                 ? "No escalations match these dates and hostel."
                 : "No escalations yet."}

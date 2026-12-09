@@ -198,16 +198,25 @@ export const adminApi = {
 
   /**
    * Newest first. `limit`: how many (the API's 100 when not given; a page asks one more than it
-   * shows). `before`: the created_at of the last one on the page before. `from`/`to`: IST days.
-   * `hostel`: one of the office's hostels (else a 404). Every value was checked by the page.
+   * shows). `before`/`before_id`: the created_at and id of the last one on the page before.
+   * `from`/`to`: IST days. `hostel`: one of the office's hostels (else a 404). Every value was
+   * checked by the page.
    */
   escalations(
     token: string,
     state: "open" | "all" = "open",
-    filters: { before?: string; from?: string; to?: string; hostel?: string; limit?: number } = {},
+    filters: {
+      before?: string;
+      before_id?: string;
+      from?: string;
+      to?: string;
+      hostel?: string;
+      limit?: number;
+    } = {},
   ): Promise<Escalation[]> {
     const query = new URLSearchParams({ state });
     if (filters.before) query.set("before", filters.before);
+    if (filters.before && filters.before_id) query.set("before_id", filters.before_id);
     if (filters.from) query.set("from", filters.from);
     if (filters.to) query.set("to", filters.to);
     if (filters.hostel) query.set("hostel_id", filters.hostel);

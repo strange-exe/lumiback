@@ -22,7 +22,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, exists, func, insert, or_, select, update
+from sqlalchemy import and_, exists, func, insert, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -362,13 +362,17 @@ async def listing(
     open_only: bool,
     live_ok: bool = True,
     before: datetime | None = None,
+    before_id: uuid.UUID | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
     hostel_id: uuid.UUID | None = None,
     limit: int = LIST_MAX,
 ) -> list[EscalationOut]:
-    """Newest first, `limit` at a time; a warden sees their hostels' students only. `before`:
-    older than the last one of the page before. [`since`, `until`): raised in that window.
+    """Newest first (ties: highest id first), `limit` at a time; a warden sees their hostels'
+    students only. `before` (+ `before_id`): after the last one of the page before, in that
+    order. One sweep raises many escalations in one INSERT, so they share created_at: without
+    the id a page boundary inside such a group would skip the rest of it. `before` alone (an
+    older link): strictly older. [`since`, `until`): raised in that window.
     `hostel_id`: the outing's hostel (the caller checks it is the office's own). `live_ok`
     False: no live positions (a developer viewing as this office; see _last_seen)."""
     query = (
@@ -376,12 +380,16 @@ async def listing(
         .join(Outing, Outing.id == Escalation.outing_id)
         .outerjoin(User, User.id == Outing.student_id)  # a deleted account's record too
         .where(staff.covers(Outing.hostel_id))
-        .order_by(Escalation.created_at.desc())
+        .order_by(Escalation.created_at.desc(), Escalation.id.desc())
         .limit(limit)
     )
     if open_only:
         query = query.where(Escalation.resolved_at.is_(None))
-    if before is not None:
+    if before is not None and before_id is not None:
+        query = query.where(
+            tuple_(Escalation.created_at, Escalation.id) < tuple_(before, before_id)
+        )
+    elif before is not None:
         query = query.where(Escalation.created_at < before)
     if since is not None:
         query = query.where(Escalation.created_at >= since)

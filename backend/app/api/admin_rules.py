@@ -544,16 +544,23 @@ async def list_escalations(
     viewing_as: ViewingAsDep,
     state: Literal["open", "all"] = "open",
     before: AwareDatetime | None = None,
+    before_id: uuid.UUID | None = None,
     start: Annotated[date | None, Query(alias="from")] = None,
     end: Annotated[date | None, Query(alias="to")] = None,
     hostel_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=escalations.LIST_MAX + 1)] = escalations.LIST_MAX,
 ) -> list[EscalationOut]:
-    """Newest first, `limit` at a time (100 when not given). `before`: the created_at of the
-    last one on the page before. `from`/`to`: raised on these IST days (inclusive).
-    `hostel_id`: one of the office's hostels (else a 404). Reading a student's live position
-    here is logged on their share's access log. A developer viewing as a role sees no live
-    positions (nothing to log, nothing shown)."""
+    """Newest first, `limit` at a time (100 when not given). `before` and `before_id`: the
+    created_at and id of the last one on the page before (one sweep raises many at the same
+    time, so the id places the page inside that group; `before_id` needs `before`).
+    `from`/`to`: raised on these IST days (inclusive). `hostel_id`: one of the office's
+    hostels (else a 404). Reading a student's live position here is logged on their share's
+    access log. A developer viewing as a role sees no live positions (nothing to log, nothing
+    shown)."""
+    if before_id is not None and before is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, detail="before_id goes with before"
+        )
     hostel_id = own_hostel(staff, hostel_id)
     days = day_range(start, end)
     since, until = audit_svc.ist_days(*days) if days else (None, None)
@@ -563,6 +570,7 @@ async def list_escalations(
         open_only=state == "open",
         live_ok=viewing_as is None,
         before=before,
+        before_id=before_id,
         since=since,
         until=until,
         hostel_id=hostel_id,

@@ -64,9 +64,9 @@ def test_a_cut_late_list_keeps_the_most_late(client, db, admin, hostels):
 # ---------- escalations page into the past ----------
 
 
-def escalate(db, name: str, hours_ago: float) -> str:
-    """`name` (a student) is out and was escalated `hours_ago`; the escalation's created_at."""
-    at = datetime.now(UTC) - timedelta(hours=hours_ago)
+def escalate(db, name: str, hours_ago: float, at: datetime | None = None) -> str:
+    """`name` (a student) is out and was escalated `hours_ago` (or `at`); its created_at."""
+    at = at or datetime.now(UTC) - timedelta(hours=hours_ago)
     db.execute(
         text(
             "INSERT INTO outings (student_id, hostel_id, left_at, expected_return_at) "
@@ -110,6 +110,39 @@ def test_escalations_page_older_with_a_cursor(client, admin, three_escalations):
     before = three_escalations["Bina Negi"]
     assert listed(client, admin, limit=2, before=before) == ["Anna Rawat"]
     assert listed(client, admin, before=three_escalations["Anna Rawat"]) == []
+
+
+def test_escalations_from_one_sweep_page_without_gaps(client, db, admin, hostels, anna, bina):
+    # One sweep raises every escalation in one INSERT, so they share created_at: the cursor
+    # carries the last one's id as well, or a page boundary inside the group skips the rest.
+    add_people(db, "Chitra", 1, 1, hostel=hostels["A"])
+    at = datetime.now(UTC) - timedelta(hours=1)
+    for name in ("Anna Rawat", "Bina Negi", "Chitra 001"):
+        escalate(db, name, 0, at=at)
+    first = client.get("/admin/escalations", params={"state": "all"}, headers=admin).json()
+    # Ties come newest id first, the same way every time.
+    assert [e["id"] for e in first] == sorted((e["id"] for e in first), reverse=True)
+    seen: list[dict] = []
+    params: dict = {"state": "all", "limit": 2}
+    for _ in range(5):
+        r = client.get("/admin/escalations", params=params, headers=admin)
+        assert r.status_code == 200, r.text
+        page = r.json()
+        seen += page
+        if len(page) < 2:
+            break
+        params.update(before=page[-1]["created_at"], before_id=page[-1]["id"])
+    assert [e["id"] for e in seen] == [e["id"] for e in first]
+    assert len(seen) == 3
+
+
+def test_an_escalation_id_cursor_needs_its_time(client, admin):
+    r = client.get(
+        "/admin/escalations",
+        params={"state": "all", "before_id": "11111111-1111-4111-8111-111111111111"},
+        headers=admin,
+    )
+    assert r.status_code == 422, r.text
 
 
 def test_escalations_filter_by_hostel_and_day(client, db, admin, hostels, three_escalations):
