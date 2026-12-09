@@ -94,6 +94,38 @@ it("tells the server whether the Safety alerts channel exists, and that it draws
   expect(lastBody()).toMatchObject({ safety: true, draws_checks: true });
 });
 
+/**
+ * The app can reach phones before the API that knows `safety` and `draws_checks` is deployed:
+ * that API refuses unknown fields (422 extra_forbidden), and the phone would get no pushes at
+ * all, safety alerts included. It registers again as the earlier app did.
+ */
+it("registers without the new fields when the server is older than the app", async () => {
+  api.mockClear();
+  api.mockRejectedValueOnce(
+    Object.assign(new Error("422"), { status: 422, detail: "Extra inputs are not permitted" }),
+  );
+  await registerPush();
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(lastBody()).toEqual({
+    token: "ExponentPushToken[test]",
+    platform: "android",
+    muted: ["hostel-board"],
+    draws_updates: true,
+    board: true,
+  });
+  expect(await hasPushToken()).toBe(true);
+});
+
+it("doesn't retry other refusals", async () => {
+  api.mockClear();
+  api.mockRejectedValueOnce(
+    Object.assign(new Error("422"), { status: 422, detail: "Input should be a valid list" }),
+  );
+  await registerPush();
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(await hasPushToken()).toBe(false);
+});
+
 it("sends the hostel board's switch as a muted channel", async () => {
   await registerPush();
   expect(lastBody().muted).toEqual(["hostel-board"]);

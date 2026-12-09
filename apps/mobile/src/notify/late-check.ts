@@ -6,8 +6,10 @@ import {
   LATE_CHECK_CATEGORY,
   lateAnswerOutcome,
   lateCheckFromTask,
+  refusedNewFields,
   SAFETY_CHANNEL,
   type LateAnswer,
+  type LateReply,
 } from "@/notify/plan";
 
 /**
@@ -55,12 +57,19 @@ export async function answerLateCheck(answer: LateAnswer): Promise<void> {
   if (answering.has(answer.identifier)) return;
   answering.add(answer.identifier);
   try {
+    const reply = (body: { reply: LateReply; outing_id?: string }): Promise<unknown> =>
+      api("/outings/current/late-reply", {
+        method: "POST",
+        body,
+        self: true, // this phone's own account (the push was for it), never a viewed role
+      });
     let status: number | null = null;
     try {
-      await api("/outings/current/late-reply", {
-        method: "POST",
-        body: { reply: answer.reply, outing_id: answer.outingId },
-        self: true, // this phone's own account (the push was for it), never a viewed role
+      await reply({ reply: answer.reply, outing_id: answer.outingId }).catch((error: unknown) => {
+        if (!refusedNewFields(error)) throw error;
+        // An API deployed before this app's release: answer as Today's buttons do (that API
+        // can't tell an earlier trip's alert apart anyway).
+        return reply({ reply: answer.reply });
       });
     } catch (error) {
       status = error instanceof ApiError ? error.status : 0;

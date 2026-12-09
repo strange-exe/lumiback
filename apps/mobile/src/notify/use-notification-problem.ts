@@ -19,7 +19,8 @@ export function useNotificationProblem(): { problem: NotificationProblem; fix: (
     try {
       const permission = await Notifications.getPermissionsAsync();
       let safetyOff = false;
-      if (permission.granted && Platform.OS === "android") {
+      // status, not granted: see notificationProblem (Android 13+ switched off in settings).
+      if (permission.status === "granted" && Platform.OS === "android") {
         // Null before the app has made it: nothing is off yet.
         const channel = await Notifications.getNotificationChannelAsync(SAFETY_CHANNEL);
         safetyOff = channel?.importance === Notifications.AndroidImportance.NONE;

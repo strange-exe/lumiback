@@ -200,6 +200,41 @@ describe("drawing and answering", () => {
     expect(shown.trigger).toEqual({ channelId: "share-status" });
   });
 
+  /**
+   * The student moved their return time later (Running late) after the check arrived: the API
+   * says "You're not late yet." (409). The trip hasn't ended, so the notice mustn't say so.
+   */
+  it("says nothing needs answering when the return time has moved, without calling the trip ended", async () => {
+    api.mockRejectedValueOnce(new ApiError(409, "You're not late yet."));
+    await answerLateCheck({ identifier: `late:${OUTING}`, reply: "safe", outingId: OUTING });
+    const shown = onlyShown();
+    expect(shown.content.title).toBe("No answer needed");
+    expect(shown.content.body).toBe(
+      "Your trip has ended or its return time has changed. Open Lumiback to check.",
+    );
+  });
+
+  /**
+   * The app can reach phones before the API that knows outing_id is deployed: that API refuses
+   * unknown fields (422 extra_forbidden). The answer then goes as Today's buttons send it.
+   */
+  it("answers without the outing when the server is older than the app", async () => {
+    api.mockRejectedValueOnce(new ApiError(422, "Extra inputs are not permitted"));
+    await answerLateCheck({ identifier: `late:${OUTING}`, reply: "safe", outingId: OUTING });
+    expect(api.mock.calls.map((call) => (call[1] as { body: unknown }).body)).toEqual([
+      { reply: "safe", outing_id: OUTING },
+      { reply: "safe" },
+    ]);
+    expect(onlyShown().content.title).toBe("Answer sent");
+  });
+
+  it("doesn't drop the outing for any other refusal", async () => {
+    api.mockRejectedValueOnce(new ApiError(422, "Input should be a valid UUID"));
+    await answerLateCheck({ identifier: `late:${OUTING}`, reply: "safe", outingId: OUTING });
+    expect(api).toHaveBeenCalledTimes(1); // never answers for a trip the alert wasn't about
+    expect(onlyShown().content.title).toBe("Your answer wasn't sent");
+  });
+
   it("sends a double press once, and never throws", async () => {
     let release: () => void = () => undefined;
     api.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)));

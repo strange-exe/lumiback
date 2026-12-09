@@ -1,4 +1,5 @@
 import { api, ApiError, detailOf, problemOf, SERVER_BUSY } from "@/lib/api";
+import { refusedNewFields } from "@/notify/plan";
 
 jest.mock("@/lib/config", () => ({ API_URL: "https://api.test" }));
 jest.mock("@/lib/session", () => ({
@@ -78,6 +79,27 @@ describe("api errors", () => {
     expect(failure).toBeInstanceOf(ApiError);
     expect(failure.detail).toBe("Outing not found");
     expect(failure.problem).toBeNull();
+  });
+
+  /**
+   * An API older than the app refuses a field it doesn't know, in the body main.py's
+   * validation handler sends (type, loc, msg). The app then retries as its earlier release did
+   * (push.ts, late-check.ts), so the error it gets must say exactly that and nothing wider.
+   */
+  it("lets the caller tell an unknown field apart from other refusals", async () => {
+    const refused = (type: string, msg: string): Promise<unknown> => {
+      fetchMock.mockResolvedValueOnce(
+        reply(422, { detail: [{ type, loc: ["body", "safety"], msg }] }),
+      );
+      return api("/devices/push-token", { method: "POST", body: {} }).catch((e: unknown) => e);
+    };
+    expect(
+      refusedNewFields(await refused("extra_forbidden", "Extra inputs are not permitted")),
+    ).toBe(true);
+    expect(refusedNewFields(await refused("bool_type", "Input should be a valid boolean"))).toBe(
+      false,
+    );
+    expect(refusedNewFields(new Error("Extra inputs are not permitted"))).toBe(false);
   });
 });
 

@@ -47,8 +47,9 @@ export default function NotificationSettings(): ReactNode {
   const c = useColors();
   const prefs = usePrefs();
   const { user } = useAuth();
+  const staff = isStaff(user?.role);
   // Return reminders and the hostel board are a student's switches (notificationSwitches).
-  const shown = notificationSwitches(!isStaff(user?.role));
+  const shown = notificationSwitches(!staff);
 
   const toggle = (key: Toggle, value: boolean): void => {
     haptic.tap();
@@ -59,7 +60,10 @@ export default function NotificationSettings(): ReactNode {
   return (
     <Screen edges={["bottom"]}>
       {/* Off for the whole app, or only the Safety alerts channel (Android's settings). */}
-      <NotificationProblemCard offBody="Android is blocking notifications from Lumiback, so none of the choices below can reach you." />
+      <NotificationProblemCard
+        staff={staff}
+        offBody="Android is blocking notifications from Lumiback, so none of the choices below can reach you."
+      />
 
       <Section footer="Changes apply straight away, on this phone.">
         {TOGGLES.filter((t) => shown.includes(t.key)).map((t) => (

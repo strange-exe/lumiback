@@ -6,9 +6,9 @@ off thinking it was a student's thing). draws_checks: the app draws the late che
 On my way and I'm safe buttons. Every phone registered so far runs an app without either, so
 both are false until it registers again.
 
-Revision ID: 0040
-Revises: 0039
-Create Date: 2026-12-07 12:00:00
+Revision ID: 0041
+Revises: 0040
+Create Date: 2026-12-07 16:00:00
 """
 
 from collections.abc import Sequence
@@ -16,8 +16,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0040"
-down_revision: str | Sequence[str] | None = "0039"
+revision: str = "0041"
+down_revision: str | Sequence[str] | None = "0040"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

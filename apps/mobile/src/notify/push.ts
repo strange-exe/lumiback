@@ -8,7 +8,7 @@ import { loadPrefs } from "@/lib/prefs";
 import { sessionGeneration } from "@/lib/session";
 import { loadViewAs } from "@/lib/view-as";
 import { ensureChannels } from "@/notify/channels";
-import { mutedChannels } from "@/notify/plan";
+import { mutedChannels, refusedNewFields } from "@/notify/plan";
 
 /**
  * Server push (follow requests, outing request decisions, and the "Are you OK?" alert at 30
@@ -51,17 +51,20 @@ async function register(): Promise<void> {
   );
   // This app draws the update announcement and the late check itself (update-task.ts), so the
   // server sends them data-only here and they keep their buttons with the app closed.
-  const body = {
-    token,
-    platform: "android",
-    muted,
-    draws_updates: true,
-    board: made,
-    safety: made,
-    draws_checks: true,
-  };
+  const earlier = { token, platform: "android", muted, draws_updates: true, board: made };
   const session = sessionGeneration();
-  await api("/devices/push-token", { method: "POST", body });
+  try {
+    await api("/devices/push-token", {
+      method: "POST",
+      body: { ...earlier, safety: made, draws_checks: true },
+    });
+  } catch (error) {
+    if (!refusedNewFields(error)) throw error;
+    // An API deployed before this app's release: register as the earlier app did, so the
+    // phone still gets its pushes (safety ones on "Return reminders", the late check drawn
+    // by Android) instead of none.
+    await api("/devices/push-token", { method: "POST", body: earlier });
+  }
   // Signed out (or someone else signed in) while this was on its way: not this phone's token now.
   if (sessionGeneration() !== session) return;
   await SecureStore.setItemAsync(KEY, token);

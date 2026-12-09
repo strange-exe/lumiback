@@ -369,11 +369,12 @@ export function lateAnswerOutcome(
     };
   }
   if (status === 404 || status === 409) {
-    // Back already, or the alert was for an earlier trip.
+    // Back already (404), the alert was for an earlier trip (409), or the student moved their
+    // return time later after it arrived (409 "You're not late yet."): one sentence for all.
     return {
       kind: "moot",
       title: "No answer needed",
-      body: "That alert is for a trip that has ended. Open Lumiback to check.",
+      body: "Your trip has ended or its return time has changed. Open Lumiback to check.",
     };
   }
   if (status === 401) {
@@ -396,17 +397,31 @@ export type NotificationProblem = "ask" | "blocked" | "safety-off" | null;
 /**
  * "ask": notifications are off and Android can still ask; "blocked": off, and only Android's
  * settings can turn them on; "safety-off": allowed, but the Safety alerts channel is off.
+ *
+ * `status` decides, not `granted`: on Android 13+ the permission can stay granted while the
+ * app's notifications are switched off in Android's settings, and expo-notifications 57.0.26
+ * then says status "denied" with granted still true. Asking again shows no prompt then (the
+ * permission is held), so only Android's settings can help.
  */
 export function notificationProblem(
-  permission: { granted: boolean; canAskAgain: boolean },
+  permission: { granted: boolean; canAskAgain: boolean; status: string },
   safetyOff: boolean,
 ): NotificationProblem {
-  if (!permission.granted) return permission.canAskAgain ? "ask" : "blocked";
+  if (permission.status !== "granted") {
+    return !permission.granted && permission.canAskAgain ? "ask" : "blocked";
+  }
   return safetyOff ? "safety-off" : null;
 }
 
-/** Today's warning card for a problem: what can't reach them, and the action that fixes it. */
-export function problemNotice(problem: Exclude<NotificationProblem, null>): {
+/**
+ * The warning card for a problem: what can't reach them, and the action that fixes it. Staff
+ * never get a late check: on their phones Safety alerts bring escalations, Help and call
+ * requests.
+ */
+export function problemNotice(
+  problem: Exclude<NotificationProblem, null>,
+  staff: boolean,
+): {
   title: string;
   body: string;
   action: string;
@@ -414,15 +429,30 @@ export function problemNotice(problem: Exclude<NotificationProblem, null>): {
   if (problem === "safety-off") {
     return {
       title: "Safety alerts are off",
-      body: "Android is hiding Lumiback's safety alerts, so the \"are you OK?\" check can't reach you if you're late.",
+      body: staff
+        ? "Android is hiding Lumiback's safety alerts, so escalations, Help and call requests from students can't reach you."
+        : "Android is hiding Lumiback's safety alerts, so the \"are you OK?\" check can't reach you if you're late.",
       action: "Open Android settings",
     };
   }
   return {
     title: "Notifications are off",
-    body: "You won't get return reminders or the \"are you OK?\" check if you're late. With no answer, the hostel office may call you or your emergency contact.",
+    body: staff
+      ? "You won't get escalations, Help or call requests from students."
+      : "You won't get return reminders or the \"are you OK?\" check if you're late. With no answer, the hostel office may call you or your emergency contact.",
     action: problem === "ask" ? "Allow notifications" : "Open Android settings",
   };
+}
+
+/**
+ * A server older than this app refused a field it doesn't know yet (422 extra_forbidden, whose
+ * message the API passes on as the detail). The OTA can reach phones before the API it needs
+ * is deployed: the caller then sends what the earlier app sent. Any other refusal is final.
+ */
+export function refusedNewFields(error: unknown): boolean {
+  return (
+    isRecord(error) && error.status === 422 && error.detail === "Extra inputs are not permitted"
+  );
 }
 
 /** Server push channels (match the Android channels and backend PushMessage.channel). */
