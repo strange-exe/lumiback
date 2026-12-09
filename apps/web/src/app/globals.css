@@ -986,7 +986,8 @@ body:has(input[data-bulk]:checked) main {
     color-scheme: light;
   }
 
-  header,
+  /* The office's top bar only: a card's <header> holds its heading and status. */
+  .office-header,
   nav,
   form,
   button,
@@ -1007,7 +1008,8 @@ body:has(input[data-bulk]:checked) main {
     animation: none;
   }
 
-  thead {
+  /* Tables that are tables at every width; the register's is cards below md (A4 portrait). */
+  table:not(.block) thead {
     display: table-header-group;
   }
   tr,

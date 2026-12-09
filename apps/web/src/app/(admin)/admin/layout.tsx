@@ -34,7 +34,7 @@ export default async function AdminLayout({
     <>
       {viewingAs ? <ViewAsBanner role={viewingAs} /> : null}
       <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-4 sm:px-6">
-        <header className="flex flex-col gap-3 border-b border-line py-4">
+        <header className="office-header flex flex-col gap-3 border-b border-line py-4">
           {/* One row whenever it fits. Below sm nothing shrinks, so wider text (text spacing, a
               bigger default font) wraps the actions under the name instead of off the screen;
               from sm the signed-in name truncates instead, so the row never wraps there. */}
