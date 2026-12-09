@@ -32,6 +32,12 @@ const ZERO_STATE = [
   "Students' asks and return times to fix",
 ];
 
+/** A row is read as "title, detail": does this element's spoken name start with the title? */
+const named = (n: ReactTestInstance, title: string): boolean => {
+  const label = n.props.accessibilityLabel;
+  return typeof label === "string" && (label === title || label.startsWith(`${title}, `));
+};
+
 function render(props: Parameters<typeof OfficeHome>[0]): ReactTestRenderer {
   let tree: ReactTestRenderer | undefined;
   act(() => {
@@ -139,9 +145,7 @@ describe("OfficeHome", () => {
     const press = (label: string): void => {
       const [row] = tree.root.findAll(
         (n) =>
-          typeof n.type !== "string" &&
-          n.props.accessibilityLabel === label &&
-          typeof n.props.onPress === "function",
+          typeof n.type !== "string" && named(n, label) && typeof n.props.onPress === "function",
       );
       const onPress = row?.props.onPress as (() => void) | undefined;
       if (!onPress) throw new Error(`No row named ${label}`);
@@ -184,7 +188,7 @@ describe("OfficeHome", () => {
       const [row] = tree.root.findAll(
         (n) =>
           typeof n.type !== "string" &&
-          n.props.accessibilityLabel === "Post to the hostel board" &&
+          named(n, "Post to the hostel board") &&
           typeof n.props.onPress === "function",
       );
       act(() => (row!.props.onPress as () => void)());
@@ -215,7 +219,7 @@ describe("OfficeHome", () => {
     const [row] = tree.root.findAll(
       (n) =>
         typeof n.type !== "string" &&
-        n.props.accessibilityLabel === "Post to the hostel board" &&
+        named(n, "Post to the hostel board") &&
         typeof n.props.onPress === "function",
     );
     act(() => (row!.props.onPress as () => void)());

@@ -35,7 +35,6 @@ from app.models import (
     Outing,
     OutingCorrection,
     OutingRequest,
-    PasswordReset,
     PendingRegistration,
     RequestStatus,
     SessionStatus,
@@ -112,9 +111,8 @@ async def deactivate(session: AsyncSession, staff: Staff, user_id: uuid.UUID) ->
     # Escalations they said "I'm on it" to: nobody is any more, so the follow-up goes on.
     await clear_lapsed_claims(session)
     await sign_out_everywhere(session, target.id, now)  # tokens and push tokens
-    # And no way back in: a set-password link or reset code already out dies too.
+    # And no way back in: a set-password link already out dies too.
     await session.execute(delete(AccountLink).where(AccountLink.user_id == target.id))
-    await session.execute(delete(PasswordReset).where(PasswordReset.user_id == target.id))
     live = list(
         await session.scalars(
             select(ShareSession.id).where(
@@ -182,10 +180,9 @@ async def edit(
         # opened under the old address must not outlive it.
         await sign_out_everywhere(session, target.id)
         target.email = changes.email
-        # A set-password link (or reset code) went to the old address, and whoever reads that
-        # inbox could still use it: they die with it.
+        # A set-password link went to the old address, and whoever reads that inbox could
+        # still use it: it dies with it.
         await session.execute(delete(AccountLink).where(AccountLink.user_id == target.id))
-        await session.execute(delete(PasswordReset).where(PasswordReset.user_id == target.id))
         # So does the password: whoever set it may have done so through the old inbox (a
         # mistyped or someone else's address). The new address gets a set-password link
         # (the caller emails it after the commit), as an admin reset does (owner, 2026-11-08).

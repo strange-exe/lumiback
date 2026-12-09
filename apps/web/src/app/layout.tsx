@@ -4,17 +4,23 @@ import type { ReactNode } from "react";
 import { shareApi } from "@/features/share/api";
 import { LiveBar } from "@/features/share/components/LiveBar";
 import { ShareProvider } from "@/features/share/ShareProvider";
+import { SITE_URL } from "@/lib/config";
 import { fontVariables } from "@/lib/fonts";
 import { accessToken } from "@/lib/session";
+import { OPEN_GRAPH_BASE } from "@/lib/site";
 import { themeColor } from "@/lib/theme";
 import { currentTheme } from "@/lib/theme-server";
 
 import "./globals.css";
 
 export const metadata: Metadata = {
+  // Link previews (WhatsApp, Slack) need full URLs: og:image and og:url resolve against this.
+  metadataBase: new URL(SITE_URL),
   title: { default: "Lumiback", template: "%s · Lumiback" },
   description:
     "Tap out at the gate or log your trip; your hostel's rules set when you're due back. Share your live location only with people you approve.",
+  openGraph: OPEN_GRAPH_BASE,
+  twitter: { card: "summary_large_image" },
   applicationName: "Lumiback",
   // Installed on iOS: open full-screen with the page colour behind the status bar.
   appleWebApp: { capable: true, title: "Lumiback", statusBarStyle: "default" },
@@ -33,9 +39,9 @@ export async function generateViewport(): Promise<Viewport> {
  * to here (see ShareProvider and send-here.ts).
  *
  * The colour theme comes from this browser's cookie, set on the server: the first paint is
- * already in that theme, with no script (the CSP allows none inline) and no flash. Every route
- * renders per request anyway (the session cookie above), so reading one more cookie changes
- * nothing about caching.
+ * already in that theme, with no script (the CSP runs only Next's own nonced scripts, see
+ * proxy.ts) and no flash. Every route renders per request anyway (the session cookie above),
+ * which the CSP's per-request nonce needs too, so reading one more cookie changes nothing.
  */
 export default async function RootLayout({
   children,

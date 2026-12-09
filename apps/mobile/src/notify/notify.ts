@@ -18,6 +18,7 @@ import {
   RETURN_SOON,
   returnReminders,
   sendProblemNotice,
+  SIGNED_OUT_SHARING,
   tapTarget,
   type NotificationRoute,
 } from "@/notify/plan";
@@ -143,6 +144,15 @@ export async function notifySendProblem(problem: "clock" | "refused"): Promise<v
     ...sendProblemNotice(problem),
     data: { url: "/live" } satisfies NotificationData,
   });
+}
+
+/**
+ * The server ended the sign-in while this phone was sharing, and sharing stopped. Whatever the
+ * switches say, like a send problem: the student must know their location went quiet. No
+ * route of its own: a tap opens Today, which sends a signed-out student to sign-in (and why).
+ */
+export async function notifySignedOutSharing(): Promise<void> {
+  return show(CHANNELS.status, { ...SIGNED_OUT_SHARING });
 }
 
 /**

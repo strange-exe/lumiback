@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { IpTrust } from "@/lib/client-ip";
+import { siteOrigin } from "@/lib/site";
 
 /** Read once, fail loudly: a missing backend URL must never fall back to a default. */
 function requireBackendUrl(): string {
@@ -16,6 +17,8 @@ function requireBackendUrl(): string {
 }
 
 export const BACKEND_URL = requireBackendUrl();
+/** The site's public origin (link previews, robots.txt, sitemap); the deployed one if unset. */
+export const SITE_URL = siteOrigin(process.env.WEB_URL);
 export const IS_PRODUCTION = process.env.NODE_ENV === "production";
 
 /** Where the visitor's IP comes from (see client-ip.ts). Both unset in local development. */

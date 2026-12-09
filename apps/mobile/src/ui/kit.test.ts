@@ -11,7 +11,16 @@ import {
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
 import { setPrefs } from "@/lib/prefs";
-import { Button, chipColours, Field, Row, Section, StatusChip } from "@/ui/kit";
+import {
+  Button,
+  chipColours,
+  Field,
+  LoadingCard,
+  LoadingRows,
+  Row,
+  Section,
+  StatusChip,
+} from "@/ui/kit";
 import { palettes } from "@/ui/theme";
 
 jest.mock("@expo/vector-icons/Ionicons", () => () => null);
@@ -236,5 +245,144 @@ describe("button icons", () => {
       expect(root.find((n) => n.props.name === "copy-outline").props.size).toBe(18);
       act(() => tree?.unmount());
     }
+  });
+});
+
+describe("button labels at large font sizes", () => {
+  it("wrap a long label instead of cutting it off", async () => {
+    const label = "Back to Follow someone";
+    const root = await render(createElement(Button, { label, onPress: jest.fn() }));
+    const words = root.find((n) => n.type === Text && n.props.children === label);
+    // An ellipsis loses the words; a second line keeps them (font scale 2.0 on a 360 dp phone).
+    expect(words.props.numberOfLines).toBeUndefined();
+    expect(StyleSheet.flatten(words.props.style as TextStyle).textAlign).toBe("center");
+    expect(StyleSheet.flatten(words.props.style as TextStyle).flexShrink).toBe(1);
+  });
+});
+
+/** The pressable that reaches Android's accessibility tree (inside the Row element). */
+const pressable = (root: ReactTestInstance, role: string): ReactTestInstance[] =>
+  root.findAll(
+    (n) =>
+      n.type !== Row && n.props.accessibilityRole === role && typeof n.props.onPress === "function",
+    { deep: false },
+  );
+
+describe("rows for screen readers", () => {
+  it("read the detail line with the title", async () => {
+    const root = await render(
+      createElement(Row, {
+        title: "Notifications",
+        detail: "Blocked in Android settings",
+        onPress: jest.fn(),
+      }),
+    );
+    const [row] = pressable(root, "button");
+    expect(row!.props.accessibilityLabel).toBe("Notifications, Blocked in Android settings");
+  });
+
+  it("keep a caller's own label, and a title alone when there's no detail", async () => {
+    const root = await render(
+      createElement(View, null, [
+        createElement(Row, { key: 1, title: "Help", onPress: jest.fn() }),
+        createElement(Row, {
+          key: 2,
+          title: "Email support",
+          detail: "help@lumiback.app",
+          accessibilityLabel: "Email Lumiback support",
+          onPress: jest.fn(),
+        }),
+      ]),
+    );
+    expect(pressable(root, "button").map((n) => n.props.accessibilityLabel)).toEqual([
+      "Help",
+      "Email Lumiback support",
+    ]);
+  });
+
+  it("make a row with a switch one switch element that says on or off", async () => {
+    const root = await render(
+      createElement(Row, {
+        title: "Hostel board",
+        detail: "New posts from your hostel office.",
+        accessibilityRole: "switch",
+        selected: false,
+        onPress: jest.fn(),
+      }),
+    );
+    const [row, ...more] = pressable(root, "switch");
+    expect(more).toHaveLength(0);
+    expect(row!.props.accessibilityState).toEqual({ checked: false });
+    expect(row!.props.accessibilityLabel).toBe("Hostel board, New posts from your hostel office.");
+  });
+});
+
+describe("field errors", () => {
+  it("draw the box in the danger colour and say what's wrong under it, in place of the hint", async () => {
+    const c = palettes["gate/light"];
+    const root = await render(
+      createElement(Field, {
+        label: "Full name",
+        hint: "As on your ID card.",
+        error: "Enter your full name.",
+      }),
+    );
+    const box = root.find((n) => n.type === View && flat(n).minHeight === 52);
+    expect(flat(box).borderColor).toBe(c.danger);
+    const message = root.find(
+      (n) => n.type === Text && n.props.children === "Enter your full name.",
+    );
+    expect(StyleSheet.flatten(message.props.style as TextStyle).color).toBe(c.danger);
+    // Announced when it appears, and read again with the field when it's focused.
+    expect(message.props.accessibilityLiveRegion).toBe("polite");
+    const input = root.findAllByType(TextInput)[0]!;
+    expect(input.props.accessibilityHint).toBe("Enter your full name.");
+    expect(
+      root.findAll((n) => n.type === Text && n.props.children === "As on your ID card."),
+    ).toEqual([]);
+  });
+
+  it("leave the announcing to the field when the form moves focus to it", async () => {
+    // The focused field reads its label and the error (its hint); a live region on top would
+    // make TalkBack say the same problem twice.
+    const root = await render(
+      createElement(Field, { label: "Full name", error: "Enter your full name.", announce: false }),
+    );
+    const message = root.find(
+      (n) => n.type === Text && n.props.children === "Enter your full name.",
+    );
+    expect(message.props.accessibilityLiveRegion).toBeUndefined();
+    expect(root.findAllByType(TextInput)[0]!.props.accessibilityHint).toBe("Enter your full name.");
+  });
+
+  it("go back to the hint and the field colour once fixed", async () => {
+    const c = palettes["gate/light"];
+    const root = await render(
+      createElement(Field, { label: "Full name", hint: "As on your ID card." }),
+    );
+    const box = root.find((n) => n.type === View && flat(n).minHeight === 52);
+    expect(flat(box).borderColor).toBe(c.field);
+    expect(root.findAllByType(TextInput)[0]!.props.accessibilityHint).toBe("As on your ID card.");
+  });
+});
+
+describe("loading placeholders", () => {
+  it("say Loading once, politely, and draw rows shaped like the coming list", async () => {
+    const root = await render(createElement(LoadingRows, { count: 2 }));
+    const [box, ...more] = root.findAll((n) => n.props.accessibilityLabel === "Loading", {
+      deep: false,
+    });
+    expect(more).toHaveLength(0);
+    expect(box!.props.accessible).toBe(true);
+    expect(box!.props.accessibilityLiveRegion).toBe("polite");
+    expect(root.findAll((n) => n.props.testID === "bone-row", { deep: false })).toHaveLength(2);
+  });
+
+  it("draw a card with a map-sized block for a live share", async () => {
+    const root = await render(createElement(LoadingCard, { map: true }));
+    expect(
+      root.findAll((n) => n.props.accessibilityLabel === "Loading", { deep: false }),
+    ).toHaveLength(1);
+    expect(root.findAll((n) => n.props.testID === "bone-map", { deep: false })).toHaveLength(1);
   });
 });

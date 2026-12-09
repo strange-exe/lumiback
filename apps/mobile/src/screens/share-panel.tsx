@@ -33,6 +33,7 @@ import {
   FormError,
   Heading,
   LoadFailed,
+  LoadingCard,
   Notice,
   Screen,
   Section,
@@ -160,7 +161,9 @@ export function SharePanel({ header }: { header: ReactNode }): ReactNode {
       }
     >
       {header}
-      {loading ? null : data?.active ? (
+      {loading ? (
+        <LoadingCard map />
+      ) : data?.active ? (
         // keyed: a join code belongs to one share and is dropped when the share changes
         <Live
           key={data.active.id}

@@ -293,8 +293,19 @@ export interface FormState {
    * Never includes passwords.
    */
   fields?: Record<string, string>;
+  /** Forgot password only: the address a link was sent to (kept here, never in the URL). */
+  sentTo?: string | null;
   /** Sign-up only: the address a code was sent to, so the page asks for it next. */
   registered?: string | null;
+  /** The code was right but signing straight in was refused for now: sign in to continue. */
+  verified?: string | null;
+  /** Sign-in only: the address is waiting for its code (kept here, never in the URL). */
+  unverified?: string | null;
+  /**
+   * Which field the API's refusal is about (lib/field-errors.ts), and the sentence for it, so
+   * the form can mark that input invalid and show the message under it.
+   */
+  fieldErrors?: Record<string, string>;
 }
 
 // ---------- admin ----------

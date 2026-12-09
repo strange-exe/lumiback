@@ -1,10 +1,8 @@
 "use server";
 
-import { redirect } from "next/navigation";
-
 import { ApiError, callBackend } from "@/lib/backend";
 import { isUuid } from "@/lib/route";
-import { accessToken } from "@/lib/session";
+import { accessToken, redirectToSignIn } from "@/lib/session";
 import type { JoinCode, ShareSession } from "@/lib/types";
 
 /** What the share screen gets back: fresh data, or a message it can show as is. */
@@ -14,12 +12,12 @@ const DURATIONS = new Set([60, 120, 240]); // tab shares last at most 4 h (backe
 
 async function call<T>(path: string, body?: unknown): Promise<Result<T>> {
   const token = await accessToken();
-  if (!token) redirect("/sign-in");
+  if (!token) return redirectToSignIn();
   try {
     return { ok: true, data: await callBackend<T>(path, { method: "POST", token, body }) };
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 401) redirect("/sign-in");
+      if (error.status === 401) return redirectToSignIn();
       return { ok: false, error: error.detail };
     }
     throw error;
