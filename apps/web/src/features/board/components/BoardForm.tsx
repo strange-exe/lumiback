@@ -31,6 +31,7 @@ import {
   type BoardTargetsBody,
   type DraftText,
 } from "@/features/board/board";
+import { formContent, keyFor, REQUEST_KEY_FIELD, type HeldKey } from "@/lib/request-key";
 import type {
   BoardCategory,
   BoardDraft,
@@ -145,10 +146,17 @@ export function BoardForm({
     latest.current = { title, body, targets, expiresChosen };
   }, [title, body, targets, expiresChosen]);
 
+  // One id per post, kept while what is posted stays the same and until it succeeds: a retry
+  // after a lost answer posts (and notifies every student) once, and an edited title, text,
+  // hostels or expiry is a new post (lib/request-key.ts).
+  const requestKey = useRef<HeldKey | null>(null);
   const [state, act, posting] = useActionState(async (previous: FormState, form: FormData) => {
+    requestKey.current = keyFor(requestKey.current, formContent(form));
+    if (requestKey.current) form.set(REQUEST_KEY_FIELD, requestKey.current.key);
     const result = await postToBoard(previous, form);
     setPostError(result.error);
     if (result.notice) {
+      requestKey.current = null;
       confirm.current?.close();
       setTitle("");
       setBody("");

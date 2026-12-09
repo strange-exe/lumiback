@@ -289,12 +289,15 @@ export function Button({
   accessibilityLabel,
   icon,
   iconSize = 18,
+  disabled = false,
 }: {
   label: string;
   onPress: () => void;
   variant?: Variant;
   busy?: boolean;
   busyLabel?: string;
+  /** Not available yet (e.g. a resend's short wait); say why next to it. */
+  disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   /** An icon before the label, drawn in the label's colour (so the two never drift apart). */
@@ -318,9 +321,9 @@ export function Button({
   return (
     <Press
       onPress={onPress}
-      disabled={busy}
+      disabled={busy || disabled}
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ busy }}
+      accessibilityState={{ busy, disabled }}
       style={[
         {
           minHeight: 52,
@@ -336,7 +339,7 @@ export function Button({
           alignItems: "center",
           justifyContent: "center",
           gap: space(2),
-          opacity: busy ? 0.75 : 1,
+          opacity: busy || disabled ? 0.75 : 1,
         },
         style,
       ]}

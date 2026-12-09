@@ -9,6 +9,8 @@ import { SubmitButton } from "@/components/ui/SubmitButton";
 import { useFocusInvalid } from "@/components/ui/use-focus-invalid";
 import { resendCode, verifyEmail } from "@/features/auth/actions";
 import { forgetWhenDone, handEmail, takeEmail } from "@/features/auth/email-handoff";
+import { cooldownText } from "@/features/auth/resend-cooldown";
+import { useResendCooldown } from "@/features/auth/use-resend-cooldown";
 import { SIGN_UP_AGAIN_CODES, verifyErrorText } from "@/features/auth/verify-request";
 import { formLevelError } from "@/lib/field-errors";
 import type { FormState } from "@/lib/types";
@@ -64,6 +66,7 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
   // "Send a new code" is a second button in the same form, with the Server Action as its own
   // formAction: it sends the email field above it, also before (or without) the page's scripts.
   const [resent, resend] = useActionState<FormState, FormData>(resendCode, INITIAL);
+  const wait = useResendCooldown(resent, INITIAL);
   useFocusInvalid(form, state.fieldErrors);
   useEffect(() => {
     if (email) return;
@@ -140,12 +143,22 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
           Verify email
         </SubmitButton>
         <div className="mt-2 flex flex-col items-center gap-1">
-          <SubmitButton formAction={resend} variant="quiet" pendingLabel="Sending…">
+          <SubmitButton
+            formAction={resend}
+            variant="quiet"
+            blocked={wait > 0}
+            pendingLabel="Sending…"
+          >
             Send a new code
           </SubmitButton>
-          <p role="status" className="min-h-5 text-sm text-muted">
+          <p
+            role="status"
+            className={`min-h-5 text-center text-sm ${resent.error ? "font-bold text-danger" : "text-muted"}`}
+          >
             {resent.error ?? resent.notice ?? ""}
           </p>
+          {/* Not a live region: it changes every second. */}
+          <p className="min-h-5 text-sm text-muted">{cooldownText(wait)}</p>
         </div>
       </form>
     </div>

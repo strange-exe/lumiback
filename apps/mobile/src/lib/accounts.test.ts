@@ -367,9 +367,9 @@ describe("signInRefusal", () => {
   });
 
   it("a network-wide limit is only a message: a reset wouldn't lift it", () => {
-    expect(signInRefusal(429, "Too many attempts. Try again later.")).toEqual({
+    expect(signInRefusal(429, "Too many attempts. Try again in 15 minutes.")).toEqual({
       verify: false,
-      message: "Too many attempts. Try again later.",
+      message: "Too many attempts. Try again in 15 minutes.",
     });
   });
 });

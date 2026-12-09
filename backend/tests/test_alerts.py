@@ -9,6 +9,7 @@ of A never sees or touches anything of B's, and the other way round.
 import asyncio
 import json
 import time
+import uuid
 
 import httpx
 import pytest
@@ -545,7 +546,8 @@ def test_a_claim_stops_the_re_alerts(client, db, push, office, anna):
     opened_ago(db, 45)
     assert run_sweep(client).followed_up == 0
     assert push.outbox == []
-    assert len(audit(db, "escalation:claim")) == 1
+    # Named as other student actions are (email, then who), so searching for Anna finds it.
+    assert audit(db, "escalation:claim") == [("anna@geu.ac.in (Anna)",)]
     # Claiming again is a no-op; someone else's claim stays theirs.
     assert client.post(f"/admin/escalations/{e_id}/claim", headers=office["A"]).status_code == 204
     assert len(audit(db, "escalation:claim")) == 1
@@ -564,7 +566,7 @@ def test_a_released_claim_starts_the_re_alerts_again(
     assert r.status_code == 409
     r = client.delete(f"/admin/escalations/{e_id}/claim", headers=office["head"])
     assert r.status_code == 204
-    assert audit(db, "escalation:release") == [(str(e_id),)]
+    assert audit(db, "escalation:release") == [("anna@geu.ac.in (Anna)",)]
     [e] = client.get("/admin/escalations", headers=office["A"]).json()
     assert e["claimed_by"] is None
 
@@ -587,6 +589,8 @@ def test_students_cannot_follow_up(client, db, push, office, anna):
 
 def test_a_logged_call_is_listed_and_claims_it(client, db, push, office, anna):
     e_id = escalate(client, db, push, anna)
+    db.execute(text("UPDATE users SET roll_no = '2510370' WHERE email = 'anna@geu.ac.in'"))
+    db.commit()
     r = client.post(
         f"/admin/escalations/{e_id}/calls",
         json={"outcome": "reached_contact", "note": "  Mother says she is on the way  "},
@@ -615,6 +619,39 @@ def test_a_logged_call_is_listed_and_claims_it(client, db, push, office, anna):
     )
     assert (r.status_code, r.json()["detail"]) == (409, "This was already handled")
     assert client.post(f"/admin/escalations/{e_id}/claim", headers=office["A"]).status_code == 409
+    anna_is = "anna@geu.ac.in (Anna, 2510370)"
+    assert audit(db, "escalation:call") == [
+        (f"reached_contact: {anna_is}",),
+        (f"no_answer: {anna_is}",),
+    ]
+    assert audit(db, "escalation:resolve") == [(anna_is,)]
+
+
+def test_a_logged_call_keeps_its_outcome_in_the_log_with_a_long_name(
+    client, db, push, office, anna
+):
+    """The log's target is cut at 160 characters: the outcome (the entry's only new fact)
+    comes first, and a long name is shortened, so the email and roll number stay too."""
+    e_id = escalate(client, db, push, anna)
+    email = "a" * 26 + "@geu.ac.in"  # 17 + 36 + 2 + 100 + 10 = 165: the name must give way
+    db.execute(
+        text(
+            "UPDATE users SET name = :n, roll_no = '2510370', email = :e"
+            " WHERE email = 'anna@geu.ac.in'"
+        ),
+        {"n": "N" * 100, "e": email},
+    )
+    db.commit()
+    r = client.post(
+        f"/admin/escalations/{e_id}/calls",
+        json={"outcome": "reached_contact"},
+        headers=office["A"],
+    )
+    assert r.status_code == 201, r.text
+    [(target,)] = audit(db, "escalation:call")
+    assert target.startswith(f"reached_contact: {email} (NNN")
+    assert target.endswith(", 2510370)")
+    assert len(target) <= 160
 
 
 def test_follow_up_is_read_only_while_viewing_as(client, db, push, office, anna):
@@ -811,6 +848,49 @@ def test_a_warden_sends_a_notice_to_their_hostels_students_who_are_out(
         assert r.status_code == 422
 
 
+def test_a_retried_notice_with_the_same_key_goes_out_once(client, db, push, office, hostels, anna):
+    go_out(client, anna)
+    headers = {**office["A"], "Idempotency-Key": str(uuid.uuid4())}
+    body = {"message": "The gate closes at 9 tonight"}
+    first = client.post("/admin/notices", json=body, headers=headers)
+    again = client.post("/admin/notices", json=body, headers=headers)
+    assert (
+        (first.status_code, first.json())
+        == (again.status_code, again.json())
+        == (
+            200,
+            {"sent": 1},
+        )
+    )
+    assert len(sent_to(push, ANNA)) == 1
+    assert len(audit(db, "notice:send")) == 1
+    bad = client.post(
+        "/admin/notices", json=body, headers={**office["A"], "Idempotency-Key": "again"}
+    )
+    assert bad.status_code == 422
+    assert len(sent_to(push, ANNA)) == 1
+
+
+def test_the_same_key_with_a_changed_notice_is_refused_not_replayed(
+    client, db, push, office, hostels, anna
+):
+    """The first answer was lost, then the warden turned on Recall: replaying "Sent to 1"
+    would hide that no recall went out. Like Stripe, a reused key with other content is a 422."""
+    go_out(client, anna)
+    headers = {**office["A"], "Idempotency-Key": str(uuid.uuid4())}
+    first = client.post("/admin/notices", json={"message": "Gate at 9"}, headers=headers)
+    assert first.status_code == 200
+    for changed in ({"message": "Gate at 9", "recall": True}, {"message": "Gate at 8"}):
+        r = client.post("/admin/notices", json=changed, headers=headers)
+        assert r.status_code == 422, r.text
+        assert "Idempotency-Key" in r.json()["detail"]
+    assert len(sent_to(push, ANNA)) == 1
+    assert len(audit(db, "notice:send")) == 1
+    # The same content still gets the first answer back.
+    again = client.post("/admin/notices", json={"message": "Gate at 9"}, headers=headers)
+    assert (again.status_code, again.json()) == (200, first.json())
+
+
 def test_a_head_warden_recalls_every_student_who_is_out(
     client, db, push, office, hostels, anna, bina
 ):
@@ -967,7 +1047,7 @@ def test_the_office_sees_and_handles_help_in_its_hostels_only(client, db, push, 
     assert client.get("/admin/help", headers=office["A"]).json() == []
     [h] = client.get("/admin/help", params={"state": "all"}, headers=office["A"]).json()
     assert (h["handled_by"], h["note"]) == ("Warden A", "Called")
-    assert audit(db, "help:handle") == [(h["id"],)]
+    assert audit(db, "help:handle") == [("anna@geu.ac.in (Anna)",)]
 
 
 def test_help_is_rate_limited_and_works_without_a_location(client, db, push, office, anna):

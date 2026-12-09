@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState, useId, type ReactNode } from "react";
+import { useActionState, useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 
 import { FormError } from "@/components/ui/Field";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { sendNotice } from "@/features/admin/alert-actions";
 import { MAX_SHORT_TEXT } from "@/features/admin/alerts";
+import { formContent, keyFor, REQUEST_KEY_FIELD, type HeldKey } from "@/lib/request-key";
 import type { FormState } from "@/lib/types";
 
 const EMPTY: FormState = { error: null };
@@ -17,7 +18,25 @@ const EMPTY: FormState = { error: null };
  * one hostel; the API keeps it to the sender's own.
  */
 export function NoticeForm({ hostels }: { hostels: { id: string; name: string }[] }): ReactNode {
+  // The server action itself is the form's action, so the form still sends before the page's
+  // scripts load (then without a key, as before). Once they have, a hidden field carries one
+  // id per notice, kept while the content is unchanged and until it is sent: a retry after a
+  // lost answer notifies the students once, and turning on Recall or editing makes it a new
+  // notice (lib/request-key.ts).
   const [state, action] = useActionState(sendNotice, EMPTY);
+  const formRef = useRef<HTMLFormElement>(null);
+  const keyField = useRef<HTMLInputElement>(null);
+  const held = useRef<HeldKey | null>(null);
+  const refreshKey = useCallback((): void => {
+    const form = formRef.current;
+    if (form === null || keyField.current === null) return;
+    held.current = keyFor(held.current, formContent(new FormData(form)));
+    keyField.current.value = held.current?.key ?? "";
+  }, []);
+  useEffect(() => {
+    if (state.notice) held.current = null; // sent: the next notice is a new one
+    refreshKey();
+  }, [state, refreshKey]);
   const id = useId();
   const input =
     "min-h-12 rounded-control border border-line bg-page px-4 text-ink focus:border-focus focus:outline-none";
@@ -35,7 +54,8 @@ export function NoticeForm({ hostels }: { hostels: { id: string; name: string }[
           hostel board. It is recorded in the audit log.
         </p>
       </div>
-      <form action={action} className="flex flex-col gap-4">
+      <form ref={formRef} action={action} onChange={refreshKey} className="flex flex-col gap-4">
+        <input ref={keyField} type="hidden" name={REQUEST_KEY_FIELD} defaultValue="" />
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-message`} className="text-sm font-bold text-ink">
             Message

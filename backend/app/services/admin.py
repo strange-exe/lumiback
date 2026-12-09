@@ -13,12 +13,13 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import case, delete, func, or_, select, tuple_
+from sqlalchemy import case, delete, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.models import (
     AdminAudit,
+    CorrectionKind,
     Escalation,
     Gate,
     GateScan,
@@ -78,8 +79,30 @@ def ist_midnight(now: datetime) -> datetime:
     return (datetime.combine(local.date(), time()) - IST).replace(tzinfo=UTC)
 
 
+AUDIT_TARGET_MAX = 160  # admin_audit.target's length: longer targets are cut there
+
+
 def audit(session: AsyncSession, actor: User, action: str, target: str) -> None:
-    session.add(AdminAudit(actor_id=actor.id, action=action, target=target[:160]))
+    session.add(AdminAudit(actor_id=actor.id, action=action, target=target[:AUDIT_TARGET_MAX]))
+
+
+def shorten(value: str, room: int) -> str:
+    """`value` in at most `room` characters (never under 4): cut, ending in "..."."""
+    room = max(room, 4)
+    return value if len(value) <= room else value[: room - 3] + "..."
+
+
+def fit_pair(a: str, b: str, room: int) -> tuple[str, str]:
+    """Two free-text values (a name before and after) shortened to share `room` characters:
+    a short one keeps its length and the other gets the rest."""
+    if len(a) + len(b) <= room:
+        return a, b
+    half = room // 2
+    if len(a) <= half:
+        return a, shorten(b, room - len(a))
+    if len(b) <= half:
+        return shorten(a, room - len(b)), b
+    return shorten(a, half), shorten(b, room - half)
 
 
 # The first word of every admin_audit action ("gate:create" -> "gate"): what the audit log
@@ -168,6 +191,49 @@ def student_name(o: Outing, u: User | None) -> str:
 
 def student_roll_no(o: Outing, u: User | None) -> str | None:
     return u.roll_no if u is not None else o.student_roll_no
+
+
+def person_label(
+    email: str | None, name: str, roll_no: str | None, room: int = AUDIT_TARGET_MAX
+) -> str:
+    """A student as an audit target: "anna@geu.ac.in (Anna, 2510370)". The email leads, as in
+    every other student action, so the audit search finds them by email, name or roll number.
+    A long name is shortened so the whole label fits in `room` characters."""
+
+    def label(n: str) -> str:
+        who = ", ".join(part for part in (n, roll_no) if part)
+        return f"{email} ({who})" if email else who
+
+    return label(shorten(name, len(name) - (len(label(name)) - room)))
+
+
+async def escalation_target(
+    session: AsyncSession, escalation_id: uuid.UUID, room: int = AUDIT_TARGET_MAX
+) -> str:
+    """The student an escalation is about (their id if it can't be found any more), in at most
+    `room` characters (person_label)."""
+    row = (
+        await session.execute(
+            select(Outing, User)
+            .join(Escalation, Escalation.outing_id == Outing.id)
+            .outerjoin(User, User.id == Outing.student_id)
+            .where(Escalation.id == escalation_id)
+        )
+    ).first()
+    if row is None:
+        return str(escalation_id)
+    o, u = row
+    return person_label(u.email if u else None, student_name(o, u), student_roll_no(o, u), room)
+
+
+async def help_target(session: AsyncSession, help_id: uuid.UUID) -> str:
+    """The student who asked for help (its id if it can't be found any more)."""
+    u = await session.scalar(
+        select(User)
+        .join(HelpRequest, HelpRequest.student_id == User.id)
+        .where(HelpRequest.id == help_id)
+    )
+    return person_label(u.email, u.name, u.roll_no) if u else str(help_id)
 
 
 async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
@@ -474,6 +540,25 @@ CSV_COLUMNS = (
     "Status",
     "Minutes late",
     "Approved form",
+    "Corrected by office",
+    "Originally recorded return (IST)",
+)
+CANCELLED_STATUS = "Cancelled (mistaken tap)"
+
+# Approved corrections of an outing (correlated: use inside a query over Outing). A cancelled
+# tap was no trip: Reports leaves it out, and the register marks it.
+_approved_fix = (OutingCorrection.outing_id == Outing.id) & (
+    OutingCorrection.status == RequestStatus.APPROVED
+)
+CORRECTED = exists().where(_approved_fix)
+CANCELLED = exists().where(_approved_fix, OutingCorrection.kind == CorrectionKind.CANCEL)
+# What the record said before the first approved change (none: it was still open then).
+ORIGINAL_RETURN = (
+    select(OutingCorrection.old_returned_at)
+    .where(_approved_fix)
+    .order_by(OutingCorrection.decided_at, OutingCorrection.created_at)
+    .limit(1)
+    .scalar_subquery()
 )
 # Excel opens a UTF-8 file without this mark as the PC's own code page, garbling names
 # written in other scripts.
@@ -503,12 +588,28 @@ def _csv_status(o: Outing, late: int, now: datetime) -> str:
             return "Out"
 
 
-async def outings_csv(session: AsyncSession, staff: Staff, start: date, end: date) -> str:
-    """The register for [start, end] (IST dates, inclusive), oldest first."""
+async def outings_csv(
+    session: AsyncSession,
+    staff: Staff,
+    start: date,
+    end: date,
+    hostel_id: uuid.UUID | None = None,
+) -> str:
+    """The register for [start, end] (IST dates, inclusive), oldest first, optionally for one
+    of the office's hostels (checked by the caller)."""
     since, until = ist_days(start, end)
     out_gate, in_gate = aliased(Gate), aliased(Gate)
-    rows = await session.execute(
-        select(Outing, User, out_gate.name, in_gate.name, Hostel.name)
+    query = (
+        select(
+            Outing,
+            User,
+            out_gate.name,
+            in_gate.name,
+            Hostel.name,
+            CORRECTED,
+            CANCELLED,
+            ORIGINAL_RETURN,
+        )
         .outerjoin(User, User.id == Outing.student_id)  # a deleted account's record too
         .outerjoin(out_gate, out_gate.id == Outing.out_gate_id)
         .outerjoin(in_gate, in_gate.id == Outing.in_gate_id)
@@ -516,14 +617,20 @@ async def outings_csv(session: AsyncSession, staff: Staff, start: date, end: dat
         .where(staff.covers(Outing.hostel_id), Outing.left_at >= since, Outing.left_at < until)
         .order_by(Outing.left_at)
     )
+    if hostel_id is not None:
+        query = query.where(Outing.hostel_id == hostel_id)
+    rows = await session.execute(query)
     buffer = io.StringIO()
     buffer.write(CSV_BOM)
     writer = csv.writer(buffer)
     writer.writerow(CSV_COLUMNS)
     now = datetime.now(UTC)
-    for o, u, out_name, in_name, hostel in rows:
+    for o, u, out_name, in_name, hostel, corrected, cancelled, original in rows:
         end_at = o.returned_at or now
         late = max(0, int((end_at - o.expected_return_at).total_seconds() // 60))
+        # A cancel closed the record at the time it started: no return, no lateness.
+        back = "" if cancelled else _ist(o.returned_at)
+        back_through = "" if cancelled else _safe(_through(o.in_via, in_name))
         # Spreadsheet formula injection: every text cell someone typed (name, roll number,
         # hostel, destination, gate names) is neutralised.
         writer.writerow(
@@ -536,11 +643,13 @@ async def outings_csv(session: AsyncSession, staff: Staff, start: date, end: dat
                 _ist(o.left_at),
                 _safe(_through(o.out_via, out_name)),
                 _ist(o.expected_return_at),
-                _ist(o.returned_at),
-                _safe(_through(o.in_via, in_name)),
-                _csv_status(o, late, now),
-                late,
+                back,
+                back_through,
+                CANCELLED_STATUS if cancelled else _csv_status(o, late, now),
+                "" if cancelled else late,
                 "Yes" if o.request_id is not None else "No",
+                "Yes" if corrected else "No",
+                _ist(original),
             ]
         )
     return buffer.getvalue()
@@ -893,6 +1002,10 @@ class NoHostels(Exception):
     """Refused: a warden needs at least one existing hostel."""
 
 
+def _role_words(role: UserRole) -> str:
+    return role.value.replace("_", " ")  # "head_warden" -> "head warden"
+
+
 async def set_role(
     session: AsyncSession,
     actor: User,
@@ -926,6 +1039,7 @@ async def set_role(
         )
         if sum(1 for a in admins if a.id != target.id and _can_sign_in(a)) < 1:
             raise LastAdmin
+    before = target.role
     target.role = role
     if leaves_hostel:
         target.hostel_id = None
@@ -938,11 +1052,9 @@ async def set_role(
         if wanted
         else []
     )
+    change = f"{target.email}: {_role_words(before)} -> {_role_words(role)}"
     audit(
-        session,
-        actor,
-        f"role:{role.value}",
-        f"{target.email} ({', '.join(names)})" if names else target.email,
+        session, actor, f"role:{role.value}", f"{change} ({', '.join(names)})" if names else change
     )
     await session.commit()
     return target

@@ -22,6 +22,8 @@ interface SubmitButtonProps {
   name?: string;
   value?: string;
   className?: string;
+  /** Not available yet (e.g. a resend's short wait): refuses presses, explained next to it. */
+  blocked?: boolean;
   /**
    * This button's own action, when its form holds more than one: it then says it is busy only
    * while that action runs. Give every button in such a form its own.
@@ -37,6 +39,7 @@ export function SubmitButton({
   name,
   value,
   className = "",
+  blocked = false,
   formAction,
 }: SubmitButtonProps): ReactNode {
   const status = useFormStatus();
@@ -47,12 +50,12 @@ export function SubmitButton({
       name={name}
       value={value}
       formAction={formAction}
-      aria-disabled={pending}
+      aria-disabled={pending || blocked}
       onClick={(event) => {
-        if (pending) event.preventDefault();
+        if (pending || blocked) event.preventDefault();
       }}
       className={`min-h-12 rounded-control px-5 text-base ${STYLES[variant]} ${
-        pending ? "cursor-progress opacity-75" : ""
+        pending ? "cursor-progress opacity-75" : blocked ? "cursor-not-allowed opacity-75" : ""
       } ${className}`}
     >
       <span aria-live="polite">{pending ? pendingLabel : children}</span>

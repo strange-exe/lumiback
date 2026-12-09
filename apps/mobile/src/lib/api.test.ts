@@ -52,8 +52,8 @@ describe("error details", () => {
     // A 429 without the API's body came from the hosting edge, not from the person's attempts.
     expect(detailOf({ detail: {} }, 429)).toBe(SERVER_BUSY);
     expect(detailOf(null, 429)).toBe(SERVER_BUSY);
-    expect(detailOf({ detail: "Too many attempts. Try again later." }, 429)).toBe(
-      "Too many attempts. Try again later.",
+    expect(detailOf({ detail: "Too many attempts. Try again in 15 minutes." }, 429)).toBe(
+      "Too many attempts. Try again in 15 minutes.",
     );
   });
 });

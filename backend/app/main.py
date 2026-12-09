@@ -52,7 +52,7 @@ from app.push import make_push_sender
 from app.realtime import Hub
 from app.security.breached import make_breach_checker
 from app.security.rate_limit import RateLimiter
-from app.services import error_reports, leaving
+from app.services import error_reports, idempotency, leaving
 
 HEALTH_CACHE_SECONDS = 5.0
 HEALTH_DB_TIMEOUT_SECONDS = 3.0  # the longest /health waits for the database's answer
@@ -212,6 +212,10 @@ def create_app(settings: Settings | None = None, *, start_jobs: bool = True) -> 
         # and tokens back into client logs. Return only where and why validation failed.
         errors = [{k: e[k] for k in ("type", "loc", "msg") if k in e} for e in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": errors})
+
+    @app.exception_handler(idempotency.KeyReused)
+    async def key_reused(_: Request, exc: idempotency.KeyReused) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": exc.detail})
 
     @app.get("/health")
     async def health(request: Request) -> JSONResponse:

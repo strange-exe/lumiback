@@ -10,6 +10,7 @@ from app.push import MemoryPushSender
 from app.services.gates import outing_is_stale
 from app.services.rules import IST
 from tests.helpers import GATE, create_gate, kiosk_qr, make_admin, set_rules, signup
+from tests.test_admin import read_csv
 from tests.test_wardens import student
 
 AT_GATE = {"lat": GATE["lat"], "lng": GATE["lng"], "accuracy_m": 8}
@@ -424,3 +425,91 @@ def test_todays_outing_is_closed_by_a_scan_without_asking(client, db, riya, gate
     r = scan(client, riya, gate, intent="out")  # ignored: nothing stale
     assert r.status_code == 200, r.text
     assert r.json()["direction"] == "in" and r.json()["outing"]["id"] == today["id"]
+
+
+# ---------- the register download shows corrections ----------
+
+
+def ist_today():
+    return datetime.now(IST).date()
+
+
+def register_csv(client, headers, **params) -> dict[str, dict]:
+    """{student name: that student's row} for the last two IST days."""
+    today = ist_today()
+    query = {"from": today - timedelta(days=1), "to": today, **params}
+    r = client.get("/admin/outings.csv", params=query, headers=headers)
+    assert r.status_code == 200, r.text
+    header, *lines = read_csv(r)
+    return {line[0]: dict(zip(header, line, strict=True)) for line in lines}
+
+
+def test_a_cancelled_tap_is_not_exported_as_a_trip(client, db, office, riya):
+    """A cancel sets returned_at = left_at: it used to export as "Back on time", 0 minutes,
+    one more trip than Reports counts for the same days."""
+    outing = go_out(client, db, riya, hours_ago=3)
+    assert (
+        correct(client, office, outing["id"], kind="cancel", reason="Wrong tap").status_code == 200
+    )
+    arjun = signup(client, "arjun@geu.ac.in", "Arjun")[1]
+    go_out(client, db, arjun, hours_ago=1)
+    rows = register_csv(client, office)
+    riya_row = rows["Riya"]
+    assert riya_row["Status"] == "Cancelled (mistaken tap)"
+    assert (riya_row["Back (IST)"], riya_row["Minutes late"]) == ("", "")
+    assert riya_row["Corrected by office"] == "Yes"
+    assert rows["Arjun"]["Corrected by office"] == "No"
+    trips = [row for row in rows.values() if not row["Status"].startswith("Cancelled")]
+    today = ist_today()
+    report = client.get(
+        "/admin/reports",
+        params={"from": today - timedelta(days=1), "to": today},
+        headers=office,
+    ).json()
+    assert len(trips) == report["total"]["outings"] == 1
+
+
+def test_a_corrected_return_shows_both_times(client, db, office, riya):
+    outing = go_out(client, db, riya, hours_ago=3)
+    client.post("/outings/current/return", headers=riya)  # self-reported, stamped now
+    recorded = outing_row(db, outing["id"]).returned_at
+    r = correct(client, office, outing["id"], kind="return_time", returned_at=ago(2), reason="CCTV")
+    assert r.status_code == 200, r.text
+    row = register_csv(client, office)["Riya"]
+    assert row["Corrected by office"] == "Yes"
+    original = recorded.astimezone(IST).strftime("%Y-%m-%d %H:%M")
+    assert row["Originally recorded return (IST)"] == original
+    assert row["Back (IST)"] != original  # the corrected time
+    assert row["Status"] == "Back on time"
+
+
+def test_the_register_download_narrows_to_one_of_the_offices_hostels(client, db, office):
+    default = next(
+        r for r in client.get("/admin/rule-sets", headers=office).json() if r["is_default"]
+    )
+    ids = {}
+    for name in ("A", "B"):
+        r = client.post(
+            "/admin/hostels",
+            json={"name": f"Hostel {name}", "rule_set_id": default["id"]},
+            headers=office,
+        )
+        ids[name] = next(h["id"] for h in r.json() if h["name"] == f"Hostel {name}")
+    go_out(client, db, student(client, "anna@geu.ac.in", "Anna", ids["A"]))
+    go_out(client, db, student(client, "bina@geu.ac.in", "Bina", ids["B"]))
+    assert set(register_csv(client, office)) == {"Anna", "Bina"}
+    assert set(register_csv(client, office, hostel_id=ids["A"])) == {"Anna"}
+    warden = signup(client, "warden.a@geu.ac.in", "Warden A")[1]
+    wid = client.get("/admin/users", params={"q": "warden.a"}, headers=office).json()[0]["id"]
+    client.post(
+        f"/admin/users/{wid}/role",
+        json={"role": "warden", "hostel_ids": [ids["A"]]},
+        headers=office,
+    )
+    today = ist_today()
+    other = client.get(
+        "/admin/outings.csv",
+        params={"from": today, "to": today, "hostel_id": ids["B"]},
+        headers=warden,
+    )
+    assert other.status_code == 404

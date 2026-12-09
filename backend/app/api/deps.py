@@ -27,6 +27,9 @@ from app.services.authz import Principal
 from app.services.staff import Staff, staff_of
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+# One id per form submission on posts that notify every student (services/idempotency.py).
+# Optional; anything but a UUID is a 422.
+IdempotencyKey = Annotated[uuid.UUID | None, Header(alias="Idempotency-Key")]
 
 
 def get_settings(request: Request) -> Settings:
@@ -154,10 +157,23 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def wait_message(seconds: int) -> str:
+    """The 429 sentence with the wait in it, rounded up so trying again then works: the apps
+    show the server's words as they come, so they say it with no release of their own."""
+    minutes = max(1, -(-seconds // 60))
+    if minutes == 1:
+        wait = "a minute"
+    elif minutes < 120:
+        wait = f"{minutes} minutes"
+    else:
+        wait = f"{-(-minutes // 60)} hours"
+    return f"Too many attempts. Try again in {wait}."
+
+
 def too_many(e: RateLimited) -> HTTPException:
     return HTTPException(
         status.HTTP_429_TOO_MANY_REQUESTS,
-        detail="Too many attempts. Try again later.",
+        detail=wait_message(e.retry_after),
         headers={"Retry-After": str(e.retry_after)},
     )
 

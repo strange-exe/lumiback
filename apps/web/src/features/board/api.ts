@@ -33,8 +33,14 @@ export const boardApi = {
     });
   },
 
-  post(token: string, body: BoardPostPayload): Promise<BoardSent> {
-    return callBackend<BoardSent>("/admin/board", { method: "POST", token, body });
+  /** `key`: the form submission's id, so a retry posts (and notifies) once. */
+  post(token: string, body: BoardPostPayload, key?: string): Promise<BoardSent> {
+    return callBackend<BoardSent>("/admin/board", {
+      method: "POST",
+      token,
+      body,
+      idempotencyKey: key,
+    });
   },
 
   /** `id` is a checked post id (1..2**63-1). Idempotent. */

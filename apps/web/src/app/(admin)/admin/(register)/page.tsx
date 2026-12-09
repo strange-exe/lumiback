@@ -198,6 +198,7 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
         error={exportMessage(params.export_error)}
         from={exportDate(params.from)}
         to={exportDate(params.to)}
+        hostel={hostel ? { id: hostel.id, name: hostel.name } : undefined}
       />
     </div>
   );
@@ -508,10 +509,13 @@ function ExportForm({
   error,
   from,
   to,
+  hostel,
 }: {
   error: string | null;
   from?: string;
   to?: string;
+  /** The hostel chosen above: the download is narrowed to it too. */
+  hostel?: { id: string; name: string };
 }): ReactNode {
   const today = istToday();
   const monthStart = `${today.slice(0, 8)}01`;
@@ -526,14 +530,15 @@ function ExportForm({
           Download the register
         </h2>
         <p className="text-sm text-muted">
-          Every trip that started between these dates (IST), as a spreadsheet. Up to 92 days at a
-          time.
+          Every trip that started between these dates (IST){hostel ? ` in ${hostel.name}` : ""}, as
+          a spreadsheet. Cancelled taps and office corrections are marked. Up to 92 days at a time.
         </p>
       </div>
-      {/* Fills the dates below (the page again, with them); nothing downloads until Download. */}
+      {/* Fills the dates below (the page again, with them, keeping the hostel chosen above);
+          nothing downloads until Download. */}
       <DateRangePresets
         path="/admin"
-        params={{}}
+        params={hostel ? { hostel: hostel.id } : {}}
         from={from ?? monthStart}
         to={to ?? today}
         hash="export-heading"
@@ -546,6 +551,7 @@ function ExportForm({
         method="get"
         className="flex flex-wrap items-end gap-3"
       >
+        {hostel && <input type="hidden" name="hostel" value={hostel.id} />}
         <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
           From
           <input

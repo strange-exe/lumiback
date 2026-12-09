@@ -14,7 +14,7 @@ from app.jobs.expiry import sweep
 from app.security.rate_limit import Limit
 from app.services import verification
 from tests.conftest import FAKE_SECRET
-from tests.helpers import PASSWORD, from_ip, last_code, register, signup
+from tests.helpers import PASSWORD, from_ip, last_code, register, signup, too_many_message
 from tests.test_campus_limits import _at_once
 
 PEPPER = FAKE_SECRET[::-1]
@@ -25,7 +25,6 @@ OTHER = "squatter-pass-2029"  # someone else's password for Riya's address
 JUNK = "a-stranger-guessing-99"  # a password nobody signed up with
 OWNER_TRIES = 3  # verification.OWNER_TRIES (owner decision D1, 2026-12-02)
 INVALID = {"detail": "Invalid or expired code"}
-TOO_MANY = {"detail": "Too many attempts. Try again later."}
 MISMATCH = "That password doesn't match this sign-up. Check it, or sign up again to get a new code."
 RESTART = (
     "This email was signed up again with a different password, so this code can't finish the "
@@ -411,7 +410,7 @@ def test_the_password_tier_runs_a_few_argon2_checks_an_hour_per_ip(client, monke
         r = _verify(client, EMAIL, _wrong(code), JUNK, stranger)
         assert (r.status_code, r.json()) == (400, INVALID), i
     r = _verify(client, EMAIL, _wrong(code), JUNK, stranger)
-    assert (r.status_code, r.json()) == (429, TOO_MANY)
+    assert (r.status_code, r.json()) == (429, {"detail": too_many_message(r)})
     elsewhere = _verify(client, EMAIL, _wrong(code), JUNK, from_ip(client, "198.51.100.8"))
     assert (elsewhere.status_code, elsewhere.json()) == (400, INVALID)
     # A right code gives its try back: two typos and the right code leave room for one more.

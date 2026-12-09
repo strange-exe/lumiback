@@ -12,7 +12,7 @@ from sqlalchemy import text
 from app.schemas import ContactsIn, HostelContactIn, HostelIn
 from app.security.tokens import create_access_token
 from tests.conftest import FAKE_SECRET
-from tests.helpers import PASSWORD, auth_header, from_ip, login, register
+from tests.helpers import PASSWORD, auth_header, from_ip, login, register, too_many_message
 from tests.test_password_reset import reset, reset_token
 
 # ---------- registration ----------
@@ -193,7 +193,7 @@ def test_register_is_rate_limited_per_ip(client, clock, breaches):
         "/auth/register", json={"name": "X", "email": "u99@example.com", "password": PASSWORD}
     )
     assert r.status_code == 429
-    assert r.json()["detail"] == "Too many attempts. Try again later."
+    assert r.json()["detail"] == too_many_message(r)
     assert 0 < int(r.headers["Retry-After"]) <= 3600
 
 
@@ -274,7 +274,7 @@ def test_login_is_rate_limited_per_ip_across_emails(client, clock):
         client.post("/auth/login", json={"email": f"x{i}@example.com", "password": "whatever-1"})
     r = client.post("/auth/login", json={"email": "new@example.com", "password": "whatever-1"})
     assert r.status_code == 429
-    assert r.json()["detail"] == "Too many attempts. Try again later."  # not an email lockout
+    assert r.json()["detail"] == too_many_message(r)  # not an email lockout
 
 
 def test_right_passwords_do_not_use_up_the_ip_limit(client, clock):
@@ -335,7 +335,7 @@ def test_spraying_many_accounts_from_one_ip_is_still_throttled(client, clock):
         assert _wrong(client, f"x{i}@example.com").status_code == 401  # never fires
     r = _wrong(client, "y@example.com")
     assert r.status_code == 429
-    assert r.json()["detail"] == "Too many attempts. Try again later."
+    assert r.json()["detail"] == too_many_message(r)
     assert 0 < int(r.headers["Retry-After"]) <= 15 * 60
     # Checked before the password, so the right one is refused too: no guess gets through.
     right = client.post("/auth/login", json={"email": "victim@example.com", "password": PASSWORD})
@@ -361,7 +361,7 @@ def test_one_ip_can_lock_out_at_most_twenty_named_students(client, clock):
         assert _wrong(client, f"s{i}@example.com").json()["detail"]["code"] == "login_locked"
     r = _wrong(client, "victim@example.com")  # the 21st student is never tried
     assert r.status_code == 429
-    assert r.json()["detail"] == "Too many attempts. Try again later."  # not a lockout
+    assert r.json()["detail"] == too_many_message(r)  # not a lockout
     assert 0 < int(r.headers["Retry-After"]) <= 15 * 60
     assert _wrong(client, "s0@example.com").status_code == 429  # nor any account counted
     # The victim's own account was never touched: they sign in from their phone's network.
@@ -417,7 +417,7 @@ def test_sign_ins_to_one_account_are_bounded_even_with_the_right_password(client
         assert login(client, "a@example.com")
     r = client.post("/auth/login", json={"email": "a@example.com", "password": PASSWORD})
     assert r.status_code == 429
-    assert r.json()["detail"] == "Too many attempts. Try again later."
+    assert r.json()["detail"] == too_many_message(r)
     # The same for an address with no account: nothing tells the two apart.
     for _ in range(20):
         client.post("/auth/login", json={"email": "z@example.com", "password": PASSWORD})
@@ -528,7 +528,7 @@ def test_one_sign_in_cannot_renew_without_bound(client, clock):
         token = _renewed(client, token)
     r = _refresh(client, token, from_ip(client, "198.51.100.31"))  # a new IP doesn't help
     assert r.status_code == 429
-    assert r.json()["detail"] == "Too many attempts. Try again later."
+    assert r.json()["detail"] == too_many_message(r)
     assert 0 < int(r.headers["Retry-After"]) <= 3600
     other = login(client, "a@example.com")["refresh_token"]  # another sign-in has its own
     assert _renewed(client, other)
@@ -564,7 +564,7 @@ def test_refused_refresh_tokens_are_limited_per_ip_but_live_ones_still_renew(cli
         assert _refresh(client, f"not-a-token-{i}").status_code == 401
     r = _refresh(client, "not-a-token-x")
     assert r.status_code == 429
-    assert r.json()["detail"] == "Too many attempts. Try again later."
+    assert r.json()["detail"] == too_many_message(r)
     assert 0 < int(r.headers["Retry-After"]) <= 60
     # Someone sending junk from the campus IP can't sign everyone else there out.
     assert _refresh(client, live).status_code == 200

@@ -10,10 +10,11 @@ import httpx
 import pytest
 
 from app.api import auth
+from app.api.deps import too_many
 from app.email import Email, MemoryMailer
-from app.security.rate_limit import Limit
+from app.security.rate_limit import Limit, RateLimited
 from app.services import verification
-from tests.helpers import PASSWORD, from_ip, last_code, register
+from tests.helpers import PASSWORD, from_ip, last_code, register, too_many_message
 
 EMAIL = "riya@geu.ac.in"
 DAY = 24 * 3600
@@ -30,8 +31,28 @@ def _mail(client, path: str, email: str, headers: dict[str, str] | None = None):
 
 def _too_many(r, most: int) -> None:
     assert r.status_code == 429, r.text
-    assert r.json()["detail"] == "Too many attempts. Try again later."
+    assert r.json()["detail"] == too_many_message(r)
     assert 0 < int(r.headers["Retry-After"]) <= most
+
+
+@pytest.mark.parametrize(
+    ("seconds", "sentence"),
+    [
+        (1, "Too many attempts. Try again in a minute."),
+        (60, "Too many attempts. Try again in a minute."),
+        (61, "Too many attempts. Try again in 2 minutes."),
+        (15 * 60, "Too many attempts. Try again in 15 minutes."),
+        (3600, "Too many attempts. Try again in 60 minutes."),
+        (7200, "Too many attempts. Try again in 2 hours."),
+        (7201, "Too many attempts. Try again in 3 hours."),
+        (DAY, "Too many attempts. Try again in 24 hours."),
+    ],
+)
+def test_a_429_says_how_long_to_wait(seconds: int, sentence: str) -> None:
+    """Rounded up, so trying again then works (the same wait as the Retry-After header)."""
+    refusal = too_many(RateLimited(seconds))
+    assert refusal.detail == sentence
+    assert refusal.headers == {"Retry-After": str(seconds)}
 
 
 NOT_SENT = "We couldn't send the email just now. Please try again in a minute."

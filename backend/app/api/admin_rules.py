@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from app.api.admin import day_range, own_hostel
 from app.api.deps import (
     HubDep,
+    IdempotencyKey,
     LimiterDep,
     MailerDep,
     OutboxDep,
@@ -66,7 +67,7 @@ from app.schemas import (
 )
 from app.security.rate_limit import Limit
 from app.services import admin as audit_svc
-from app.services import alerts, corrections, escalations, requests, rules
+from app.services import alerts, corrections, escalations, idempotency, requests, rules
 from app.services import help_requests as help_svc
 from app.services.gates import campus_settings
 from app.services.staff import clear_lapsed_claims
@@ -586,7 +587,8 @@ async def resolve_escalation(
         await escalations.resolve(session, staff, escalation_id, body.note)
     except escalations.NotFound:
         raise NOT_FOUND from None
-    audit_svc.audit(session, staff.user, "escalation:resolve", str(escalation_id))
+    who = await audit_svc.escalation_target(session, escalation_id)
+    audit_svc.audit(session, staff.user, "escalation:resolve", who)
     await session.commit()
 
 
@@ -609,7 +611,8 @@ async def claim_escalation(escalation_id: uuid.UUID, staff: StaffUser, session: 
     except escalations.ClaimedByOther as e:
         raise _claimed_by_other(e) from None
     if changed:
-        audit_svc.audit(session, staff.user, "escalation:claim", str(escalation_id))
+        who = await audit_svc.escalation_target(session, escalation_id)
+        audit_svc.audit(session, staff.user, "escalation:claim", who)
     await session.commit()
 
 
@@ -626,7 +629,8 @@ async def release_escalation(
         raise ALREADY_HANDLED from None
     except escalations.ClaimedByOther as e:
         raise _claimed_by_other(e) from None
-    audit_svc.audit(session, staff.user, "escalation:release", str(escalation_id))
+    who = await audit_svc.escalation_target(session, escalation_id)
+    audit_svc.audit(session, staff.user, "escalation:release", who)
     await session.commit()
 
 
@@ -643,7 +647,12 @@ async def log_call(
         raise NOT_FOUND from None
     except escalations.Resolved:
         raise ALREADY_HANDLED from None
-    audit_svc.audit(session, staff.user, "escalation:call", f"{escalation_id} {body.outcome}")
+    # The outcome (the entry's only new fact) leads; the student label fits in what is left.
+    head = f"{body.outcome}: "
+    who = await audit_svc.escalation_target(
+        session, escalation_id, audit_svc.AUDIT_TARGET_MAX - len(head)
+    )
+    audit_svc.audit(session, staff.user, "escalation:call", head + who)
     await session.commit()
     await session.refresh(call)
     return EscalationCallOut(
@@ -671,13 +680,15 @@ async def handle_help(
     except help_svc.NotFound:
         raise NOT_FOUND from None
     if changed:
-        audit_svc.audit(session, staff.user, "help:handle", str(help_id))
+        who = await audit_svc.help_target(session, help_id)
+        audit_svc.audit(session, staff.user, "help:handle", who)
     await session.commit()
 
 
 # ---------- notices to students who are out ----------
 
 NOTICES = Limit(max_hits=10, window_seconds=3600)
+NOTICE_ROUTE = "notice:send"  # services/idempotency.py
 
 
 @router.post("/notices")
@@ -687,6 +698,7 @@ async def send_notice(
     session: SessionDep,
     limiter: LimiterDep,
     sender: OutboxDep,
+    key: IdempotencyKey = None,
 ) -> NoticeOut:
     """A short notice, or a recall ("come back now"), to the students out now in this
     office's hostels (or one of them). The audit log records who sent it, to how many and
@@ -697,7 +709,12 @@ async def send_notice(
         hostel = await session.get(Hostel, body.hostel_id)
         if hostel is None or not staff.covers_hostel(body.hostel_id):
             raise NOT_FOUND  # another office's hostel: as if it didn't exist
-    await enforce(limiter, "notice:staff", str(staff.user.id), NOTICES)
+    me = staff.user.id
+    digest = idempotency.fingerprint(body)
+    # A retry with the same Idempotency-Key: the first answer, with nothing sent again.
+    if (first := await idempotency.replay(session, me, NOTICE_ROUTE, key, digest)) is not None:
+        return NoticeOut(**first)
+    await enforce(limiter, "notice:staff", str(me), NOTICES)
     sent, ids = await alerts.notice(
         session, staff, body.hostel_id, body.message, body.recall, sender.web_url
     )
@@ -706,9 +723,12 @@ async def send_notice(
         kind = "recall" if body.recall else "send"
         # At most ~80 characters (a hostel name is 60): never cut by the log's 160.
         audit_svc.audit(session, staff.user, f"notice:{kind}", f"{sent} out, {where}")
-    await session.commit()
+    out = NoticeOut(sent=sent)
+    idempotency.remember(session, me, NOTICE_ROUTE, key, digest, out.model_dump())
+    if (first := await idempotency.commit(session, me, NOTICE_ROUTE, key, digest)) is not None:
+        return NoticeOut(**first)
     sender.send_now(ids)
-    return NoticeOut(sent=sent)
+    return out
 
 
 # ---------- outing corrections ----------

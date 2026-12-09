@@ -8,6 +8,13 @@ from sqlalchemy import text
 PASSWORD = "correct-horse-battery"
 
 
+def too_many_message(response) -> str:  # noqa: ANN001 - an httpx response
+    """The 429 sentence for this answer's own Retry-After (app.api.deps.too_many)."""
+    from app.api.deps import wait_message  # noqa: PLC0415 - helpers load before the app
+
+    return wait_message(int(response.headers["Retry-After"]))
+
+
 def last_code(client: TestClient, email: str) -> str:
     """The most recent verification code emailed to this address."""
     sent = [m for m in client.app.state.mailer.outbox if m.to == email.lower()]

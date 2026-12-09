@@ -188,6 +188,8 @@ def test_csv_export(client, db, admin, riya):
         "Status",
         "Minutes late",
         "Approved form",
+        "Corrected by office",
+        "Originally recorded return (IST)",
     ]
     assert len(rows) == 2
     row = dict(zip(rows[0], rows[1], strict=True))
@@ -394,7 +396,11 @@ def test_promote_and_demote(client, db, warden, riya):
     )
     assert demoted.status_code == 200
     assert client.get("/admin/overview", headers=admin).status_code == 403
-    assert audit(db) == [("role:admin", "riya@example.com"), ("role:student", "warden@example.com")]
+    # Each entry keeps the role it replaced.
+    assert audit(db) == [
+        ("role:admin", "riya@example.com: student -> admin"),
+        ("role:student", "warden@example.com: admin -> student"),
+    ]
 
 
 def test_the_last_admin_cannot_be_demoted(client, db, warden):

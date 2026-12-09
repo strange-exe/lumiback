@@ -7,7 +7,9 @@ import { Field, FormError } from "@/components/ui/Field";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { useFocusInvalid } from "@/components/ui/use-focus-invalid";
 import { requestPasswordReset, resendPasswordReset } from "@/features/auth/actions";
+import { cooldownText } from "@/features/auth/resend-cooldown";
 import { linkSentText, takeResetEmail } from "@/features/auth/reset-request";
+import { useResendCooldown } from "@/features/auth/use-resend-cooldown";
 import { formLevelError } from "@/lib/field-errors";
 import type { FormState } from "@/lib/types";
 
@@ -102,11 +104,12 @@ function RequestResetForm({
  */
 function LinkSentPanel({ email, onRestart }: { email: string; onRestart: () => void }): ReactNode {
   const [resent, resend] = useActionState(resendPasswordReset, INITIAL);
+  const wait = useResendCooldown(resent, INITIAL);
   return (
     <div className="flex flex-col gap-4">
       <form action={resend} className="flex flex-col gap-1">
         <input type="hidden" name="email" value={email} />
-        <SubmitButton variant="secondary" pendingLabel="Sending…">
+        <SubmitButton variant="secondary" pendingLabel="Sending…" blocked={wait > 0}>
           Send a new link
         </SubmitButton>
         <p
@@ -115,6 +118,8 @@ function LinkSentPanel({ email, onRestart }: { email: string; onRestart: () => v
         >
           {resent.error ?? resent.notice ?? ""}
         </p>
+        {/* Not a live region: it changes every second. */}
+        <p className="min-h-5 text-sm text-muted">{cooldownText(wait)}</p>
       </form>
       <button type="button" onClick={onRestart} className={LINK}>
         Use a different email

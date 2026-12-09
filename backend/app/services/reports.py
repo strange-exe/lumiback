@@ -21,23 +21,21 @@ import math
 import uuid
 from datetime import date, timedelta
 
-from sqlalchemy import Date, and_, case, cast, exists, func, literal, or_, select
+from sqlalchemy import Date, and_, case, cast, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
-    CorrectionKind,
     Escalation,
     Hostel,
     InVia,
     Outing,
-    OutingCorrection,
     OutingRequest,
     RequestStatus,
     User,
     Via,
 )
 from app.schemas import Report, ReportHostel, ReportStats, ReportWeek
-from app.services.admin import CSV_BOM, IST, _safe, ist_days
+from app.services.admin import CANCELLED, CSV_BOM, IST, _safe, ist_days
 from app.services.staff import Staff
 
 DEFAULT_DAYS = 30
@@ -57,11 +55,6 @@ _EMPTY = {
     "running_late": 0,
 }
 
-_cancelled = exists().where(
-    OutingCorrection.outing_id == Outing.id,
-    OutingCorrection.kind == CorrectionKind.CANCEL,
-    OutingCorrection.status == RequestStatus.APPROVED,
-)
 _back = and_(
     Outing.returned_at.is_not(None),
     or_(Outing.in_via.is_(None), Outing.in_via != InVia.UNRECORDED),
@@ -75,7 +68,7 @@ _minutes_late = func.floor(
 def _counted(staff: Staff, start: date, end: date):  # noqa: ANN202 - a SQL condition
     since, until = ist_days(start, end)
     return and_(
-        staff.covers(Outing.hostel_id), Outing.left_at >= since, Outing.left_at < until, ~_cancelled
+        staff.covers(Outing.hostel_id), Outing.left_at >= since, Outing.left_at < until, ~CANCELLED
     )
 
 

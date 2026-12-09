@@ -582,6 +582,10 @@ describe("compose: the office's form", () => {
     expect(boardError(429, "Too many requests", "post")).toBe(
       "The board takes at most 10 posts an hour from each person. Try again later.",
     );
+    // The server's wait, when it says one.
+    expect(boardError(429, "Too many attempts. Try again in a minute.", "post")).toBe(
+      "The board takes at most 10 posts an hour from each person. Try again in a minute.",
+    );
     expect(boardError(403, "Read-only while viewing as another role", "post")).toBe(
       "Read-only while viewing as another role",
     );
