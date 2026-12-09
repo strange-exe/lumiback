@@ -255,7 +255,9 @@ describe("OfficeHome", () => {
     const [row] = tree.root.findAll(
       (n) =>
         typeof n.type !== "string" &&
-        n.props.accessibilityLabel === "Main Gate tablet is silent" &&
+        // The row reads its detail with its title.
+        n.props.accessibilityLabel ===
+          "Main Gate tablet is silent, Not seen since Mon 7 Dec, 7:42 PM" &&
         typeof n.props.onPress === "function",
     );
     act(() => (row!.props.onPress as () => void)());
