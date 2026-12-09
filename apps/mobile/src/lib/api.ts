@@ -1,4 +1,5 @@
 import { API_URL } from "@/lib/config";
+import { noteAnswer, requestDeadline, withDeadline } from "@/lib/deadline";
 import {
   accessToken,
   clearTokens,
@@ -79,6 +80,12 @@ interface Options {
    * (or a sign-out) during the wait refuses the request instead of sending it as them.
    */
   session?: number;
+  /**
+   * How long each request may wait for an answer (default: requestDeadline(), short while the
+   * server is awake, long enough for it to wake). The location service passes a short one so
+   * its ticks never pile up. A token refresh on the way keeps its own deadline: it is shared.
+   */
+  timeoutMs?: number;
 }
 
 async function send(
@@ -91,12 +98,19 @@ async function send(
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
   try {
-    return await fetch(`${API_URL}${path}`, {
-      method: options.method ?? "GET",
-      headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    });
+    // React Native's fetch reads the whole body before it resolves, so the deadline covers it.
+    const response = await withDeadline(options.timeoutMs ?? requestDeadline(), (signal) =>
+      fetch(`${API_URL}${path}`, {
+        method: options.method ?? "GET",
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal,
+      }),
+    );
+    noteAnswer();
+    return response;
   } catch {
+    // Offline, or no answer in time (a stalled connection): the same to the person.
     throw new ApiError(0, OFFLINE);
   }
 }
@@ -133,7 +147,7 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
     if (!token || stale()) throw new ApiError(401, "Please sign in again.");
     response = await send(path, options, token, extra);
     if (response.status === 401) {
-      if (sessionGeneration() === began) await clearTokens();
+      if (sessionGeneration() === began) await clearTokens("refused");
       throw new ApiError(401, "Please sign in again.");
     }
   }
