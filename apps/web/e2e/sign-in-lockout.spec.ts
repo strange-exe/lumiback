@@ -53,7 +53,8 @@ test("5 wrong passwords in a row offer a password reset for that email", async (
   await expect(locked).toBeVisible();
   await locked.getByRole("link", { name: "Reset password" }).click();
 
-  await expect(page).toHaveURL(/\/forgot-password\?email=/);
+  // The email comes along through this tab's storage, never in the URL.
+  await expect(page).toHaveURL(/\/forgot-password$/);
   await expect(page.getByLabel("University email")).toHaveValue(email);
   // The reset is a link by email: no code to type on this page.
   await expect(page.getByRole("button", { name: "Send link" })).toBeVisible();

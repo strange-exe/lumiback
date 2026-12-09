@@ -32,6 +32,36 @@ test("a validation list shows its first message", () => {
   assert.equal(error.detail, "Too short");
 });
 
+test("a validation error names the request field it is about", () => {
+  const name = errorFrom(422, {
+    detail: [{ loc: ["body", "name"], msg: "Value error, must contain a letter or digit" }],
+  });
+  assert.equal(name.field, "name");
+  assert.equal(name.detail, "must contain a letter or digit");
+  // An optional field's member type can follow its name in loc: the field is still roll_no.
+  const roll = errorFrom(422, {
+    detail: [{ loc: ["body", "roll_no", "str"], msg: "String should have at most 32 characters" }],
+  });
+  assert.equal(roll.field, "roll_no");
+});
+
+test("the sign-up password check has no loc field, so its 'password' prefix names it", () => {
+  for (const loc of [[], ["body"]]) {
+    const error = errorFrom(422, {
+      detail: [{ loc, msg: "Value error, password must be at least 10 characters" }],
+    });
+    assert.equal(error.field, "password");
+  }
+  const other = errorFrom(422, { detail: [{ loc: ["body"], msg: "Value error, Too short" }] });
+  assert.equal(other.field, null);
+});
+
+test("errors that aren't about one field have none", () => {
+  assert.equal(errorFrom(401, { detail: "Invalid email or password" }).field, null);
+  assert.equal(errorFrom(422, { detail: [{ loc: ["query", "from"], msg: "bad" }] }).field, null);
+  assert.equal(new ApiError(400, "x").field, null);
+});
+
 test("an empty or odd body falls back by status", () => {
   // A 429 without the API's body came from the hosting edge, not from the person's attempts.
   assert.equal(errorFrom(429, null).detail, SERVER_BUSY);

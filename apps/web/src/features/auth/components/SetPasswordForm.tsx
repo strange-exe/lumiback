@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { FormError } from "@/components/ui/Field";
+import { AccountUsername, FormError } from "@/components/ui/Field";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import {
@@ -11,6 +11,7 @@ import {
   setPasswordWithLink,
   type SetPasswordState,
 } from "@/features/auth/actions";
+import { handEmail } from "@/features/auth/email-handoff";
 import { linkTokenFromHash } from "@/features/auth/link-token";
 import type { PasswordLinkInfo } from "@/lib/types";
 
@@ -145,7 +146,9 @@ function ChooseForm({ token, info }: { token: string; info: PasswordLinkInfo }):
           Password set. Sign in with {state.email}.
         </p>
         <Link
-          href={`/sign-in?set=${encodeURIComponent(state.email)}`}
+          href="/sign-in?set=1"
+          // The address goes to sign-in through this tab, not the URL.
+          onClick={() => state.email && handEmail(window.sessionStorage, "sign-in", state.email)}
           className="flex min-h-12 items-center justify-center rounded-control bg-accent px-5 font-bold text-on-accent hover:brightness-110"
         >
           Sign in
@@ -169,6 +172,7 @@ function ChooseForm({ token, info }: { token: string; info: PasswordLinkInfo }):
       </div>
       <form action={action} className="flex flex-col gap-4" noValidate>
         <input type="hidden" name="token" value={token} />
+        <AccountUsername email={info.email} />
         <PasswordField
           label={info.invite ? "Password" : "New password"}
           name="password"

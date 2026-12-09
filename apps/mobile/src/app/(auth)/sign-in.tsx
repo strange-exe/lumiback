@@ -2,7 +2,7 @@ import { Link, router, useLocalSearchParams } from "expo-router";
 import { useRef, useState, type ReactNode } from "react";
 import { type TextInput, View } from "react-native";
 
-import { signInRefusal } from "@/lib/accounts";
+import { SIGNED_OUT_BY_SERVER, signInRefusal } from "@/lib/accounts";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { firstParam } from "@/lib/route-param";
@@ -12,7 +12,7 @@ import { Sheet } from "@/ui/sheet";
 import { fonts, space, useColors } from "@/ui/theme";
 
 export default function SignIn(): ReactNode {
-  const { signIn } = useAuth();
+  const { signIn, signedOutByServer } = useAuth();
   const c = useColors();
   // Arrives from verify when the app restarted mid sign-up: the account exists, just sign in.
   const verified = firstParam(useLocalSearchParams<{ verified?: string | string[] }>().verified);
@@ -66,7 +66,12 @@ export default function SignIn(): ReactNode {
           </T>
           <T tone="muted">Sign in with your university email.</T>
         </View>
-        {verified ? <Notice>Email confirmed. Sign in to start using Lumiback.</Notice> : null}
+        {verified ? (
+          <Notice>Email confirmed. Sign in to start using Lumiback.</Notice>
+        ) : signedOutByServer ? (
+          // The app can't tell which of these happened, so it names none of them alone.
+          <Notice tone="warn">{SIGNED_OUT_BY_SERVER}</Notice>
+        ) : null}
         <View style={{ gap: space(4) }}>
           <Field
             label="University email"

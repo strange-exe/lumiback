@@ -230,6 +230,8 @@ def verification_email(
 #   WITHOUT their own inbox test (each plain version was never tested either). Each keeps its link
 #   style: urgent ones show the address with no link. If an office or contact reports a missing
 #   help email, test help_office and help_contact first: they are urgent, like "late".
+# - "account_forgot": switched to HTML on 2026-12-07 at the owner's request ("skip inbox test
+#   for now and assume it works"), shaped like the inbox-tested "account_reset".
 
 HTML_NOTICES = frozenset(
     {
@@ -241,6 +243,7 @@ HTML_NOTICES = frozenset(
         "safe_return_overdue",
         "account_invite",
         "account_reset",
+        "account_forgot",
         "safe_return_back",
         "request_waiting",
         "call_me",
@@ -514,8 +517,8 @@ def account_link_email(
 ) -> Email:
     if kind == "forgot":
         # Shaped like "account_reset", but nothing has changed yet: whoever asked, the password
-        # keeps working until the link is used. Plain text (not in HTML_NOTICES) until it has
-        # its own GEU inbox test (2026-12-04).
+        # keeps working until the link is used. HTML since 2026-12-07 without its own inbox
+        # test (owner: "assume it works"); if students report it missing, test it first.
         notice = Notice(
             kind="account_forgot",
             to=to,
