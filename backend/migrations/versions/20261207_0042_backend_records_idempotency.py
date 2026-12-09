@@ -1,7 +1,8 @@
 """idempotent_requests: a retried board post or office notice is answered once
 
 A phone that lost the answer to a post sent it again, and every student got it (and its push)
-twice. The sender's Idempotency-Key and the first answer (ids and counts only) are kept a day.
+twice. The sender's Idempotency-Key and the first answer (ids and counts only) are kept a day,
+with a SHA-256 of the request body so a key reused with other content is refused.
 
 Revision ID: 0042
 Revises: 0040
@@ -27,6 +28,7 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("route", sa.String(length=40), nullable=False),
         sa.Column("key", sa.Uuid(), nullable=False),
+        sa.Column("request_hash", sa.String(length=64), nullable=False),
         sa.Column("response", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column(
             "created_at",

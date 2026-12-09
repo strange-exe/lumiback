@@ -149,13 +149,14 @@ async def post_to_board(
         raise _refused(board.Refused(board.NOT_A_POSTER))
     hostels = await _resolve(session, staff, body)
     me = staff.user.id
-    if (first := await idempotency.replay(session, me, BOARD_ROUTE, key)) is not None:
+    digest = idempotency.fingerprint(body)
+    if (first := await idempotency.replay(session, me, BOARD_ROUTE, key, digest)) is not None:
         return BoardSentOut(**first)
     await enforce(limiter, "board:user", str(me), POSTS)
     post_id, students, devices = await board.create(session, staff, body, hostels)
     sent = BoardSentOut(id=post_id, students=students, devices=devices)
-    idempotency.remember(session, me, BOARD_ROUTE, key, sent.model_dump())
-    if (first := await idempotency.commit(session, me, BOARD_ROUTE, key)) is not None:
+    idempotency.remember(session, me, BOARD_ROUTE, key, digest, sent.model_dump())
+    if (first := await idempotency.commit(session, me, BOARD_ROUTE, key, digest)) is not None:
         return BoardSentOut(**first)
     sender = request.app.state.push
     if sender is not None:

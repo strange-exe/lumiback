@@ -1138,6 +1138,24 @@ def test_a_retried_post_with_the_same_key_posts_and_pushes_once(
     assert len(staff_board(client, warden[1])) == 3
 
 
+def test_the_same_key_with_a_changed_post_is_refused_not_replayed(
+    client, db, campus, warden, anna, push
+):
+    register(client, anna[1], "ExponentPushToken[annaPhone0001]", board=True)
+    key = str(uuid.uuid4())
+    first = post(client, keyed(warden[1], key), hostels=[campus["A"]])
+    assert first.status_code == 201, first.text
+    for changed in (
+        {"hostels": [campus["A"]], "body": "Rajma tonight."},
+        {"hostels": [campus["A"]], "title": "Something else"},
+    ):
+        r = post(client, keyed(warden[1], key), **changed)
+        assert r.status_code == 422, r.text
+        assert "Idempotency-Key" in r.json()["detail"]
+    assert [p["id"] for p in staff_board(client, warden[1])] == [first.json()["id"]]
+    assert len(push.outbox) == 1
+
+
 def test_the_same_key_from_someone_else_is_their_own_post(client, db, campus, warden, head):
     key = str(uuid.uuid4())
     mine = posted(client, keyed(warden[1], key), hostels=[campus["A"]])

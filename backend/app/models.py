@@ -1223,7 +1223,8 @@ class AccessLog(Base):
 class IdempotentRequest(Base):
     """The first answer to a post that notifies every student (a board post, an office notice),
     by the sender's Idempotency-Key (services/idempotency.py): a retry after a lost answer gets
-    it back instead of posting and pushing twice. Holds ids and counts only, never the text.
+    it back instead of posting and pushing twice. Holds ids and counts only, never the text:
+    request_hash is a SHA-256 of the body, so a key reused with other content is refused.
     Deleted a day after (jobs/expiry.py)."""
 
     __tablename__ = "idempotent_requests"
@@ -1236,6 +1237,7 @@ class IdempotentRequest(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     route: Mapped[str] = mapped_column(String(40))
     key: Mapped[uuid.UUID]
+    request_hash: Mapped[str] = mapped_column(String(64))
     response: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = created_at()
 

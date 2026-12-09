@@ -843,6 +843,26 @@ def test_a_retried_notice_with_the_same_key_goes_out_once(client, db, push, offi
     assert len(sent_to(push, ANNA)) == 1
 
 
+def test_the_same_key_with_a_changed_notice_is_refused_not_replayed(
+    client, db, push, office, hostels, anna
+):
+    """The first answer was lost, then the warden turned on Recall: replaying "Sent to 1"
+    would hide that no recall went out. Like Stripe, a reused key with other content is a 422."""
+    go_out(client, anna)
+    headers = {**office["A"], "Idempotency-Key": str(uuid.uuid4())}
+    first = client.post("/admin/notices", json={"message": "Gate at 9"}, headers=headers)
+    assert first.status_code == 200
+    for changed in ({"message": "Gate at 9", "recall": True}, {"message": "Gate at 8"}):
+        r = client.post("/admin/notices", json=changed, headers=headers)
+        assert r.status_code == 422, r.text
+        assert "Idempotency-Key" in r.json()["detail"]
+    assert len(sent_to(push, ANNA)) == 1
+    assert len(audit(db, "notice:send")) == 1
+    # The same content still gets the first answer back.
+    again = client.post("/admin/notices", json={"message": "Gate at 9"}, headers=headers)
+    assert (again.status_code, again.json()) == (200, first.json())
+
+
 def test_a_head_warden_recalls_every_student_who_is_out(
     client, db, push, office, hostels, anna, bina
 ):

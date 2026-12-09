@@ -677,8 +677,9 @@ async def send_notice(
         if hostel is None or not staff.covers_hostel(body.hostel_id):
             raise NOT_FOUND  # another office's hostel: as if it didn't exist
     me = staff.user.id
+    digest = idempotency.fingerprint(body)
     # A retry with the same Idempotency-Key: the first answer, with nothing sent again.
-    if (first := await idempotency.replay(session, me, NOTICE_ROUTE, key)) is not None:
+    if (first := await idempotency.replay(session, me, NOTICE_ROUTE, key, digest)) is not None:
         return NoticeOut(**first)
     await enforce(limiter, "notice:staff", str(me), NOTICES)
     sent, ids = await alerts.notice(
@@ -690,8 +691,8 @@ async def send_notice(
         # At most ~80 characters (a hostel name is 60): never cut by the log's 160.
         audit_svc.audit(session, staff.user, f"notice:{kind}", f"{sent} out, {where}")
     out = NoticeOut(sent=sent)
-    idempotency.remember(session, me, NOTICE_ROUTE, key, out.model_dump())
-    if (first := await idempotency.commit(session, me, NOTICE_ROUTE, key)) is not None:
+    idempotency.remember(session, me, NOTICE_ROUTE, key, digest, out.model_dump())
+    if (first := await idempotency.commit(session, me, NOTICE_ROUTE, key, digest)) is not None:
         return NoticeOut(**first)
     sender.send_now(ids)
     return out
