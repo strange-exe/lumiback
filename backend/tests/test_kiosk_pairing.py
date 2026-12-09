@@ -6,6 +6,8 @@ keyed hash, and is never written to a log. Pairing replaces the gate's kiosk tok
 kiosk link.
 """
 
+import hashlib
+import hmac
 import logging
 
 import pytest
@@ -13,8 +15,9 @@ from sqlalchemy import text
 
 from app.api import gates as gates_api
 from app.jobs.expiry import sweep
-from app.security.gate_codes import PAIRING_TTL
+from app.security.gate_codes import ALPHABET, PAIRING_LENGTH, PAIRING_TTL
 from app.security.rate_limit import Limit
+from tests.conftest import FAKE_SECRET
 from tests.helpers import create_gate, from_ip, make_admin, signup
 
 WRONG = "That code didn't work. Make a new one on Admin, Gates, and try again."
@@ -148,11 +151,44 @@ def test_a_missing_gate_gets_no_code(client, admin):
 
 
 def test_only_a_keyed_hash_is_kept(client, db, admin, gate):
+    """A database leak alone can't test guesses: the hash needs CODE_PEPPER too."""
     code = make_code(client, admin, gate)["code"]
     [stored] = db.execute(text("SELECT code_hash FROM kiosk_pairings")).scalars()
     plain = code.replace("-", "").encode()
     assert plain not in bytes(stored)
-    assert len(bytes(stored)) == 32
+    pepper = FAKE_SECRET[::-1].encode()  # the test settings' code_pepper
+    assert bytes(stored) == hmac.new(pepper, b"kiosk-pair:" + plain, hashlib.sha256).digest()
+    assert bytes(stored) != hashlib.sha256(plain).digest()
+    assert bytes(stored) != hashlib.sha256(b"kiosk-pair:" + plain).digest()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "role = 'warden'",
+        "role = 'student'",
+        "deactivated_at = now()",
+    ],
+)
+def test_a_code_stops_working_when_its_admin_loses_admin_powers(client, db, admin, gate, change):
+    code = make_code(client, admin, gate)["code"]
+    db.execute(text(f"UPDATE users SET {change} WHERE email = 'admin@example.com'"))
+    db.commit()
+    r = pair(client, code)
+    assert r.status_code == 400
+    assert r.json()["detail"] == WRONG
+    assert poll(client, gate["kiosk_token"]).status_code == 200  # the gate's link still works
+    assert db.execute(text("SELECT count(*) FROM kiosk_pairings")).scalar_one() == 0
+    assert ("gate:kiosk-token", "Main Gate (paired with a code)", "admin@example.com") not in (
+        audit(db)
+    )
+
+
+def test_a_code_made_by_a_developer_works(client, db, admin, gate):
+    code = make_code(client, admin, gate)["code"]
+    db.execute(text("UPDATE users SET role = 'developer' WHERE email = 'admin@example.com'"))
+    db.commit()
+    assert pair(client, code).status_code == 200
 
 
 def test_making_and_using_a_code_is_in_the_audit_log(client, db, admin, gate):
@@ -193,6 +229,19 @@ def test_tries_from_everywhere_together_are_limited(client, admin, gate, monkeyp
     for n in range(3):
         assert pair(client, "ZZZZ-ZZZZ", **from_ip(client, f"203.0.113.{n}")).status_code == 400
     assert pair(client, code, **from_ip(client, "198.51.100.9")).status_code == 429
+
+
+def test_the_limit_for_everywhere_is_a_backstop_not_an_easy_lockout():
+    """A handful of addresses must not be able to block every admin's pairing for an hour, and
+    even the whole budget spent guessing must leave a live code practically safe."""
+    per_ip, everywhere = gates_api.PAIR_TRIES_PER_IP, gates_api.PAIR_TRIES_ALL
+    per_ip_an_hour = per_ip.max_hits * 3600 / per_ip.window_seconds
+    an_hour_of_everywhere = everywhere.max_hits * 3600 / everywhere.window_seconds
+    assert an_hour_of_everywhere / per_ip_an_hour >= 50  # addresses it takes to use it all up
+    # Guesses during one code's life, against a campus with many live codes at once.
+    guesses = an_hour_of_everywhere * PAIRING_TTL.total_seconds() / 3600
+    live_codes = 50
+    assert guesses * live_codes / len(ALPHABET) ** PAIRING_LENGTH < 1e-6
 
 
 def test_removing_the_gate_removes_its_code(client, db, admin, gate):

@@ -44,11 +44,14 @@ router = APIRouter(tags=["gates"])
 SCANS_PER_USER = Limit(max_hits=30, window_seconds=600)
 # A kiosk refreshes every few seconds; this only stops someone hammering the endpoint.
 KIOSK_PER_IP = Limit(max_hits=120, window_seconds=60)
-# Pairing codes are 40 bits and live for minutes: these bound guessing from one address and
-# from everywhere together (a few live codes against at most PAIR_TRIES_ALL guesses an hour).
-# Setting up a tablet takes one or two tries.
+# Pairing codes are 40 bits (32^8, about 1.1e12) and live for 10 minutes; setting up a tablet
+# takes one or two tries. The per-address limit is the real defence. The limit for everywhere
+# together is only a backstop against guessing from very many addresses, and it is also a way
+# to lock every admin out of pairing for up to an hour, so it is set high: about 80 addresses at
+# the per-address rate use it up, and even then the 800-odd guesses in one code's life against
+# 50 live codes hit with odds of about 4e-8. A locked-out admin can still send a kiosk link.
 PAIR_TRIES_PER_IP = Limit(max_hits=10, window_seconds=600)
-PAIR_TRIES_ALL = Limit(max_hits=300, window_seconds=3600)
+PAIR_TRIES_ALL = Limit(max_hits=5000, window_seconds=3600)
 PAIR_REFUSED = HTTPException(
     status.HTTP_400_BAD_REQUEST,
     detail="That code didn't work. Make a new one on Admin, Gates, and try again.",

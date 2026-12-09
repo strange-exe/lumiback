@@ -381,7 +381,9 @@ async def redeem_pairing(
     session: AsyncSession, typed: str, pepper: str, now: datetime
 ) -> tuple[Gate, str] | None:
     """Uses a pairing code: the gate gets a new kiosk token (the old one stops working, as with
-    a new kiosk link), returned with the gate. None for a wrong, used or expired code.
+    a new kiosk link), returned with the gate. None for a wrong, used or expired code, and for
+    one whose admin has since lost admin powers (a new role or a deactivated account): the code
+    acts for them, so it lasts only as long as they could still make one.
 
     The DELETE ... RETURNING takes the code: of two tries at once, only one gets the row."""
     code = normalize_pairing_code(typed)
@@ -401,6 +403,9 @@ async def redeem_pairing(
     admin = await session.get(User, taken.created_by)
     if gate is None or admin is None:  # both cascade-delete the code: can't happen
         await session.rollback()
+        return None
+    if not (admin.is_admin and admin.active):
+        await session.commit()  # the code is gone: it can't come back if they get powers back
         return None
     token, gate.kiosk_token_hash = new_kiosk_token()
     audit(session, admin, "gate:kiosk-token", f"{gate.name} (paired with a code)")
