@@ -81,6 +81,56 @@ it("tells the server board=false when the channels can't be made, and true once 
   expect(lastBody()).toMatchObject({ board: true });
 });
 
+/**
+ * Safety messages name the "safety-alerts" channel only for phones that say `safety: true`;
+ * the rest get them on "Return reminders", which older apps made. `draws_checks`: this app
+ * draws the late check itself (update-task.ts), with its answer buttons.
+ */
+it("tells the server whether the Safety alerts channel exists, and that it draws the late check", async () => {
+  ensureChannels.mockRejectedValueOnce(new Error("no"));
+  await registerPush();
+  expect(lastBody()).toMatchObject({ safety: false, draws_checks: true });
+  await registerPush();
+  expect(lastBody()).toMatchObject({ safety: true, draws_checks: true });
+});
+
+/**
+ * The app can reach phones before the API that knows `safety` and `draws_checks` is deployed:
+ * that API refuses unknown fields (422 extra_forbidden), and the phone would get no pushes at
+ * all, safety alerts included. It registers again as the earlier app did.
+ */
+/** A 422 the way ApiError carries it: the detail sentence and the validation list. */
+function refusal(type: string, msg: string): Error {
+  return Object.assign(new Error("422"), {
+    status: 422,
+    detail: msg,
+    issues: [{ type, loc: ["body", "safety"], msg }],
+  });
+}
+
+it("registers without the new fields when the server is older than the app", async () => {
+  api.mockClear();
+  api.mockRejectedValueOnce(refusal("extra_forbidden", "Extra inputs are not permitted"));
+  await registerPush();
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(lastBody()).toEqual({
+    token: "ExponentPushToken[test]",
+    platform: "android",
+    muted: ["hostel-board"],
+    draws_updates: true,
+    board: true,
+  });
+  expect(await hasPushToken()).toBe(true);
+});
+
+it("doesn't retry other refusals", async () => {
+  api.mockClear();
+  api.mockRejectedValueOnce(refusal("list_type", "Input should be a valid list"));
+  await registerPush();
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(await hasPushToken()).toBe(false);
+});
+
 it("sends the hostel board's switch as a muted channel", async () => {
   await registerPush();
   expect(lastBody().muted).toEqual(["hostel-board"]);

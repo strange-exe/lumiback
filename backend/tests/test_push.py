@@ -26,10 +26,16 @@ def push(client) -> MemoryPushSender:
     return sender
 
 
-def register_token(client, headers, token=TOKEN, muted=(), draws_updates=None):
+def register_token(
+    client, headers, token=TOKEN, muted=(), draws_updates=None, safety=None, draws_checks=None
+):
     body = {"token": token, "platform": "android", "muted": list(muted)}
     if draws_updates is not None:  # apps up to 1.20.0 don't send it
         body["draws_updates"] = draws_updates
+    if safety is not None:  # apps before the "Safety alerts" channel don't send it
+        body["safety"] = safety
+    if draws_checks is not None:  # nor this: they can't draw the late check's buttons
+        body["draws_checks"] = draws_checks
     r = client.post("/devices/push-token", json=body, headers=headers)
     assert r.status_code == 204, r.text
 
@@ -130,6 +136,25 @@ def test_registration_says_whether_the_app_draws_update_notices(client, db):
         headers=riya,
     )
     assert r.status_code == 422
+
+
+def test_registration_says_whether_the_app_has_the_safety_channel(client, db):
+    """The "Safety alerts" channel and the late check's buttons: said again at every
+    registration, so a phone back on older JS (an update rolled back) loses both."""
+    _, riya = signup(client, "riya@example.com", "Riya")
+
+    def flags() -> tuple[bool, bool]:
+        row = db.execute(
+            text("SELECT safety, draws_checks FROM push_tokens WHERE token = :t"), {"t": TOKEN}
+        ).one()
+        return (row.safety, row.draws_checks)
+
+    register_token(client, riya)
+    assert flags() == (False, False)
+    register_token(client, riya, safety=True, draws_checks=True)
+    assert flags() == (True, True)
+    register_token(client, riya)
+    assert flags() == (False, False)
 
 
 # ---------- who gets notified ----------
@@ -256,11 +281,13 @@ def test_muted_channels_are_skipped_per_phone(client, db, push):
     assert stored.scalar_one() == []
 
 
-def test_unknown_channels_cant_be_muted(client):
+@pytest.mark.parametrize("channel", ["everything", "safety-alerts"])
+def test_unknown_channels_cant_be_muted(client, channel):
+    """Nor can "Safety alerts": late checks, escalations and Help always come through."""
     _, riya = signup(client, "riya@example.com", "Riya")
     r = client.post(
         "/devices/push-token",
-        json={"token": TOKEN, "platform": "android", "muted": ["everything"]},
+        json={"token": TOKEN, "platform": "android", "muted": [channel]},
         headers=riya,
     )
     assert r.status_code == 422

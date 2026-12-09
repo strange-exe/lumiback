@@ -417,11 +417,16 @@ async def cancel_request(request_id: uuid.UUID, me: CurrentUser, session: Sessio
 
 @router.post("/current/late-reply")
 async def late_reply(body: LateReplyIn, me: CurrentUser, session: SessionDep) -> OutingOut:
-    """The answer to "you're late, are you OK?": stops the escalation to the hostel office."""
+    """The answer to "you're late, are you OK?": stops the escalation to the hostel office.
+    The notification's buttons name the alert's outing (outing_id); Today's don't."""
     try:
-        outing = await escalations.reply(session, me.id, LateReply(body.reply))
+        outing = await escalations.reply(session, me.id, LateReply(body.reply), body.outing_id)
     except escalations.NotOut:
         raise NOT_OUT from None
     except escalations.NotLate:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="You're not late yet.") from None
+    except escalations.OtherOuting:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, detail="That alert was for an earlier outing."
+        ) from None
     return svc.to_out(outing, datetime.now(UTC))

@@ -4,6 +4,7 @@ answer, and what admins see (contacts, warden, last known position, logged for t
 import pytest
 from sqlalchemy import text
 
+from app import push as app_push
 from app.jobs.expiry import sweep
 from app.push import MemoryPushSender
 from tests.helpers import befriend, make_admin, set_rules, share_with, signup
@@ -85,6 +86,84 @@ def test_the_alert_reaches_a_student_who_muted_reminders(client, db, push, riya)
     assert message.title.startswith("Return overdue: ")
     assert message.body.startswith("Are you OK?")  # kept at the start (owner, 2026-11-09)
     assert run_sweep(client, push).overdue_notified == 0  # once per outing
+
+
+def test_the_alert_goes_on_the_safety_channel_with_its_answers_where_the_phone_can(
+    client, db, push, riya
+):
+    """Phones with the "Safety alerts" channel get the alert there (muting reminders in
+    Android's settings can't silence it). A phone whose app could draw the late check still
+    gets it visible until that is tested on a phone (push.LATE_CHECK_DRAWN_BY_APP). Older apps
+    get it as before, on "Return reminders"."""
+    old, channel_only, draws = (
+        "ExponentPushToken[riyaOldPhone1]",
+        "ExponentPushToken[riyaChannel01]",
+        "ExponentPushToken[riyaDrawsIt01]",
+    )
+    register_token(client, riya, old)
+    register_token(client, riya, channel_only, safety=True)
+    register_token(client, riya, draws, safety=True, draws_checks=True)
+    go_out(client, riya)
+    outing_id = db.execute(text("SELECT id FROM outings")).scalar_one()
+    late_by(db, 31)
+    assert run_sweep(client, push).overdue_notified == 1
+    sent = {token: message for tokens, message in push.outbox for token in tokens}
+    assert set(sent) == {old, channel_only, draws}
+    assert (sent[old].channel, sent[old].data_only) == ("return-reminders", False)
+    assert (sent[channel_only].channel, sent[channel_only].data_only) == ("safety-alerts", False)
+    assert (sent[draws].channel, sent[draws].data_only) == ("safety-alerts", False)
+    for message in sent.values():
+        assert message.category == "late_check"
+        assert message.tag == f"late:{outing_id}"  # the app reads which outing from it
+        assert message.urgent and message.url == "/today"
+    assert len(push.outbox) == 2  # one send per shape, no phone twice
+
+
+def test_with_the_switch_on_the_late_check_goes_data_only_to_phones_that_draw_it(
+    client, db, push, riya, monkeypatch
+):
+    """After the device test passes, LATE_CHECK_DRAWN_BY_APP sends it as data to phones whose
+    app draws it (On my way and I'm safe even while closed); other phones are unchanged."""
+    monkeypatch.setattr(app_push, "LATE_CHECK_DRAWN_BY_APP", True)
+    channel_only, draws = "ExponentPushToken[riyaChannel01]", "ExponentPushToken[riyaDrawsIt01]"
+    register_token(client, riya, channel_only, safety=True)
+    register_token(client, riya, draws, safety=True, draws_checks=True)
+    go_out(client, riya)
+    late_by(db, 31)
+    assert run_sweep(client, push).overdue_notified == 1
+    sent = {token: message for tokens, message in push.outbox for token in tokens}
+    assert (sent[channel_only].channel, sent[channel_only].data_only) == ("safety-alerts", False)
+    assert (sent[draws].channel, sent[draws].data_only) == ("safety-alerts", True)
+
+
+def test_escalations_reach_the_office_on_the_safety_channel(client, db, push, riya, warden):
+    """A warden who turns "Return reminders" off (it sounds like a student's thing) still gets
+    escalations: they come on "Safety alerts", never drawn by the app (no late check)."""
+    register_token(client, warden, ADMIN_PHONE, safety=True, draws_checks=True)
+    go_out(client, riya)
+    late_by(db, 41, alerted_minutes_ago=11)
+    assert run_sweep(client, push).escalated == 1
+    [(tokens, message)] = [(t, m) for t, m in push.outbox if ADMIN_PHONE in t]
+    assert (message.channel, message.data_only, message.urgent) == ("safety-alerts", False, True)
+
+
+def test_an_answer_from_an_old_alert_never_answers_another_outing(client, db, push, riya):
+    """The notification's buttons name the outing their alert was for: one left in the shade
+    from an earlier trip is refused rather than answering today's."""
+    import uuid
+
+    go_out(client, riya)
+    outing_id = db.execute(text("SELECT id FROM outings")).scalar_one()
+    late_by(db, 31)
+    run_sweep(client, push)
+    body = {"reply": "safe", "outing_id": str(uuid.uuid4())}
+    r = client.post("/outings/current/late-reply", json=body, headers=riya)
+    assert r.status_code == 409, r.text
+    assert db.execute(text("SELECT late_reply FROM outings")).scalar_one() is None
+    body["outing_id"] = str(outing_id)
+    r = client.post("/outings/current/late-reply", json=body, headers=riya)
+    assert r.status_code == 200, r.text
+    assert r.json()["late_reply"] == "safe"
 
 
 def test_a_student_without_the_app_is_emailed_the_alert(client, db, push, riya):

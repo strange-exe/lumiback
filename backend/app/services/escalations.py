@@ -81,6 +81,11 @@ class NotLate(Exception):
     """A late reply before the return time has passed."""
 
 
+class OtherOuting(Exception):
+    """A late reply from an alert for an outing that isn't the open one (an earlier trip's
+    notification left in the shade)."""
+
+
 class NotFound(Exception):
     pass
 
@@ -176,17 +181,22 @@ async def recipients(session: AsyncSession, hostels: list[uuid.UUID | None]) -> 
     return [Recipient(u, e, n) for (u, e), n in counts.items() if n]
 
 
-async def reply(session: AsyncSession, student_id: uuid.UUID, answer: LateReply) -> Outing:
-    """Only once past the return time: an early "on my way" must not pre-empt the alert."""
+async def reply(
+    session: AsyncSession,
+    student_id: uuid.UUID,
+    answer: LateReply,
+    outing_id: uuid.UUID | None = None,
+) -> Outing:
+    """Only once past the return time: an early "on my way" must not pre-empt the alert. With
+    `outing_id` (the alert's own outing), only while that outing is the open one."""
     now = datetime.now(UTC)
+    mine = [Outing.student_id == student_id, Outing.returned_at.is_(None)]
+    if outing_id is not None:
+        mine.append(Outing.id == outing_id)
     outing = (
         await session.execute(
             update(Outing)
-            .where(
-                Outing.student_id == student_id,
-                Outing.returned_at.is_(None),
-                Outing.expected_return_at < now,
-            )
+            .where(*mine, Outing.expected_return_at < now)
             # A second answer changes what was said but not when: the REPLY_COVERS hour runs
             # from the first, so answering again can't hold the escalation off indefinitely.
             .values(late_reply=answer, late_replied_at=func.coalesce(Outing.late_replied_at, now))
@@ -197,7 +207,9 @@ async def reply(session: AsyncSession, student_id: uuid.UUID, answer: LateReply)
         out = await session.scalar(
             select(Outing.id).where(Outing.student_id == student_id, Outing.returned_at.is_(None))
         )
-        raise NotOut if out is None else NotLate
+        if out is None:
+            raise NotOut
+        raise NotLate if outing_id in (None, out) else OtherOuting
     await session.commit()
     return outing
 

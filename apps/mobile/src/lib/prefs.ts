@@ -75,10 +75,15 @@ export function parsePrefs(raw: string | null): Prefs {
 export type NotificationSwitch =
   "followRequests" | "returnReminders" | "shareStatus" | "hostelBoard";
 
-/** The switches someone sees: the hostel board's only for students (staff get no board pushes). */
+/**
+ * The switches someone sees. Return reminders and the hostel board are a student's: staff
+ * have no outings to be reminded about and get no board pushes, and their escalations, Help
+ * and call requests come on Android's "Safety alerts" channel, which no switch mutes.
+ */
 export function notificationSwitches(student: boolean): NotificationSwitch[] {
-  const all: NotificationSwitch[] = ["followRequests", "returnReminders", "shareStatus"];
-  return student ? [...all, "hostelBoard"] : all;
+  return student
+    ? ["followRequests", "returnReminders", "shareStatus", "hostelBoard"]
+    : ["followRequests", "shareStatus"];
 }
 
 /** Profile's "All on": every switch this person sees is on. */

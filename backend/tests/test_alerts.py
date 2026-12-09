@@ -22,6 +22,7 @@ from app.security.rate_limit import Limit
 from app.services import accounts, escalations, outbox
 from tests.helpers import PASSWORD, befriend, make_admin, set_rules, share_with, signup
 from tests.test_email import _resend_mailer
+from tests.test_push import register_token
 from tests.test_view_as import make_developer
 
 WARDEN_A = "ExponentPushToken[wardenAphone01]"
@@ -843,6 +844,36 @@ def test_a_student_without_the_app_is_emailed_the_notice(client, db, push, maile
     assert "Bring your ID card" in mail.body
 
 
+def test_a_recall_comes_on_safety_alerts_and_a_plain_notice_on_return_reminders(
+    client, db, push, office, anna
+):
+    """On a phone with the "Safety alerts" channel: a recall is a safety message, a plain
+    notice isn't (the student's Return reminders switch decides about it)."""
+    register_token(client, anna, ANNA, safety=True)
+    go_out(client, anna)
+    client.post("/admin/notices", json={"message": "Gate closes at 9"}, headers=office["A"])
+    [m] = sent_to(push, ANNA)
+    assert (m.channel, m.urgent) == ("return-reminders", False)
+    push.outbox.clear()
+    body = {"message": "Come back now", "recall": True}
+    client.post("/admin/notices", json=body, headers=office["A"])
+    [m] = sent_to(push, ANNA)
+    assert (m.channel, m.urgent) == ("safety-alerts", True)
+
+
+def test_a_plain_notice_is_muted_with_return_reminders_but_a_recall_is_not(
+    client, db, push, mailer, office, anna
+):
+    register_token(client, anna, ANNA, muted=["return-reminders"], safety=True)
+    go_out(client, anna)
+    client.post("/admin/notices", json={"message": "Gate closes at 9"}, headers=office["A"])
+    assert sent_to(push, ANNA) == [] and mail_to(mailer, "anna@geu.ac.in") == []
+    body = {"message": "Come back now", "recall": True}
+    client.post("/admin/notices", json=body, headers=office["A"])
+    [m] = sent_to(push, ANNA)
+    assert m.channel == "safety-alerts"
+
+
 # ---------- the help button ----------
 
 
@@ -882,6 +913,27 @@ def test_help_reaches_the_office_followers_and_the_emergency_contact(
     assert "9876511111" in mail.body.replace(" ", "").replace("-", "")
     saved = db.execute(text("SELECT lat, lng, accuracy_m, mocked FROM help_requests")).one()
     assert tuple(saved) == (30.31234, 78.03456, 12.0, False)
+
+
+def test_a_call_request_comes_on_safety_alerts(client, db, push, office, anna):
+    """A warden who switched "Return reminders" off in Android's settings still gets it."""
+    register_token(client, office["A"], WARDEN_A, safety=True)
+    go_out(client, anna)
+    assert client.post("/outings/current/call-me", headers=anna).status_code == 202
+    [m] = sent_to(push, WARDEN_A)
+    assert (m.channel, m.urgent) == ("safety-alerts", True)
+
+
+def test_help_comes_on_safety_alerts_to_the_office_and_followers(
+    client, db, push, office, anna, friend
+):
+    register_token(client, office["A"], WARDEN_A, safety=True)
+    register_token(client, friend, FRIEND, safety=True)
+    go_out(client, anna)
+    r = client.post("/outings/current/help", json={"location": FIX}, headers=anna)
+    assert r.status_code == 201, r.text
+    shown = [(m.channel, m.urgent) for p in (WARDEN_A, FRIEND) for m in sent_to(push, p)]
+    assert shown == [("safety-alerts", True)] * 2
 
 
 def test_the_office_email_has_the_fix_but_no_name(client, db, push, mailer, admin, hostels, anna):

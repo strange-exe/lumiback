@@ -6,14 +6,14 @@ import { boardTapParams, staleBoardNotifications } from "@/lib/board";
 import { loadPrefs } from "@/lib/prefs";
 import type { BoardPost, Viewer } from "@/lib/types";
 import { loadViewAs } from "@/lib/view-as";
-import { CHANNELS, ensureChannels } from "@/notify/channels";
+import { CHANNELS, ensureCategories, ensureChannels } from "@/notify/channels";
+import { answerLateCheck } from "@/notify/late-check";
 import {
-  APP_UPDATE_ACTIONS,
-  APP_UPDATE_CATEGORY,
   BOARD_ROUTE,
   endedMessage,
   followRequestNotice,
-  isDataOnlyUpdate,
+  isDataOnlyPush,
+  lateAnswer,
   RETURN_DUE,
   RETURN_SOON,
   returnReminders,
@@ -35,18 +35,18 @@ import { openAnnouncedUpdate, WHATS_NEW } from "@/updates/announced";
  * Reminders are scheduled with Android's inexact alarms: without the exact-alarm permission
  * (which Play reserves for alarm and calendar apps) they can land a few minutes late in doze.
  */
-export { ensureChannels };
+export { ensureCategories, ensureChannels };
 
 // Show banners while the app is open too: a join request matters even on another tab. A
-// data-only update push is the exception: it has no title or body of its own, and the
-// background task (update-task.ts) draws the notice for it in the foreground too, so showing
-// the push as well would show a blank notice. Read in expo-notifications 57.0.25:
-// android/.../service/delegates/FirebaseMessagingDelegate.kt onMessageReceived passes every
-// push to this handler (ExpoHandlingDelegate.kt, app in the foreground only) AND runs the
-// registered task (runTaskManagerTasks, whatever the app's state).
+// data-only push (the update notice, the late check) is the exception: it has no title or body
+// of its own, and the background task (update-task.ts) draws the notice for it in the
+// foreground too, so showing the push as well would show a blank notice. Read in
+// expo-notifications 57.0.25: android/.../service/delegates/FirebaseMessagingDelegate.kt
+// onMessageReceived passes every push to this handler (ExpoHandlingDelegate.kt, app in the
+// foreground only) AND runs the registered task (runTaskManagerTasks, whatever the app's state).
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
-    const show = !isDataOnlyUpdate(notification.request.content.data);
+    const show = !isDataOnlyPush(notification.request.content.data);
     return {
       shouldShowBanner: show,
       shouldShowList: show,
@@ -55,28 +55,6 @@ Notifications.setNotificationHandler({
     };
   },
 });
-
-let categories: Promise<void> | null = null;
-
-/**
- * The update announcement's Changelog and Update buttons (the push names this category). JS
- * only: no native change, so it reaches build 3 phones over the air. Apart from the channels:
- * if it fails, notifications still arrive (without the buttons) and reminders still work.
- * Never rejects. Exported for the update task.
- */
-export function ensureCategories(): Promise<void> {
-  categories ??= Promise.resolve()
-    .then(() =>
-      Notifications.setNotificationCategoryAsync(APP_UPDATE_CATEGORY, [...APP_UPDATE_ACTIONS]),
-    )
-    .then(
-      () => undefined,
-      () => {
-        categories = null; // try again at the next launch or sign-in
-      },
-    );
-  return categories;
-}
 
 /** Asks once (Android 13+ shows the system prompt); later calls just report the answer. */
 export async function allowNotifications(): Promise<boolean> {
@@ -231,26 +209,42 @@ export async function dismissStaleBoardNotifications(
 export function useNotificationRoutes(enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return;
-    const open = (response: Notifications.NotificationResponse | null): void => {
-      if (!response) return;
-      Notifications.clearLastNotificationResponse(); // handled: don't reopen on the next mount
-      const target = tapTarget(
-        response.notification.request.content.data,
-        response.actionIdentifier,
-      );
-      if (target.to === "update") openAnnouncedUpdate();
-      else if (target.to === "whats-new") router.navigate(WHATS_NEW);
-      else if (target.route === BOARD_ROUTE) {
-        // Which post: the board then says so when it's no longer up.
-        const { identifier, content } = response.notification.request;
-        router.navigate({
-          pathname: BOARD_ROUTE,
-          params: boardTapParams(identifier, content.title),
-        });
-      } else router.navigate(target.route);
-    };
-    open(Notifications.getLastNotificationResponse());
-    const subscription = Notifications.addNotificationResponseReceivedListener(open);
+    const last = Notifications.getLastNotificationResponse();
+    if (last) openResponse(last, false);
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) =>
+      openResponse(response, true),
+    );
     return () => subscription.remove();
   }, [enabled]);
+}
+
+/**
+ * One tapped notification or button. `live`: it came while the app was running (the
+ * listener), not as the press that launched it (Expo keeps that one for the next launch).
+ *
+ * A late check's button answers in place: with the app open Android hands it to the app, not
+ * to the background task (expo-notifications 57.0.26 ExpoHandlingDelegate
+ * handleNotificationResponse runs the task only when the app isn't in the foreground), so the
+ * app answers it here and the screen stays put. A press kept for the next launch was answered
+ * by the task when it happened: it only opens Today.
+ */
+export function openResponse(response: Notifications.NotificationResponse, live: boolean): void {
+  Notifications.clearLastNotificationResponse(); // handled: don't reopen on the next mount
+  const { identifier, content } = response.notification.request;
+  const answer = lateAnswer(response.actionIdentifier, identifier);
+  if (answer) {
+    if (live) void answerLateCheck(answer);
+    else router.navigate("/today");
+    return;
+  }
+  const target = tapTarget(content.data, response.actionIdentifier);
+  if (target.to === "update") openAnnouncedUpdate();
+  else if (target.to === "whats-new") router.navigate(WHATS_NEW);
+  else if (target.route === BOARD_ROUTE) {
+    // Which post: the board then says so when it's no longer up.
+    router.navigate({
+      pathname: BOARD_ROUTE,
+      params: boardTapParams(identifier, content.title),
+    });
+  } else router.navigate(target.route);
 }

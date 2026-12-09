@@ -1,5 +1,6 @@
 import { api, ApiError, detailOf, problemOf, SERVER_BUSY } from "@/lib/api";
 import { AWAKE_DEADLINE_MS, WAKING_DEADLINE_MS } from "@/lib/deadline";
+import { refusedNewFields } from "@/notify/plan";
 
 jest.mock("@/lib/config", () => ({ API_URL: "https://api.test" }));
 jest.mock("@/lib/session", () => ({
@@ -95,6 +96,33 @@ describe("api errors", () => {
     )) as ApiError;
     expect(failure.issues).toEqual([issue]);
     expect(failure.detail).toBe("String should have at least 1 character");
+  });
+
+  const EXTRA = "Extra inputs are not permitted";
+
+  /**
+   * An API older than the app refuses a field it doesn't know, in the body main.py's
+   * validation handler sends (type, loc, msg). The app then retries as its earlier release did
+   * (push.ts, late-check.ts), so the error it gets must say exactly that and nothing wider.
+   */
+  it("lets the caller tell an unknown field apart from other refusals", async () => {
+    const extra = { type: "extra_forbidden", loc: ["body", "safety"], msg: EXTRA };
+    const wrong = {
+      type: "bool_type",
+      loc: ["body", "board"],
+      msg: "Input should be a valid boolean",
+    };
+    const refused = (...detail: object[]): Promise<unknown> => {
+      fetchMock.mockResolvedValueOnce(reply(422, { detail }));
+      return api("/devices/push-token", { method: "POST", body: {} }).catch((e: unknown) => e);
+    };
+    expect(refusedNewFields(await refused(extra))).toBe(true);
+    expect(refusedNewFields(await refused(wrong))).toBe(false);
+    // Unknown fields and a real mistake: sending the earlier body would be refused again.
+    expect(refusedNewFields(await refused(extra, wrong))).toBe(false);
+    // Only the API's own validation list says so, never a sentence that reads the same.
+    expect(refusedNewFields(new ApiError(422, EXTRA))).toBe(false);
+    expect(refusedNewFields(new Error(EXTRA))).toBe(false);
   });
 });
 

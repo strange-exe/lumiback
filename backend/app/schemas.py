@@ -1087,6 +1087,12 @@ class PushTokenIn(Input):
     # The app created the "Hostel board" channel, so board posts can be pushed to it. Older
     # apps don't send it: they get no board pushes (they read the board when they open it).
     board: bool = False
+    # The app created the "Safety alerts" channel. Older apps don't send it: they get safety
+    # messages on "Return reminders". The channel can't be muted here ("muted" above).
+    safety: bool = False
+    # The app draws the late check itself, with its answer buttons. Older apps don't send it:
+    # they get the visible push, which opens Today.
+    draws_checks: bool = False
 
 
 # ---------- admin: outing rules, hostels, holidays, weekend requests ----------
@@ -1210,6 +1216,9 @@ class RecordRequestPage(BaseModel):
 
 class LateReplyIn(Input):
     reply: Literal["on_my_way", "safe"]
+    # The outing the alert was for (the notification's buttons send it): an alert left in
+    # the shade from an earlier trip must not answer this one. Today's buttons leave it out.
+    outing_id: uuid.UUID | None = None
 
 
 class LastSeenOut(BaseModel):

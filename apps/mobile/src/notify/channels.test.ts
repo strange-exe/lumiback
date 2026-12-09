@@ -3,7 +3,7 @@ import { Platform } from "react-native";
 import { ensureChannels } from "@/notify/channels";
 
 jest.mock("expo-notifications", () => ({
-  AndroidImportance: { HIGH: 4, DEFAULT: 3 },
+  AndroidImportance: { MAX: 5, HIGH: 4, DEFAULT: 3 },
   setNotificationChannelAsync: jest.fn(async () => undefined),
 }));
 
@@ -32,6 +32,16 @@ it("tries again after a failure, then makes the hostel board's channel last", as
     description: "New posts from your hostel office: timings, mess, laundry.",
     importance: 3,
   });
+  // "Safety alerts": its own channel, so turning "Return reminders" off in Android's settings
+  // never silences a late check, an escalation or a Help request. Made before the board's, so
+  // a phone that says board=true (and safety=true, push.ts) has it.
+  expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledWith("safety-alerts", {
+    name: "Safety alerts",
+    description:
+      "The are-you-OK check when you're late, Help and call requests, escalations and recalls.",
+    importance: 4, // HIGH: Android caps an app's MAX at HIGH
+  });
+  expect(ids.indexOf("safety-alerts")).toBeLessThan(ids.indexOf("hostel-board"));
 });
 
 it("makes them once", async () => {

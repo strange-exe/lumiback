@@ -29,6 +29,8 @@ async def register(
         # Updated every time: a phone back on older JS (an update rolled back) loses it.
         "draws_updates": body.draws_updates,
         "board": body.board,  # the same: older JS has no "Hostel board" channel
+        "safety": body.safety,  # nor a "Safety alerts" channel
+        "draws_checks": body.draws_checks,  # nor the task that draws the late check
     }
     # One statement: the app registers on start and again right after sign-in, so two requests
     # for the same new token can overlap. A read-then-insert would let both insert, and the

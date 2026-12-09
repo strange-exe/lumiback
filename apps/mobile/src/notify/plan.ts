@@ -206,30 +206,46 @@ function clip(value: unknown, max: number): string | null {
 
 /**
  * A data-only update push (backend push.py `_data_only_fields`): the push itself shows
- * nothing; the app draws it. Read by the notification handler, which hides the push while
- * the app is open, because the background task draws it then too.
+ * nothing; the app draws it.
  */
 export function isDataOnlyUpdate(data: unknown): boolean {
   return isRecord(data) && data.lumiback === APP_UPDATE_CATEGORY;
 }
 
 /**
- * What the background task should draw for what it was handed (update-task.ts). Expo hands
- * the push's data as `data.dataString`, a JSON string (lead's spike, 2026-11-09). Null for
- * anything else: a button tap (also handed to the task), another app's or an older push, bad
- * JSON, or a notice without a title and a body. The task then draws nothing.
+ * Any push the app draws itself (the update notice, the late check). Read by the notification
+ * handler, which hides the push while the app is open, because the background task draws it
+ * then too.
  */
-export function updateFromTask(taskData: unknown): DrawnUpdate | null {
+export function isDataOnlyPush(data: unknown): boolean {
+  return isDataOnlyUpdate(data) || (isRecord(data) && data.lumiback === LATE_CHECK_CATEGORY);
+}
+
+/**
+ * The push's data, from what the background task was handed (update-task.ts). Expo hands it
+ * as `data.dataString`, a JSON string (lead's spike, 2026-11-09). Null for a button tap (also
+ * handed to the task), a push without data, or bad JSON.
+ */
+function sentFromTask(taskData: unknown): Record<string, unknown> | null {
   const payload = isRecord(taskData) ? taskData.data : undefined;
   const raw = isRecord(payload) ? payload.dataString : undefined;
   if (typeof raw !== "string") return null;
-  let sent: unknown;
   try {
-    sent = JSON.parse(raw);
+    const sent: unknown = JSON.parse(raw);
+    return isRecord(sent) ? sent : null;
   } catch {
     return null;
   }
-  if (!isRecord(sent) || !isDataOnlyUpdate(sent)) return null;
+}
+
+/**
+ * What the background task should draw for what it was handed (update-task.ts). Null for
+ * anything else: a button tap, another app's or an older push, bad JSON, or a notice without
+ * a title and a body. The task then draws nothing.
+ */
+export function updateFromTask(taskData: unknown): DrawnUpdate | null {
+  const sent = sentFromTask(taskData);
+  if (!sent || !isDataOnlyUpdate(sent)) return null;
   const title = clip(sent.title, UPDATE_TITLE_MAX);
   const body = clip(sent.body, UPDATE_BODY_MAX);
   if (!title || !body) return null;
@@ -261,6 +277,197 @@ export const BOARD_ROUTE = "/today/board" satisfies NotificationRoute;
 
 /** The hostel board's posts (backend push.BOARD_CHANNEL). Server push only. */
 export const BOARD_CHANNEL = "hostel-board";
+
+/**
+ * "Safety alerts" (backend push.SAFETY_CHANNEL): the late check, escalations, Help and call
+ * requests, recalls. Apart from "Return reminders", so turning reminders off in Android's
+ * settings never silences them; no in-app switch mutes it either.
+ */
+export const SAFETY_CHANNEL = "safety-alerts";
+
+/**
+ * The late check's buttons (backend push.LATE_CHECK): answered in the background, without
+ * opening the app (Uber RideCheck, Life360 check-ins). Android drops ':' and '-' in category
+ * ids, hence the underscore; the action ids are the late-reply API's own answers.
+ */
+export const LATE_CHECK_CATEGORY = "late_check";
+export const LATE_CHECK_ACTIONS = [
+  { identifier: "on_my_way", buttonTitle: "On my way", options: { opensAppToForeground: false } },
+  { identifier: "safe", buttonTitle: "I'm safe", options: { opensAppToForeground: false } },
+] as const;
+export type LateReply = (typeof LATE_CHECK_ACTIONS)[number]["identifier"];
+const LATE_REPLIES: readonly string[] = LATE_CHECK_ACTIONS.map((a) => a.identifier);
+
+// The late check's tag (backend alerts.late_alerts): "late:" and the outing's id, nothing else.
+const LATE_TAG = /^late:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+// The server's late check is shorter: a longer push isn't one it sent.
+const LATE_TITLE_MAX = 60;
+const LATE_BODY_MAX = 200;
+
+/** The late check the app draws itself, from a data-only push (see lateCheckFromTask). */
+export interface DrawnLateCheck {
+  identifier: string;
+  title: string;
+  body: string;
+  data: { url: "/today" };
+}
+
+/**
+ * The late check to draw for what the background task was handed, or null for anything else
+ * (an update, a button press, bad JSON, no title or body, a tag that doesn't name an outing).
+ * Its tag stays its identifier: a repeat replaces it, and its buttons read the outing from it.
+ */
+export function lateCheckFromTask(taskData: unknown): DrawnLateCheck | null {
+  const sent = sentFromTask(taskData);
+  if (!sent || sent.lumiback !== LATE_CHECK_CATEGORY) return null;
+  if (typeof sent.tag !== "string" || !LATE_TAG.test(sent.tag)) return null;
+  const title = clip(sent.title, LATE_TITLE_MAX);
+  const body = clip(sent.body, LATE_BODY_MAX);
+  if (!title || !body) return null;
+  return { identifier: sent.tag, title, body, data: { url: "/today" } };
+}
+
+/** A late check's button press: the answer, and the outing its alert was for. */
+export interface LateAnswer {
+  identifier: string;
+  reply: LateReply;
+  outingId: string;
+}
+
+/** The answer a button press gives, or null: a plain tap, another notice's button. */
+export function lateAnswer(action: unknown, identifier: unknown): LateAnswer | null {
+  if (typeof action !== "string" || !LATE_REPLIES.includes(action)) return null;
+  const outing = typeof identifier === "string" ? LATE_TAG.exec(identifier)?.[1] : undefined;
+  if (!outing) return null;
+  return {
+    identifier: identifier as string,
+    reply: action as LateReply,
+    outingId: outing.toLowerCase(),
+  };
+}
+
+/**
+ * A button press handed to the background task (the app wasn't open): Expo hands it as
+ * `{actionIdentifier, notification: {request: {identifier}}}` (expo-notifications 57.0.26
+ * NotificationSerializer.toBundle(NotificationResponse)).
+ */
+export function lateAnswerFromTask(taskData: unknown): LateAnswer | null {
+  if (!isRecord(taskData)) return null;
+  const notification = taskData.notification;
+  const request = isRecord(notification) ? notification.request : undefined;
+  return lateAnswer(taskData.actionIdentifier, isRecord(request) ? request.identifier : undefined);
+}
+
+/**
+ * What the notice says once the answer was tried (`status`: null when it was sent, else the
+ * API's status, 0 offline). "sent" and "moot" replace the alert quietly; "retry" keeps it, with
+ * its buttons; "open": signed out on this phone, so only the app can answer.
+ */
+export function lateAnswerOutcome(
+  reply: LateReply,
+  status: number | null,
+): { kind: "sent" | "moot" | "retry" | "open"; title: string; body: string } {
+  if (status === null) {
+    return {
+      kind: "sent",
+      title: "Answer sent",
+      body:
+        reply === "safe"
+          ? "The hostel office knows you're safe."
+          : "The hostel office knows you're on your way.",
+    };
+  }
+  if (status === 404 || status === 409) {
+    // Back already (404), the alert was for an earlier trip (409), or the student moved their
+    // return time later after it arrived (409 "You're not late yet."): one sentence for all.
+    return {
+      kind: "moot",
+      title: "No answer needed",
+      body: "Your trip has ended or its return time has changed. Open Lumiback to check.",
+    };
+  }
+  if (status === 401) {
+    return {
+      kind: "open",
+      title: "Your answer wasn't sent",
+      body: "Open Lumiback and sign in to tell the hostel office you're OK.",
+    };
+  }
+  // No answer at all (0) is the connection; an error the server answered with isn't.
+  return {
+    kind: "retry",
+    title: "Your answer wasn't sent",
+    body:
+      status === 0
+        ? "Lumiback couldn't be reached. Try again, or tap to answer in the app."
+        : "Lumiback couldn't take your answer just now. Try again, or tap to answer in the app.",
+  };
+}
+
+/** Why notifications can't reach someone who is out (Today's warning card), or null. */
+export type NotificationProblem = "ask" | "blocked" | "safety-off" | null;
+
+/**
+ * "ask": notifications are off and Android can still ask; "blocked": off, and only Android's
+ * settings can turn them on; "safety-off": allowed, but the Safety alerts channel is off.
+ *
+ * `status` decides, not `granted`: on Android 13+ the permission can stay granted while the
+ * app's notifications are switched off in Android's settings, and expo-notifications 57.0.26
+ * then says status "denied" with granted still true. Asking again shows no prompt then (the
+ * permission is held), so only Android's settings can help.
+ */
+export function notificationProblem(
+  permission: { granted: boolean; canAskAgain: boolean; status: string },
+  safetyOff: boolean,
+): NotificationProblem {
+  if (permission.status !== "granted") {
+    return !permission.granted && permission.canAskAgain ? "ask" : "blocked";
+  }
+  return safetyOff ? "safety-off" : null;
+}
+
+/**
+ * The warning card for a problem: what can't reach them, and the action that fixes it. Staff
+ * never get a late check: on their phones Safety alerts bring escalations, Help and call
+ * requests.
+ */
+export function problemNotice(
+  problem: Exclude<NotificationProblem, null>,
+  staff: boolean,
+): {
+  title: string;
+  body: string;
+  action: string;
+} {
+  if (problem === "safety-off") {
+    return {
+      title: "Safety alerts are off",
+      body: staff
+        ? "Android is hiding Lumiback's safety alerts, so escalations, Help and call requests from students can't reach you."
+        : "Android is hiding Lumiback's safety alerts, so the \"are you OK?\" check can't reach you if you're late.",
+      action: "Open Android settings",
+    };
+  }
+  return {
+    title: "Notifications are off",
+    body: staff
+      ? "You won't get escalations, Help or call requests from students."
+      : "You won't get return reminders or the \"are you OK?\" check if you're late. With no answer, the hostel office may call you or your emergency contact.",
+    action: problem === "ask" ? "Allow notifications" : "Open Android settings",
+  };
+}
+
+/**
+ * A server older than this app refused fields it doesn't know yet, and nothing else: a 422
+ * whose validation list (ApiError.issues) is all extra_forbidden. The OTA can reach phones
+ * before the API it needs is deployed: the caller then sends what the earlier app sent. Any
+ * other refusal is final (sending the earlier body would be refused again).
+ */
+export function refusedNewFields(error: unknown): boolean {
+  if (!isRecord(error) || error.status !== 422 || !Array.isArray(error.issues)) return false;
+  const issues: unknown[] = error.issues;
+  return issues.length > 0 && issues.every((i) => isRecord(i) && i.type === "extra_forbidden");
+}
 
 /** Server push channels (match the Android channels and backend PushMessage.channel). */
 export type PushChannel =
