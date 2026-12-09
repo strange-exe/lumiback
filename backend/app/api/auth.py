@@ -13,6 +13,7 @@ from app.api.deps import (
     HubDep,
     LimiterDep,
     MailerDep,
+    OutboxDep,
     SessionDep,
     SettingsDep,
     ViewingAsDep,
@@ -543,17 +544,18 @@ async def set_password(
     settings: SettingsDep,
     limiter: LimiterDep,
     breaches: BreachesDep,
+    notices: OutboxDep,
 ) -> SetPasswordOut:
     """Chooses a password with a set-password link (an admin's, or one asked for with Forgot
-    password). The link then stops working, the email counts as verified, and every device is
-    signed out."""
+    password). The link then stops working, the email counts as verified, every device is
+    signed out, and (unless it was the first password) the account is emailed a notice."""
     ip = client_ip(request)
     try:
         await limiter.check("link:ip", ip, LINK_FAILURES_PER_IP)
     except RateLimited as e:
         raise too_many(e) from None
     try:
-        user = await account_links.finish(
+        user, notice = await account_links.finish(
             session, body.token, body.password, settings.code_pepper.get_secret_value(), breaches
         )
     except account_links.LinkFailed:
@@ -567,6 +569,7 @@ async def set_password(
     # it, and like a right password, it shows this account's typos from this IP were theirs.
     await limiter.reset("login:email", user.email)
     await limiter.reset(limiter.scope_for("login:ip", ip), user.email)
+    notices.send_now([notice] if notice is not None else [])
     return SetPasswordOut(email=user.email)
 
 
@@ -769,9 +772,11 @@ async def change_password(
     session: SessionDep,
     limiter: LimiterDep,
     breaches: BreachesDep,
+    notices: OutboxDep,
 ) -> dict[str, int | bool]:
     """A new password, knowing the current one. Every other device is signed out; this one
-    stays signed in (unless it signed in before devices had ids: then it's signed out too)."""
+    stays signed in (unless it signed in before devices had ids: then it's signed out too).
+    The account is emailed a notice."""
     current = _current(request)
     await session.commit()  # the sign-in check is done: hold no connection while waiting below
     uid = str(user.id)
@@ -787,7 +792,7 @@ async def change_password(
     except RateLimited as e:
         raise too_many(e) from None
     try:
-        signed_out = await password_reset.change(
+        signed_out, notice = await password_reset.change(
             session, user, body.current_password, body.password, breaches, current
         )
     except password_reset.WrongPassword:
@@ -803,6 +808,7 @@ async def change_password(
         ) from None
     await limiter.undo([failure_hit])
     await limiter.reset("login:email", user.email.lower())  # an old lockout ends here too
+    notices.send_now([notice] if notice is not None else [])
     return {"signed_out": signed_out, "still_signed_in": current is not None}
 
 

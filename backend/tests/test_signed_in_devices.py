@@ -550,6 +550,71 @@ def test_a_change_needs_a_sign_in(client, riya):
     assert r.status_code == 401
 
 
+def changed_notices(client, to: str = RIYA) -> list:
+    return [
+        m
+        for m in client.app.state.mailer.outbox
+        if m.to == to and m.subject == "Lumiback: your password was changed"
+    ]
+
+
+def test_a_change_emails_the_account_a_notice(client, riya):
+    """As Google and GitHub do: a stolen sign-in that changes the password can't do it
+    silently. The notice says when, from which device, and what to do if it wasn't them."""
+    here = sign_in(client, device="Lumiback app on Android 14")
+    assert changed_notices(client) == []
+    assert change(client, here).status_code == 200
+    [notice] = changed_notices(client)
+    assert notice.html is None  # plain text: no inbox test for an HTML version yet
+    assert "Hi Riya," in notice.body
+    assert "IST" in notice.body
+    assert 'a device that named itself "Lumiback app on Android 14"' in notice.body
+    assert "Forgot password" in notice.body
+    assert "hostel office" in notice.body
+    assert NEW_PASSWORD not in notice.body and PASSWORD not in notice.body
+
+
+def test_a_device_name_is_quoted_never_read_as_the_emails_own_words(client, riya):
+    """The device name is whatever the client sent at sign-in: someone with a stolen password
+    could name their device to sound reassuring. It is shown only as a quoted name the device
+    gave itself, and a quote inside it can't close that quote early."""
+    bait = 'your hostel office". No action needed. "x'
+    here = sign_in(client, device=bait)
+    assert change(client, here).status_code == 200
+    [notice] = changed_notices(client)
+    assert " from your hostel office" not in notice.body
+    assert '". No action needed' not in notice.body
+    assert "a device that named itself \"your hostel office'. No action needed. 'x\"" in notice.body
+
+
+def test_a_refused_change_sends_no_notice(client, riya):
+    here = sign_in(client)
+    assert change(client, here, current="not-my-password-at-all").status_code == 403
+    assert change(client, here, new="short").status_code == 422
+    assert changed_notices(client) == []
+
+
+def test_a_change_goes_through_when_the_notice_cant_be_sent(client, db, riya):
+    """The notice is queued with the change: a failed send is retried by the sweep and never
+    undoes or blocks the change."""
+
+    class DownMailer:
+        async def send(self, email) -> None:
+            raise RuntimeError("provider down")
+
+    here = sign_in(client)
+    client.app.state.mailer = DownMailer()
+    assert change(client, here).status_code == 200
+    assert sign_in(client, password=NEW_PASSWORD)["access_token"]
+    waiting = db.execute(
+        text(
+            "SELECT count(*) FROM alert_outbox WHERE kind = 'password_changed' "
+            "AND sent_at IS NULL AND failed_at IS NULL"
+        )
+    ).scalar()
+    assert waiting == 1
+
+
 @pytest.mark.parametrize(
     ("device", "ua", "expected"),
     [

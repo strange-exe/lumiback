@@ -24,6 +24,7 @@ from app.email_templates import account_link_email
 from app.models import AccountLink, LinkPurpose, User
 from app.security.breached import BREACHED, BreachChecker
 from app.security.passwords import hash_password_async, password_problem
+from app.services.password_reset import queue_changed_notice
 from app.services.refresh_tokens import lock_user, sign_out_everywhere
 
 logger = logging.getLogger(__name__)
@@ -154,8 +155,10 @@ async def peek(session: AsyncSession, token: str, pepper: str) -> User:
 
 async def finish(
     session: AsyncSession, token: str, new_password: str, pepper: str, breaches: BreachChecker
-) -> User:
+) -> tuple[User, int | None]:
     """Sets the password with a live link, in one transaction; the link then stops working.
+    Unless it was the first password (an invite), the account's address is told
+    (queue_changed_notice); returns the account and that notice's outbox id.
 
     The breached-password lookup (a network call) runs with no row lock held, and the link is
     re-checked under the lock before saving."""
@@ -178,18 +181,21 @@ async def finish(
     ):
         await session.rollback()
         raise LinkFailed
+    first_password = link.purpose is LinkPurpose.INVITE  # read before the link row goes
     user = await session.get(User, link.user_id, populate_existing=True)
     if user is None:
         await session.rollback()
         raise LinkFailed
     user.password_hash = new_hash
-    if user.email_verified_at is None:
-        user.email_verified_at = now  # the link reached their inbox
+    if not user.email_confirmed:
+        user.email_verified_at = now  # the link reached their inbox, at this address
     await session.execute(delete(AccountLink).where(AccountLink.user_id == user.id))
     await sign_out_everywhere(session, user.id, now)
+    # A first password is not a change: no notice.
+    notice = None if first_password else await queue_changed_notice(session, user)
     await session.commit()
     await session.refresh(user)
-    return user
+    return user, notice
 
 
 async def delete_expired(session: AsyncSession, now: datetime) -> int:

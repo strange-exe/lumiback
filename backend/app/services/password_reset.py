@@ -6,14 +6,34 @@ address could use up its code's tries). Migration 0040 dropped the old codes' ta
 """
 
 import uuid
+from datetime import UTC, datetime
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AccountLink, User
+from app.email_templates import password_changed_email
+from app.models import AccountLink, OutboxMode, RefreshToken, User
 from app.security.breached import BREACHED, BreachChecker
 from app.security.passwords import hash_password_async, password_problem, verify_password_async
+from app.services import outbox
 from app.services.refresh_tokens import is_live, lock_user, sign_out_all_but
+
+
+async def queue_changed_notice(
+    session: AsyncSession, user: User, device: str | None = None
+) -> int | None:
+    """Queues "your password was changed" to the account's address, in the caller's
+    transaction: it exists exactly when the change does, and a failed send is retried by the
+    sweep, never undoing or holding up the change. Returns the outbox id (for send_now)."""
+    now = datetime.now(UTC)
+    return await outbox.enqueue(
+        session,
+        key=f"password-changed:{user.id}:{now.timestamp()}",
+        kind="password_changed",
+        mode=OutboxMode.EMAIL,
+        user_id=user.id,  # sent to the account's address then; dropped if it's turned off
+        email=password_changed_email(to=user.email, name=user.name, at=now, device=device),
+    )
 
 
 class WeakPassword(Exception):
@@ -38,12 +58,13 @@ async def change(
     new_password: str,
     breaches: BreachChecker,
     keep: uuid.UUID | None,
-) -> int:
+) -> tuple[int, int | None]:
     """A signed-in person changes their password, knowing the current one. Every other device
     is signed out (a lost phone stops here), and this one (`keep`) stays signed in; with no
     `keep` (a sign-in from before devices had ids) every device is. Any set-password link
-    still out (an admin's, or one asked for with Forgot password) stops working. Returns how
-    many devices were signed out. Commits.
+    still out (an admin's, or one asked for with Forgot password) stops working, and the
+    account's address is told (queue_changed_notice). Returns how many devices were signed
+    out, and the notice's outbox id. Commits.
 
     Argon2 runs off the event loop and no transaction is open across the breached-password
     lookup (a network call); under the user lock, the password and the sign-in are checked
@@ -70,8 +91,16 @@ async def change(
         await session.rollback()
         raise SignedOut
     user = fresh
+    device = None
+    if keep is not None:
+        device = await session.scalar(
+            select(RefreshToken.device)
+            .where(RefreshToken.user_id == user.id, RefreshToken.family_id == keep)
+            .limit(1)
+        )
     signed_out = await sign_out_all_but(session, user.id, keep)
     user.password_hash = new_hash
     await session.execute(delete(AccountLink).where(AccountLink.user_id == user.id))
+    notice = await queue_changed_notice(session, user, device)
     await session.commit()
-    return signed_out
+    return signed_out, notice

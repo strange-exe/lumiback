@@ -215,6 +215,9 @@ class User(Base):
     # watch link for that outing). Never emailed otherwise.
     emergency_email: Mapped[str | None] = mapped_column(String(254))
     email_verified_at: Mapped[datetime | None]
+    # When the office last changed the address. Proof of an earlier address isn't proof of
+    # this one: it counts as confirmed again once a link sent to it is used (email_confirmed).
+    email_changed_at: Mapped[datetime | None]
     # Turned off by the hostel office: can't sign in, refresh or get pushes; history is kept.
     deactivated_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = created_at()
@@ -222,6 +225,13 @@ class User(Base):
     @property
     def email_verified(self) -> bool:
         return self.email_verified_at is not None
+
+    @property
+    def email_confirmed(self) -> bool:
+        """The current address (not only an earlier one) proved it reaches the student."""
+        if self.email_verified_at is None:
+            return False
+        return self.email_changed_at is None or self.email_verified_at > self.email_changed_at
 
     @property
     def active(self) -> bool:

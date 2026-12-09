@@ -64,6 +64,24 @@ def test_reset_sets_a_new_password_and_signs_out_everywhere(client):
     assert refreshed.status_code == 401  # the old device was signed out
 
 
+def test_a_used_link_emails_a_password_changed_notice(client):
+    """Whoever reset it, the account's inbox hears that the password changed, and what to do
+    if it wasn't them."""
+    register(client, "riya@example.com", "Riya Sharma")
+    forgot(client, "riya@example.com")
+    assert reset(client, reset_token(client, "riya@example.com")).status_code == 200
+    [notice] = [
+        m
+        for m in mails_to(client, "riya@example.com")
+        if m.subject == "Lumiback: your password was changed"
+    ]
+    assert "Hi Riya," in notice.body
+    assert "IST" in notice.body
+    assert "Forgot password" in notice.body
+    assert NEW_PASSWORD not in notice.body
+    assert "/set-password#t=" not in notice.body  # no link that could be used again
+
+
 def test_asking_for_a_link_changes_nothing_until_it_is_used(client):
     """Anyone may ask for a link in a student's name: the password and every sign-in stay as
     they were (unlike an admin reset), so asking can't lock the student out."""

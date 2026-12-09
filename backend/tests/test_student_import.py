@@ -120,6 +120,8 @@ def test_an_imported_student_chooses_a_password_with_the_link(client, admin, hos
     assert r.status_code == 200 and r.json() == {"email": email}
     me = client.get("/auth/me", headers=auth_header(login(client, email, NEW_PASSWORD))).json()
     assert me["name"] == "Riya Sharma"
+    # A first password isn't a change: no "your password was changed" notice.
+    assert not [m for m in client.app.state.mailer.outbox if "password was changed" in m.subject]
     assert set_password(client, token).status_code == 404  # works once
     assert client.post("/auth/password-link", json={"token": token}).status_code == 404
 

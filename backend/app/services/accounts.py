@@ -27,11 +27,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.email_templates import email_changed_email
 from app.models import (
     AccountLink,
     Escalation,
     HelpRequest,
     LinkPurpose,
+    OutboxMode,
     Outing,
     OutingCorrection,
     OutingRequest,
@@ -168,13 +170,14 @@ def _edit_log(email: str, names: tuple[str, str] | None, changed: list[str]) -> 
 
 async def edit(
     session: AsyncSession, staff: Staff, user_id: uuid.UUID, changes: Changes, settings: Settings
-) -> tuple[User, tuple[LinkPurpose, str] | None]:
-    """The edited account, and the set-password link to email to its new address (when the
-    email changed)."""
+) -> tuple[User, tuple[LinkPurpose, str] | None, int | None]:
+    """The edited account, and when the email changed: the set-password link to email to its
+    new address, and the outbox id of the notice queued to the old one."""
     target = await _target(session, staff, user_id)
     changed: list[str] = []
     names: tuple[str, str] | None = None  # (before, after): logged first, shortened to fit
     link: tuple[LinkPurpose, str] | None = None
+    notice: int | None = None
     # The log keeps the value before ("-": none) for the name and roll number; a phone number
     # stays out of it (only that it changed).
     if changes.name is not None and changes.name != target.name:
@@ -200,7 +203,25 @@ async def edit(
         # Signed out everywhere (first: it takes the user lock before any link row): a session
         # opened under the old address must not outlive it.
         await sign_out_everywhere(session, target.id)
+        # The address it leaves is told, so a change can't happen silently (a wrong edit, or
+        # someone at the office taking the account over). Queued with the change: a failed
+        # send is retried, never blocking it. No user_id: it goes to the old address, not
+        # to the account's address at send time. An address that never proved it is the
+        # student's (an unused invite, or an earlier change the office is now correcting) is
+        # most likely a typo: a stranger's inbox, which hears nothing about the student.
+        now = datetime.now(UTC)
+        if target.email_confirmed:
+            notice = await outbox.enqueue(
+                session,
+                key=f"email-changed:{target.id}:{now.timestamp()}",
+                kind="email_changed",
+                mode=OutboxMode.EMAIL,
+                email=email_changed_email(
+                    to=target.email, name=target.name, new_address=changes.email, at=now
+                ),
+            )
         target.email = changes.email
+        target.email_changed_at = now
         # A set-password link went to the old address, and whoever reads that inbox could
         # still use it: it dies with it.
         await session.execute(delete(AccountLink).where(AccountLink.user_id == target.id))
@@ -227,7 +248,7 @@ async def edit(
         await session.rollback()
         raise Refused(409, "Someone else already has that email address") from None
     await session.refresh(target)
-    return target, link
+    return target, link, notice
 
 
 # ---------- a student (or anyone) deleting their own account ----------

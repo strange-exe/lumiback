@@ -83,6 +83,7 @@ def test_export_holds_the_users_own_data(client, riya_with_history):
 
     assert data["format"] == "lumiback-export"
     assert data["account"]["email"] == "riya@example.com"
+    assert data["account"]["email_changed_at"] is None  # kept, so it's theirs to see
     assert data["profile"]["emergency_name"] == "Meena"
     assert [o["destination"] for o in data["outings"]] == ["Market"]
     assert [q["purpose"] for q in data["outing_requests"]] == ["Dentist"]

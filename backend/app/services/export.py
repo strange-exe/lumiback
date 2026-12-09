@@ -344,6 +344,7 @@ async def export_user(session: AsyncSession, user: User) -> dict[str, Any]:
             "roll_no": user.roll_no,
             "role": user.role.value,
             "email_verified_at": user.email_verified_at,
+            "email_changed_at": user.email_changed_at,
             "created_at": user.created_at,
         },
         "profile": {

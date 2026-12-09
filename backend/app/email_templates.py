@@ -577,6 +577,80 @@ def account_link_email(
     return notice_email(notice)
 
 
+# ---------- security notices: the password or the email address changed ----------
+#
+# As Google, Microsoft and GitHub do, so a stolen sign-in or a wrong office edit can't change
+# an account silently. Plain text (not in HTML_NOTICES) until they have their own GEU inbox
+# test. No link: a security notice with a link is what phishing looks like, and the steps
+# (Forgot password, the hostel office) work without one.
+
+
+def _or_support() -> str:
+    return f" or write to {REPLY_TO}" if REPLY_TO else ""
+
+
+def password_changed_email(*, to: str, name: str, at: datetime, device: str | None) -> Email:
+    # The device name is free text the client sent at sign-in, so whoever changed the password
+    # chose it: it is shown only as a quoted name, and a quote in it can't end that quote early.
+    quoted = device.replace('"', "'") if device else ""
+    where = f' from a device that named itself "{quoted}"' if quoted else ""
+    return notice_email(
+        Notice(
+            kind="password_changed",
+            to=to,
+            subject="Lumiback: your password was changed",
+            greeting=f"Hi {_first(name)},",
+            label="Security",
+            tone="neutral",
+            heading="Your password was changed",
+            paragraphs=(
+                f"The password of your Lumiback account was changed at {ist_stamp(at)}{where}.",
+                "Every other device signed in to your account was signed out. If it was you, "
+                "there's nothing more to do.",
+            ),
+            action=None,
+            note=(
+                "If this wasn't you, use Forgot password on the Lumiback sign-in page now to "
+                f"choose a new one, and tell your hostel office{_or_support()}."
+            ),
+            reason="the password of the Lumiback account for this address was changed",
+        )
+    )
+
+
+def mask_address(address: str) -> str:
+    """'anna.rawat@geu.ac.in' -> 'a***@geu.ac.in': enough to recognise, not to reveal."""
+    local, _, domain = address.partition("@")
+    return f"{local[:1]}***@{domain}"
+
+
+def email_changed_email(*, to: str, name: str, new_address: str, at: datetime) -> Email:
+    """To the address an account just left (the hostel office changed it)."""
+    return notice_email(
+        Notice(
+            kind="email_changed",
+            to=to,
+            subject="Lumiback: your account's email address was changed",
+            greeting=f"Hi {_first(name)},",
+            label="Security",
+            tone="neutral",
+            heading="Your account's email address was changed",
+            paragraphs=(
+                f"The hostel office changed the email address of your Lumiback account to "
+                f"{mask_address(new_address)} at {ist_stamp(at)}. Emails about the account go "
+                "there now, and this address can no longer sign in.",
+                "If you asked for this, there's nothing more to do.",
+            ),
+            action=None,
+            note=(
+                f"If you didn't ask for this, tell your hostel office{_or_support()} so they "
+                "can put it right."
+            ),
+            reason="it was the email address of a Lumiback account until now",
+        )
+    )
+
+
 # ---------- safe return: to a student's emergency contact ----------
 #
 # The contact has no account and never asked for these, so each one says who chose to send it

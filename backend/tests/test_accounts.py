@@ -350,6 +350,39 @@ def test_an_admin_corrects_a_typo_in_an_email(client, db, admin, anna):
     assert cleared.status_code == 200 and cleared.json()["roll_no"] is None
 
 
+def test_the_old_address_is_told_when_the_office_changes_it(client, admin, anna):
+    """As Google and Microsoft do: the address an account leaves hears about it, so a change
+    can't happen silently. It names the new address only in part (the old inbox may be a
+    mistyped stranger's) and carries no link."""
+    uid = user_id(client, admin, ANNA)
+    assert edit(client, admin, uid, email="anna.rawat@geu.ac.in").status_code == 200
+    [notice] = [
+        m
+        for m in client.app.state.mailer.outbox
+        if m.to == ANNA and m.subject == "Lumiback: your account's email address was changed"
+    ]
+    assert notice.html is None  # plain text: no inbox test for an HTML version yet
+    assert "Hi Anna," in notice.body
+    assert "IST" in notice.body
+    assert "a***@geu.ac.in" in notice.body
+    assert "anna.rawat@geu.ac.in" not in notice.body
+    assert "hostel office" in notice.body
+    assert "set-password" not in notice.body
+    # The new address gets its set-password link, not this notice.
+    assert not [
+        m
+        for m in client.app.state.mailer.outbox
+        if m.to == "anna.rawat@geu.ac.in" and "address was changed" in m.subject
+    ]
+
+
+def test_other_edits_send_the_old_address_nothing(client, admin, anna):
+    uid = user_id(client, admin, ANNA)
+    before = len(client.app.state.mailer.outbox)
+    assert edit(client, admin, uid, name="Anna R", phone="98765 43210").status_code == 200
+    assert len(client.app.state.mailer.outbox) == before
+
+
 def test_a_new_email_clears_a_half_finished_sign_up_for_it(client, db, admin, anna):
     """Someone started signing up with the address the office now gives to Anna: that sign-up
     can never become an account, so it goes (as an import does)."""
@@ -420,6 +453,49 @@ def test_a_new_email_kills_the_link_sent_to_the_old_one(client, admin):
     assert edit(client, admin, uid, email="kabir.negi@geu.ac.in").status_code == 200
     assert client.post("/auth/password-link", json={"token": token}).status_code == 404
     assert set_password(client, token).status_code == 404
+
+
+def test_an_unverified_old_address_is_not_told(client, admin):
+    """An address that never proved it is the student's (an import whose invite was never
+    used) is most likely the typo being corrected: a stranger's inbox. It hears nothing about
+    the student or their account."""
+    email = imported(client, admin)
+    uid = client.get("/admin/users", params={"q": email}, headers=admin).json()[0]["id"]
+    assert edit(client, admin, uid, email="kabir.negi@geu.ac.in").status_code == 200
+    assert not [
+        m
+        for m in client.app.state.mailer.outbox
+        if m.to == email and m.subject == "Lumiback: your account's email address was changed"
+    ]
+
+
+def changed_notices_to(client, address: str) -> list:
+    return [
+        m
+        for m in client.app.state.mailer.outbox
+        if m.to == address and m.subject == "Lumiback: your account's email address was changed"
+    ]
+
+
+def test_a_mistyped_new_address_hears_nothing_when_it_is_corrected(client, admin, anna):
+    """Confirming one address doesn't vouch for the next: the account was confirmed at its old
+    address, but the address the office then typed (wrongly) never proved anything, so
+    correcting it tells that stranger's inbox nothing about the student."""
+    uid = user_id(client, admin, ANNA)
+    assert edit(client, admin, uid, email="anna.rawt@geu.ac.in").status_code == 200
+    assert len(changed_notices_to(client, ANNA)) == 1
+    assert edit(client, admin, uid, email="anna.rawat@geu.ac.in").status_code == 200
+    assert not changed_notices_to(client, "anna.rawt@geu.ac.in")
+
+
+def test_a_new_address_the_student_confirmed_is_told_when_it_changes(client, admin, anna):
+    """Using the set-password link sent to the new address proves that inbox is theirs, so a
+    later change tells it."""
+    uid = user_id(client, admin, ANNA)
+    assert edit(client, admin, uid, email="anna.rawat@geu.ac.in").status_code == 200
+    assert set_password(client, link_token(client, "anna.rawat@geu.ac.in")).status_code == 200
+    assert edit(client, admin, uid, email="anna.r@geu.ac.in").status_code == 200
+    assert len(changed_notices_to(client, "anna.rawat@geu.ac.in")) == 1
 
 
 def test_a_new_email_kills_an_admin_reset_link_too(client, admin, anna):
