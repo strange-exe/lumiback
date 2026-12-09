@@ -3,6 +3,8 @@
  * 1 hour, and only the newest one works. The request carries the email and nothing else.
  */
 
+import { handEmail, takeEmail, type SmallStorage } from "./email-handoff.ts";
+
 export const NEED_EMAIL = "Enter your university email.";
 
 export const LINK_RESENT =
@@ -17,9 +19,26 @@ export function resetRequest(form: FormData): ResetRequest {
   return { email };
 }
 
-/** Where the form goes once the request is sent: the "Check your email" state. */
-export function linkSentPath(email: string): string {
-  return `/forgot-password?sent=1&email=${encodeURIComponent(email)}`;
+/**
+ * The form's answer once the request is sent: the "Check your email" state. The address stays
+ * in the form state, never in a URL (history, server and proxy logs keep URLs).
+ */
+export function linkSent(email: string): { error: null; sentTo: string } {
+  return { error: null, sentTo: email };
+}
+
+/**
+ * The sign-in lockout's "Reset password" hands the typed email to the reset page through this
+ * tab's sessionStorage (read once, then removed), so it never goes into the URL.
+ */
+export const RESET_EMAIL_KEY = "lumiback.reset-email";
+
+export function rememberResetEmail(storage: SmallStorage, email: string): void {
+  handEmail(storage, "reset", email);
+}
+
+export function takeResetEmail(storage: SmallStorage): string | null {
+  return takeEmail(storage, "reset");
 }
 
 export function linkSentText(email: string): string {

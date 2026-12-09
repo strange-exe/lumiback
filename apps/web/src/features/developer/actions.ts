@@ -14,6 +14,7 @@ import {
 } from "@/features/developer/announce";
 import { ApiError, callBackend } from "@/lib/backend";
 import { COOKIE_BASE } from "@/lib/cookies";
+import { redirectToSignIn } from "@/lib/session";
 import type { FormState, User } from "@/lib/types";
 import { homeFor, VIEW_AS_COOKIE, VIEW_AS_MAX_AGE, viewChoice } from "@/lib/view-as";
 
@@ -57,7 +58,7 @@ export async function announceUpdate(_: FormState, form: FormData): Promise<Form
     });
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 401) redirect("/sign-in");
+      if (error.status === 401) return redirectToSignIn();
       return { error: announceError(error.status, error.detail), fields };
     }
     throw error;

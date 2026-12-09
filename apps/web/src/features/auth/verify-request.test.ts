@@ -6,9 +6,11 @@ import {
   CODE_NEEDED,
   PASSWORD_NEEDED,
   SIGN_UP_AGAIN_CODES,
+  signInAfterVerify,
   verifyErrorText,
   verifyRequest,
 } from "./verify-request.ts";
+import { ApiError } from "../../lib/api-error.ts";
 
 const MISMATCH =
   "That password doesn't match this sign-up. Check it, or sign up again to get a new code.";
@@ -71,4 +73,21 @@ test("the standalone page keeps the server's words, and other errors stay as the
     "Invalid or expired code",
   );
   assert.equal(verifyErrorText(null, null, true), null);
+});
+
+test("a verified sign-up signs straight in with the same password", async () => {
+  const tokens = { access_token: "a", refresh_token: "r" };
+  assert.deepEqual(await signInAfterVerify(() => Promise.resolve(tokens)), tokens);
+});
+
+test("if that sign-in is refused or the API is busy, it falls back to the sign-in page", async () => {
+  for (const status of [429, 403, 503]) {
+    const refused = () => Promise.reject(new ApiError(status, "Not now"));
+    assert.equal(await signInAfterVerify(refused), null, String(status));
+  }
+});
+
+test("an unexpected error is not swallowed", async () => {
+  const broken = () => Promise.reject(new TypeError("bug"));
+  await assert.rejects(signInAfterVerify(broken), TypeError);
 });

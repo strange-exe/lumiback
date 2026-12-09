@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useState, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Field, FormError } from "@/components/ui/Field";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
+import { useFocusInvalid } from "@/components/ui/use-focus-invalid";
 import { register } from "@/features/auth/actions";
+import { handEmail } from "@/features/auth/email-handoff";
+import { formLevelError } from "@/lib/field-errors";
 import { VERIFY_HEADING, VerifyHeading } from "@/features/auth/components/VerifyHeading";
 import { VerifyForm } from "@/features/auth/components/VerifyForm";
 import type { FormState } from "@/lib/types";
@@ -17,7 +20,8 @@ const INITIAL: FormState = { error: null };
  * Sign-up, then the code on the same page: the password just typed stays in memory (React
  * state, never storage, a URL or the page) to go with the code, so the account is created only
  * with the password of the person entering it. The address bar moves to /verify, so a reload
- * lands on the standalone page, which asks for the password.
+ * lands on the standalone page, which asks for the password (the email goes there through this
+ * tab's storage, not the URL).
  */
 export function RegisterForm(): ReactNode {
   const [state, action] = useActionState(register, INITIAL);
@@ -29,7 +33,9 @@ export function RegisterForm(): ReactNode {
 
   useEffect(() => {
     if (!verifying) return;
-    window.history.replaceState(null, "", `/verify?email=${encodeURIComponent(verifying)}`);
+    // A reload lands on /verify, which reads the address from this tab (never the URL).
+    handEmail(window.sessionStorage, "verify", verifying);
+    window.history.replaceState(null, "", "/verify");
     document.getElementById(VERIFY_HEADING)?.focus(); // the page changed under the button
   }, [verifying]);
 
@@ -70,8 +76,12 @@ function SignUpFields({
   action: (form: FormData) => void;
   onSend: (password: string | null) => void;
 }): ReactNode {
+  const form = useRef<HTMLFormElement>(null);
+  const invalid = state.fieldErrors;
+  useFocusInvalid(form, invalid);
   return (
     <form
+      ref={form}
       action={action}
       onSubmit={(event) => {
         const typed = new FormData(event.currentTarget).get("password");
@@ -86,17 +96,21 @@ function SignUpFields({
         autoComplete="name"
         placeholder="Abhinesh Gangwar"
         defaultValue={state.fields?.name}
+        maxLength={100}
+        error={invalid?.name}
         required
       />
+      {/* "username", not "email": password managers save the new password under this. */}
       <Field
         label="University email"
         name="email"
         type="email"
-        autoComplete="email"
+        autoComplete="username"
         inputMode="email"
         placeholder="student_id@geu.ac.in"
         defaultValue={state.fields?.email}
         hint="We'll send a 6-digit code to confirm it's yours."
+        error={invalid?.email}
         required
       />
       <PasswordField
@@ -104,6 +118,7 @@ function SignUpFields({
         name="password"
         autoComplete="new-password"
         hint="At least 10 characters. Avoid your name or email."
+        error={invalid?.password}
         required
       />
       <Field
@@ -111,8 +126,10 @@ function SignUpFields({
         name="roll_no"
         inputMode="numeric"
         defaultValue={state.fields?.roll_no}
+        maxLength={32}
+        error={invalid?.roll_no}
       />
-      <FormError message={state.error} />
+      <FormError message={formLevelError(state, ["name", "email", "password", "roll_no"])} />
       <SubmitButton pendingLabel="Creating account…">Create account</SubmitButton>
       <p className="text-center text-sm text-muted">
         By creating an account you agree to how we handle your data, described in our{" "}

@@ -49,7 +49,6 @@ from app.services import (
     gates,
     leaving,
     outbox,
-    password_reset,
     safe_return,
     verification,
 )
@@ -98,7 +97,6 @@ class SweepResult:
     deleted_pending_signups: int = 0
     overdue_notified: int = 0
     deleted_scans: int = 0
-    deleted_password_resets: int = 0
     escalated: int = 0
     deleted_views: int = 0
     deleted_requests: int = 0
@@ -252,7 +250,6 @@ async def sweep(
         )
         hits = await delete_old_hits(session, now)
         pending = await verification.delete_expired(session, now)  # unverified sign-ups
-        resets = await password_reset.delete_expired(session, now)  # unused reset codes
         await account_links.delete_expired(session, now)  # unused set-password links
         await gates.delete_expired_pairings(session, now)  # unused tablet pairing codes
         # Alerts go into the outbox in this transaction and are sent after the commit, so a
@@ -368,7 +365,6 @@ async def sweep(
         deleted_requests=old_requests.rowcount,
         deleted_escalations=handled.rowcount,
         deleted_detached_outings=detached.rowcount,
-        deleted_password_resets=resets,
         deleted_audit=audit.rowcount,
         deleted_push_tokens=stale_devices.rowcount,
         push_receipts=receipts,

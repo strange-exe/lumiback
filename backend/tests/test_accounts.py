@@ -419,11 +419,7 @@ def test_turning_off_kills_links_and_codes_already_sent(client, db, admin, anna,
     assert turn(client, admin, uid, on=False).status_code == 200
     assert set_password(client, token).status_code == 404
     left = db.execute(
-        text(
-            "SELECT (SELECT count(*) FROM account_links WHERE user_id = :u)"
-            " + (SELECT count(*) FROM password_resets WHERE user_id = :u)"
-        ),
-        {"u": uid},
+        text("SELECT count(*) FROM account_links WHERE user_id = :u"), {"u": uid}
     ).scalar()
     assert left == 0
 
