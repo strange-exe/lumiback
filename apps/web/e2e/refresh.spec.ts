@@ -7,9 +7,9 @@ import { signIn, STUDENT } from "./helpers";
 
 /**
  * How often the website asks the API again. The site makes every API call from one address, so
- * the hosting's inbound limit counts the office's auto-refresh for everyone at once: the
- * register, requests and escalations pages re-render once a minute while visible (owner,
- * 2026-11-27; it was every 30 s), on a faked clock here so the test doesn't wait.
+ * the hosting's inbound limit counts the office's auto-refresh for everyone at once: office
+ * pages re-render once a minute while visible (owner, 2026-11-27; it was every 30 s), on a
+ * faked clock here so the test doesn't wait.
  */
 
 /** Count this page's own refreshes: RSC requests for `path` that aren't link prefetches. */
@@ -31,7 +31,9 @@ function countRefreshes(page: Page, path: string): () => number {
 test.describe("the office's auto-refresh", () => {
   test.use({ storageState: ADMIN_STATE });
 
-  for (const path of ["/admin", "/admin/requests", "/admin/escalations"]) {
+  // One refresh in the office layout: every office page, Scans and People included, so the
+  // queue counts on the tabs stay current wherever staff are.
+  for (const path of ["/admin", "/admin/requests", "/admin/escalations", "/admin/scans"]) {
     test(`${path} re-renders once a minute, not every 30 s`, async ({ page }) => {
       await page.clock.install();
       await page.goto(path);
@@ -47,6 +49,24 @@ test.describe("the office's auto-refresh", () => {
       await expect.poll(refreshes, { message: "one refresh by 61 s" }).toBe(1);
     });
   }
+
+  test("a refresh waits while a dialog is open, then runs once it closes", async ({ page }) => {
+    await page.clock.install();
+    await page.goto("/admin/people");
+    await page.getByRole("button", { name: "Add a person" }).click();
+    const add = page.getByRole("dialog", { name: "Add a person" });
+    await add.getByLabel("Name", { exact: true }).fill("Half typed");
+    const refreshes = countRefreshes(page, "/admin/people");
+
+    await page.clock.runFor(61_000);
+    await page.waitForTimeout(1_500);
+    expect(refreshes(), "no refresh under an open dialog").toBe(0);
+    await expect(add.getByLabel("Name", { exact: true })).toHaveValue("Half typed");
+
+    await page.keyboard.press("Escape");
+    await expect(add).toBeHidden();
+    await expect.poll(refreshes, { message: "the missed refresh runs on close" }).toBe(1);
+  });
 
   test("the register says how often it updates", async ({ page }) => {
     await page.goto("/admin");

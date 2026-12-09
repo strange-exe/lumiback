@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type FocusEvent, type ReactNode } from "react";
 
+import { navCount, type Attention } from "@/features/admin/live";
 import { POSTER_ROLES } from "@/features/board/board";
 import { ViewAsMenu } from "@/features/developer/components/ViewAsMenu";
 import type { TargetId } from "@/features/tour/steps";
@@ -59,7 +60,16 @@ function setFades(ul: HTMLElement): void {
  * scrolled into view on each page; an edge that hides more tabs fades out, so the row reads as
  * scrollable wherever the tabs happen to break. From sm up they wrap, every section in view. A
  * developer also gets the View as menu at the row's end (on a phone, beside the scroller). */
-export function AdminNav({ role, viewAs = false }: { role: Role; viewAs?: boolean }): ReactNode {
+export function AdminNav({
+  role,
+  viewAs = false,
+  counts = null,
+}: {
+  role: Role;
+  viewAs?: boolean;
+  /** What waits in each queue (features/admin/live.ts); null shows no counts. */
+  counts?: Attention | null;
+}): ReactNode {
   const path = usePathname();
   const list = useRef<HTMLUListElement>(null);
   const sections = SECTIONS.filter((s) => s.for === "staff" || s.for.includes(role));
@@ -143,6 +153,7 @@ export function AdminNav({ role, viewAs = false }: { role: Role; viewAs?: boolea
         {sections.map((section) => {
           const current =
             section.href === "/admin" ? path === "/admin" : path.startsWith(section.href);
+          const waiting = navCount(section.href, counts);
           return (
             <li key={section.href} className="shrink-0">
               {/* No prefetch (owner, 2026-11-27): every tab in view was prefetched on each load
@@ -152,11 +163,23 @@ export function AdminNav({ role, viewAs = false }: { role: Role; viewAs?: boolea
                 prefetch={false}
                 data-tour={section.tour}
                 aria-current={current ? "page" : undefined}
-                className={`flex min-h-11 items-center whitespace-nowrap rounded-control px-3 text-sm font-bold transition sm:px-3.5 ${
+                className={`flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-bold transition sm:px-3.5 ${
                   current ? "bg-ink text-page" : "text-muted hover:bg-accent-soft hover:text-ink"
                 }`}
               >
                 {section.label}
+                {/* The number is the signal (never colour alone); heard as "Escalations, 2 waiting". */}
+                {waiting ? (
+                  <span
+                    className={`rounded-full px-1.5 text-xs leading-5 tabular-nums ${
+                      current ? "bg-page text-ink" : "bg-accent-soft text-accent"
+                    }`}
+                  >
+                    <span className="sr-only">, </span>
+                    {waiting}
+                    <span className="sr-only"> waiting</span>
+                  </span>
+                ) : null}
               </Link>
             </li>
           );

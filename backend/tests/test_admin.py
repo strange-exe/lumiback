@@ -116,6 +116,7 @@ def test_overview_and_who_is_out(client, db, admin, riya):
         "open_escalations": 0,
         "corrections": 0,
         "open_help": 0,
+        "stale_kiosks": [],  # the gate's tablet just gave out a code
     }
 
     everyone = client.get("/admin/outings", headers=admin).json()

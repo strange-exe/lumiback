@@ -3,7 +3,6 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { adminApi } from "@/features/admin/api";
-import { AutoRefresh } from "@/features/admin/components/AutoRefresh";
 import { RequestCard } from "@/features/admin/components/RequestCard";
 import { pastDay } from "@/features/admin/day-param";
 import { istToday } from "@/features/admin/format";
@@ -27,7 +26,6 @@ export default async function RequestsPage({ searchParams }: PageProps): Promise
 
   return (
     <section aria-labelledby="requests-heading" className="flex flex-col gap-6">
-      {day ? null : <AutoRefresh />}
       <div className="flex flex-col gap-1">
         <h1 id="requests-heading" className="font-display text-title text-ink">
           {dayLabel ? `Outing requests, ${dayLabel}` : "Outing requests"}

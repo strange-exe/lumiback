@@ -311,6 +311,8 @@ export interface AdminOverview {
   corrections?: number;
   /** Students who pressed Help, not yet handled. */
   open_help?: number;
+  /** Admins only (empty for wardens): switched-on gates whose tablet went silent. */
+  stale_kiosks?: { name: string; seen_at: string }[];
 }
 
 export interface AdminOuting {

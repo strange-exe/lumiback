@@ -229,4 +229,39 @@ describe("OfficeHome", () => {
     expect(shown).toContain("2 late students need follow-up");
     expect(shown.join("\n")).toContain("You're offline.");
   });
+
+  it("names a gate whose tablet went silent first, and opens Gates (admins get the list)", () => {
+    const { router } = jest.requireMock<{ router: { push: jest.Mock } }>("expo-router");
+    router.push.mockClear();
+    const stale = [{ name: "Main Gate", seen_at: "2026-12-07T19:42:00+05:30" }];
+    const tree = render({
+      ...base,
+      role: "admin",
+      overview: { ...OVERVIEW, open_help: 1, stale_kiosks: stale },
+      loading: false,
+      error: null,
+    });
+    const shown = words(tree);
+    expect(shown).toContain("Main Gate tablet is silent");
+    expect(shown).toContain("Not seen since Mon 7 Dec, 7:42 PM");
+    // Above Help: no student can scan at that gate until it's back.
+    expect(shown.indexOf("Main Gate tablet is silent")).toBeLessThan(
+      shown.indexOf("Asked for help"),
+    );
+    const [row] = tree.root.findAll(
+      (n) =>
+        typeof n.type !== "string" &&
+        n.props.accessibilityLabel === "Main Gate tablet is silent" &&
+        typeof n.props.onPress === "function",
+    );
+    act(() => (row!.props.onPress as () => void)());
+    expect(router.push.mock.calls).toEqual([["/office/gates"]]);
+
+    for (const stale_kiosks of [[], undefined]) {
+      const none = words(
+        render({ ...base, overview: { ...OVERVIEW, stale_kiosks }, loading: false, error: null }),
+      );
+      expect(none.join("\n")).not.toContain("tablet is silent");
+    }
+  });
 });

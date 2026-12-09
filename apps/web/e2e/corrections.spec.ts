@@ -122,7 +122,11 @@ test("a student asks for a correction, the office approves it, and the student s
   const officeAlerts = watchDialogs(office);
   await office.goto("/admin");
   await expect(office.getByRole("link", { name: /to correct/ })).toBeVisible();
-  await office.getByRole("link", { name: "Corrections", exact: true }).click();
+  // The tab carries what waits there: "Corrections, 1 waiting".
+  await office
+    .getByRole("navigation", { name: "Hostel office" })
+    .getByRole("link", { name: /^Corrections, \d+ waiting$/ })
+    .click();
   await expect(office.getByRole("heading", { name: "Corrections", level: 1 })).toBeVisible();
   const card = office.getByRole("article").filter({ hasText: XSS });
   // The reason is shown as text, never run as HTML.
