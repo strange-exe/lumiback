@@ -187,17 +187,20 @@ async def edit(
         # The address it leaves is told, so a change can't happen silently (a wrong edit, or
         # someone at the office taking the account over). Queued with the change: a failed
         # send is retried, never blocking it. No user_id: it goes to the old address, not
-        # to the account's address at send time.
-        now = datetime.now(UTC)
-        notice = await outbox.enqueue(
-            session,
-            key=f"email-changed:{target.id}:{now.timestamp()}",
-            kind="email_changed",
-            mode=OutboxMode.EMAIL,
-            email=email_changed_email(
-                to=target.email, name=target.name, new_address=changes.email, at=now
-            ),
-        )
+        # to the account's address at send time. An address that never proved it is the
+        # student's (an unused invite) is most likely the typo being corrected: a stranger's
+        # inbox, which hears nothing about the student.
+        if target.email_verified:
+            now = datetime.now(UTC)
+            notice = await outbox.enqueue(
+                session,
+                key=f"email-changed:{target.id}:{now.timestamp()}",
+                kind="email_changed",
+                mode=OutboxMode.EMAIL,
+                email=email_changed_email(
+                    to=target.email, name=target.name, new_address=changes.email, at=now
+                ),
+            )
         target.email = changes.email
         # A set-password link (or reset code) went to the old address, and whoever reads that
         # inbox could still use it: they die with it.

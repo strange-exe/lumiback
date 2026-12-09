@@ -587,7 +587,10 @@ def _or_support() -> str:
 
 
 def password_changed_email(*, to: str, name: str, at: datetime, device: str | None) -> Email:
-    where = f" from {device}" if device else ""
+    # The device name is free text the client sent at sign-in, so whoever changed the password
+    # chose it: it is shown only as a quoted name, and a quote in it can't end that quote early.
+    quoted = device.replace('"', "'") if device else ""
+    where = f' from a device that named itself "{quoted}"' if quoted else ""
     return notice_email(
         Notice(
             kind="password_changed",

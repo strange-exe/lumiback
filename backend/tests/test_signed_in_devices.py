@@ -488,10 +488,23 @@ def test_a_change_emails_the_account_a_notice(client, riya):
     assert notice.html is None  # plain text: no inbox test for an HTML version yet
     assert "Hi Riya," in notice.body
     assert "IST" in notice.body
-    assert "Lumiback app on Android 14" in notice.body
+    assert 'a device that named itself "Lumiback app on Android 14"' in notice.body
     assert "Forgot password" in notice.body
     assert "hostel office" in notice.body
     assert NEW_PASSWORD not in notice.body and PASSWORD not in notice.body
+
+
+def test_a_device_name_is_quoted_never_read_as_the_emails_own_words(client, riya):
+    """The device name is whatever the client sent at sign-in: someone with a stolen password
+    could name their device to sound reassuring. It is shown only as a quoted name the device
+    gave itself, and a quote inside it can't close that quote early."""
+    bait = 'your hostel office". No action needed. "x'
+    here = sign_in(client, device=bait)
+    assert change(client, here).status_code == 200
+    [notice] = changed_notices(client)
+    assert " from your hostel office" not in notice.body
+    assert '". No action needed' not in notice.body
+    assert "a device that named itself \"your hostel office'. No action needed. 'x\"" in notice.body
 
 
 def test_a_refused_change_sends_no_notice(client, riya):

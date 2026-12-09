@@ -423,6 +423,20 @@ def test_a_new_email_kills_the_link_sent_to_the_old_one(client, admin):
     assert set_password(client, token).status_code == 404
 
 
+def test_an_unverified_old_address_is_not_told(client, admin):
+    """An address that never proved it is the student's (an import whose invite was never
+    used) is most likely the typo being corrected: a stranger's inbox. It hears nothing about
+    the student or their account."""
+    email = imported(client, admin)
+    uid = client.get("/admin/users", params={"q": email}, headers=admin).json()[0]["id"]
+    assert edit(client, admin, uid, email="kabir.negi@geu.ac.in").status_code == 200
+    assert not [
+        m
+        for m in client.app.state.mailer.outbox
+        if m.to == email and m.subject == "Lumiback: your account's email address was changed"
+    ]
+
+
 def test_a_new_email_kills_an_admin_reset_link_too(client, admin, anna):
     uid = user_id(client, admin, ANNA)
     assert client.post(f"/admin/users/{uid}/password-link", headers=admin).status_code == 200
