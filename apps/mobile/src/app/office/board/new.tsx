@@ -29,7 +29,7 @@ import {
 } from "@/lib/board";
 import { canPostToBoard } from "@/lib/office";
 import { office } from "@/lib/office-api";
-import { newRequestKey } from "@/lib/request-key";
+import { contentOf, keyFor, type HeldKey } from "@/lib/request-key";
 import type { BoardCategory, BoardReach, BoardSent } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { READ_ONLY, useViewAs } from "@/lib/view-as";
@@ -91,7 +91,7 @@ export default function NewBoardPost(): ReactNode {
   const [picked, setPicked] = useState<BoardTarget | null>(null);
   const [expires, setExpires] = useState<ExpiryDays>(defaultExpiry("general"));
   const expiryTouched = useRef(false);
-  const requestKey = useRef<string | null>(null);
+  const requestKey = useRef<HeldKey | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [tooLong, setTooLong] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -229,11 +229,12 @@ export default function NewBoardPost(): ReactNode {
     if (!check.ok) return setSendError(check.error);
     setSending(true);
     setSendError(null);
-    // One id per post, kept until it succeeds: a retry after a lost answer posts (and
-    // notifies every student) once.
-    requestKey.current ??= newRequestKey();
+    // One id per post, kept while what is posted stays the same and until it succeeds: a
+    // retry after a lost answer posts (and notifies every student) once, and an edited title,
+    // text, hostels or expiry is a new post.
+    requestKey.current = keyFor(requestKey.current, contentOf(check.body));
     try {
-      const result = await office.postToBoard(check.body, requestKey.current);
+      const result = await office.postToBoard(check.body, requestKey.current.key);
       requestKey.current = null;
       haptic.success();
       setConfirming(false);
