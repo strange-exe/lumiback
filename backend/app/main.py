@@ -181,20 +181,29 @@ def create_app(settings: Settings | None = None, *, start_jobs: bool = True) -> 
         """Any error no route handled: JSON with the request id the person can quote, and a
         "server" group on the developer's Errors page (type, route template and our own
         frames only). Starlette runs this outside every middleware and then re-raises, so the
-        server still logs the traceback; the headers ResponseHeaders would add are set here."""
+        server still logs the traceback; the headers ResponseHeaders and CORS would add are set
+        here, so a cross-origin caller (the gate kiosk) can read the body and the request id."""
         rid = getattr(request.state, "request_id", None) or request_id.get()
-        route = getattr(request.scope.get("route"), "path", None) or "unmatched route"
-        await error_reports.record_server(
-            request.app.state.sessionmaker, exc, f"{request.method} {route}"
-        )
+        route = getattr(request.scope.get("route"), "path", None)
+        # No route: a fixed label, never the client's method (server groups have no cap).
+        label = f"{request.method} {route}" if route else "unmatched route"
+        await error_reports.record_server(request.app.state.sessionmaker, exc, label)
+        headers = {
+            REQUEST_ID_HEADER: rid,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        }
+        origin = request.headers.get("origin")
+        if origin in settings.cors_origins:
+            headers |= {
+                "Access-Control-Allow-Origin": origin,
+                "Access-Control-Expose-Headers": REQUEST_ID_HEADER,
+                "Vary": "Origin",
+            }
         return JSONResponse(
             status_code=500,
             content={"detail": "Something went wrong", "request_id": rid},
-            headers={
-                REQUEST_ID_HEADER: rid,
-                "Cache-Control": "no-store",
-                "X-Content-Type-Options": "nosniff",
-            },
+            headers=headers,
         )
 
     @app.exception_handler(RequestValidationError)

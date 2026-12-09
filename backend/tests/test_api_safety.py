@@ -117,6 +117,30 @@ def test_a_content_length_of_non_ascii_digits_is_a_400():
     assert sent[0]["status"] == 400
 
 
+def test_a_content_length_too_long_for_int_is_a_400():
+    """int() refuses strings over 4300 digits (leading zeros count), and llhttp accepts them
+    because they never overflow: a 400, not a crash."""
+    sent: list[dict] = []
+
+    async def app(scope, receive, send):
+        raise AssertionError("the request must not reach the app")
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": [(b"content-length", b"0" * 5000 + b"1")],
+    }
+    asyncio.run(BodyLimit(app)(scope, receive, send))
+    assert sent[0]["status"] == 400
+
+
 def test_a_student_import_at_its_largest_still_gets_through(client):
     """The CSV may be 512 KB, and JSON escaping can double it (a quote becomes two bytes)."""
     csv = '"' * MAX_BYTES
@@ -252,6 +276,38 @@ def test_a_crash_answers_json_and_lands_on_the_errors_page(lenient, clean_db, se
     assert "riya" not in stored and "hunter2" not in stored and "broke" not in stored
 
 
+def test_a_crash_keeps_cors_headers_so_the_browser_can_read_the_request_id(lenient):
+    """The catch-all handler runs outside CORSMiddleware: without these a cross-origin caller
+    (the gate kiosk) could read neither the body nor X-Request-ID."""
+
+    async def boom() -> dict:
+        raise RuntimeError("boom")
+
+    lenient.app.add_api_route("/test-only/boom", boom, methods=["GET"])
+    r = lenient.get("/test-only/boom", headers={"Origin": "http://localhost:3000"})
+    assert r.status_code == 500
+    assert r.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert "origin" in r.headers["vary"].lower()
+    assert "x-request-id" in r.headers["access-control-expose-headers"].lower()
+    other = lenient.get("/test-only/boom", headers={"Origin": "https://evil.example"})
+    assert other.status_code == 500
+    assert "access-control-allow-origin" not in other.headers
+
+
+def test_a_crash_on_no_route_is_labelled_without_the_clients_method(lenient, clean_db):
+    """Unmatched-route groups are exempt from the cap, so their label is fixed, never built
+    from what the client sent."""
+
+    async def broken(scope, receive, send):
+        raise RuntimeError("boom")
+
+    lenient.app.mount("/test-only/raw", broken)  # a raw ASGI mount sets no scope["route"]
+    assert lenient.request("FROB", "/test-only/raw/x").status_code == 500
+    with clean_db.connect() as db:
+        [group] = groups(db)
+    assert group["route"] == "unmatched route"
+
+
 def test_the_same_crash_twice_is_one_group(lenient, clean_db):
     async def boom() -> dict:
         raise KeyError("x")
@@ -368,10 +424,25 @@ def test_alerts_given_up_on_are_in_the_digest(client, db):
     _outbox_row(db, "late:4", "late_alert", "recipient no longer eligible")
     run_sweep(client, digest_to="owner@example.com")
     [mail] = digests(client)  # sent even with no error reports
-    assert "3 alerts could not be delivered" in mail.subject
-    assert "3 safety alerts could not be delivered" in mail.body
+    assert mail.subject == "Lumiback: 3 alerts or notices not delivered since the last digest"
+    # Every kind counts (notices and the digest itself too), so the body doesn't call them all
+    # safety alerts.
+    assert "3 alerts or notices could not be delivered" in mail.body
+    assert "safety" not in mail.body
     assert "- late_alert: 2" in mail.body
     assert "- escalation: 1" in mail.body
+
+
+def test_a_digest_with_errors_and_undelivered_alerts_keeps_them_apart(client, db):
+    """A subject of N errors "and" M alerts not delivered read as if the errors were too."""
+    _outbox_row(db, "late:1", "late_alert", "TimeoutError")
+    for message in ("Network request failed", "Timed out", "Bad answer"):
+        post_report(client, message=message, stack=None)
+    run_sweep(client, digest_to="owner@example.com")
+    [mail] = digests(client)
+    assert mail.subject == (
+        "Lumiback: 3 errors; 1 alert or notice not delivered since the last digest"
+    )
 
 
 def test_the_status_panel_counts_undelivered_alerts(client, db, dev):

@@ -356,10 +356,13 @@ async def queue_digest(
     failed = sum(n for _, n in undelivered)
     if total == 0 and failed == 0:
         return None
+    # Every kind is counted (safety alerts, follower notices, a digest), so the copy says
+    # "alerts or notices" and the kind list tells them apart.
+    sent_as = "alert or notice" if failed == 1 else "alerts or notices"
     lines: list[str] = []
     if failed:
         lines += [
-            f"{failed} safety {'alert' if failed == 1 else 'alerts'} could not be delivered "
+            f"{failed} {sent_as} could not be delivered "
             "since the last digest (given up after every retry). By kind:",
             *(f"- {kind}: {n}" for kind, n in undelivered),
             "",
@@ -379,10 +382,11 @@ async def queue_digest(
     if total:
         counted.append(f"{total} {'error' if total == 1 else 'errors'}")
     if failed:
-        counted.append(f"{failed} {'alert' if failed == 1 else 'alerts'} could not be delivered")
+        counted.append(f"{failed} {sent_as} not delivered")
     email = Email(
         to=to,
-        subject=f"Lumiback: {' and '.join(counted)} since the last digest",
+        # Two clauses, not "N errors and M alerts could not be delivered" (the errors weren't).
+        subject=f"Lumiback: {'; '.join(counted)} since the last digest",
         body="\n".join(lines),
     )
     return await outbox.enqueue(

@@ -39,8 +39,8 @@ class StatusOut(BaseModel):
     commit: str | None
     database: DatabaseStatus
     server_time: datetime
-    # Safety alerts given up on after every retry, in the last 7 days (services/outbox.py);
-    # None when the database can't be read.
+    # Alerts and notices of every kind given up on after every retry and still kept
+    # (services/outbox.py KEEP_DONE); None when the database can't be read.
     undelivered_alerts: int | None
 
 
