@@ -12,13 +12,20 @@ import { AppState, Platform } from "react-native";
 
 import { clearSafeReturn } from "@/gate/intent";
 import { api, ApiError } from "@/lib/api";
+import { endingByChoice, refusalWasChosen } from "@/lib/chosen-ending";
 import { deviceLabel } from "@/lib/devices";
 import { clearOfficeFilters } from "@/lib/office-filters";
-import { clearTokens, onSignedOut, storedRefreshToken, storeTokens } from "@/lib/session";
+import {
+  clearTokens,
+  onSignedOut,
+  signedOutByServer,
+  storedRefreshToken,
+  storeTokens,
+} from "@/lib/session";
 import { clearTodayCache } from "@/lib/today-cache-store";
 import type { Registered, ShareSession, TokenPair, User, ViewAsRole } from "@/lib/types";
 import { clearViewAs, loadViewAs, parseViewAsRole, useViewAs, viewingAs } from "@/lib/view-as";
-import { sendingShareIds, stopSending } from "@/location/task";
+import { sendingShareIds, stopSending, stopSendingSignedOut } from "@/location/task";
 import { syncPush, syncReturnReminders } from "@/notify/notify";
 import { forgetPushToken, unregisterPush, watchPushToken } from "@/notify/push";
 
@@ -47,6 +54,11 @@ interface SignUp {
 interface AuthValue {
   status: Status;
   user: User | null;
+  /**
+   * The server ended the last session (not the student): sign-in says so. Until the next
+   * sign-in, and across restarts.
+   */
+  signedOutByServer: boolean;
   signIn(email: string, password: string): Promise<void>;
   /** Starts a sign-up; the account exists only after verify(). */
   register(details: SignUp): Promise<Registered>;
@@ -91,7 +103,7 @@ export function useAuth(): AuthValue {
 /** Forget one student's local safety state: an armed safe-return intent, the share this phone
  * sends, and the "due back" reminders. Best effort; each step is idempotent. Resolves once the
  * location service has stopped. */
-async function forgetStudentOnPhone(): Promise<void> {
+async function forgetStudentOnPhone(refused: boolean): Promise<void> {
   clearSafeReturn();
   // A session the server ended can't remove its token (that needs the session), and the
   // server stops pushing to a sign-in that ended. Forgetting it here keeps the location task
@@ -99,7 +111,8 @@ async function forgetStudentOnPhone(): Promise<void> {
   await forgetPushToken();
   void syncReturnReminders(null).catch(() => undefined);
   await clearTodayCache(); // Today offline's copy of their trip
-  await stopSending().catch(() => undefined);
+  // Ended by the server: a share that was sending says it stopped, so it never just goes quiet.
+  await (refused ? stopSendingSignedOut() : stopSending()).catch(() => undefined);
 }
 
 /**
@@ -122,6 +135,7 @@ function refusedSession(error: unknown): boolean {
 export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
   const [status, setStatus] = useState<Status>("loading");
   const [user, setUser] = useState<User | null>(null);
+  const [refused, setRefused] = useState(false);
   // Kept in memory between "create account" and "enter the code" only: it goes with the code
   // (the account is created only with it) and signs the student in after verifying without
   // typing it again. Never written anywhere, never in router params, never logged.
@@ -177,7 +191,8 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
       // refresh() does: the student stays signed in (a safe-return share keeps sending) and
       // the app shows "Can't reach Lumiback" and tries again.
       if (refusedSession(error)) {
-        await clearTokens();
+        await clearTokens("refused");
+        setRefused(true);
         setStatus("signedOut");
       } else {
         setStatus("offline");
@@ -196,20 +211,30 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
   }, [viewAsRole, loadUser]);
 
   useEffect(() => {
-    const off = onSignedOut(() => {
+    const off = onSignedOut((reason) => {
       void clearViewAs(); // nobody views as a role once signed out
       void clearOfficeFilters(); // nor sees the last person's hostel choices
       setUser(null);
       setStatus("signedOut");
+      if (reason === "refused") {
+        // Asked now: a refusal that lands while the account is being deleted is the student's
+        // own doing once the delete goes through, and sign-in then says nothing about it.
+        void refusalWasChosen().then((chosen) => setRefused(!chosen));
+      } else {
+        setRefused(false);
+      }
       // Also when the server ended the session (a refused refresh): nothing of this student
-      // stays on the phone for the next one to sign in, best effort.
-      void forgetStudentOnPhone();
+      // stays on the phone for the next one to sign in, best effort. (Stopping a share for a
+      // refusal asks the same question before it posts its notice.)
+      void forgetStudentOnPhone(reason === "refused");
     });
     void (async () => {
       if (!(await storedRefreshToken())) {
         // The session may have ended while no screen was open (the location task got the
-        // refusal), so this listener never ran: clean up before anyone signs in.
-        await forgetStudentOnPhone();
+        // refusal), so this listener never ran: clean up before anyone signs in, and say why.
+        const byServer = await signedOutByServer();
+        await forgetStudentOnPhone(byServer);
+        setRefused(byServer);
         return setStatus("signedOut");
       }
       await checkStored();
@@ -253,7 +278,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
       const kept = await storedRefreshToken();
       if (kept) {
         // Waits for the location service, so no queued fix of theirs goes out with our tokens.
-        await forgetStudentOnPhone();
+        await forgetStudentOnPhone(false);
         await api("/auth/logout", {
           method: "POST",
           auth: false,
@@ -262,7 +287,8 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
       }
       await clearViewAs(); // a new sign-in starts as itself
       await clearOfficeFilters(); // with its own office filters
-      await storeTokens(tokens);
+      await storeTokens(tokens); // also forgets a refusal kept for the sign-in screen
+      setRefused(false);
       // After the session changes: a Today load of the previous session still in flight then
       // sees a new generation and won't keep (or will undo) its write.
       await clearTodayCache(); // and no one else's trip kept for Today offline
@@ -352,25 +378,33 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
         body: { refresh_token: token },
       }).catch(() => undefined);
     }
-    await clearTokens();
+    await clearTokens("user");
   }, []);
 
-  const deleteAccount = useCallback(async (password: string) => {
-    // The server refuses (409) while the student is out or has an open escalation: then nothing
-    // here may stop, so the safe-return share and the "due back" reminders keep going.
-    await api("/auth/delete-account", { method: "POST", body: { password } });
-    clearSafeReturn();
-    // Deleted: stop sending location and drop the stored share (best effort, as on sign-out).
-    await stopSending().catch(() => undefined);
-    await syncReturnReminders(null).catch(() => undefined);
-    await forgetPushToken();
-    await clearTokens();
-  }, []);
+  const deleteAccount = useCallback(
+    (password: string) =>
+      // A location fix on its way when the account goes gets a 401 and a refused refresh: until
+      // the tokens are cleared here, that refusal is the student's choice, not a forced sign-out.
+      endingByChoice(async () => {
+        // The server refuses (409) while the student is out or has an open escalation: then
+        // nothing here may stop, so the safe-return share and the "due back" reminders keep
+        // going (which is why sharing can't stop before this call, as it does on sign-out).
+        await api("/auth/delete-account", { method: "POST", body: { password } });
+        clearSafeReturn();
+        // Deleted: stop sending location and drop the stored share (best effort, as on sign-out).
+        await stopSending().catch(() => undefined);
+        await syncReturnReminders(null).catch(() => undefined);
+        await forgetPushToken();
+        await clearTokens("user");
+      }),
+    [],
+  );
 
   const value = useMemo<AuthValue>(
     () => ({
       status,
       user,
+      signedOutByServer: refused,
       signIn,
       register,
       verify,
@@ -385,6 +419,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
     [
       status,
       user,
+      refused,
       signIn,
       register,
       verify,

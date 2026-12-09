@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 import { API_URL } from "@/lib/config";
+import { noteAnswer, REFRESH_DEADLINE_MS, withDeadline } from "@/lib/deadline";
 import type { TokenPair } from "@/lib/types";
 
 /**
@@ -22,11 +23,30 @@ let generation = 0;
 export function sessionGeneration(): number {
   return generation;
 }
-const signedOutListeners = new Set<() => void>();
+/**
+ * Why the session ended: "user" when the student signed out (or deleted the account) here,
+ * "refused" when the server would no longer accept it (password changed, signed out from
+ * another device, account turned off, or the sign-in expired). The app can't tell which of
+ * those it was; it only says the student didn't choose it.
+ */
+export type SignOutReason = "user" | "refused";
 
-export function onSignedOut(listener: () => void): () => void {
+const signedOutListeners = new Set<(reason: SignOutReason) => void>();
+
+export function onSignedOut(listener: (reason: SignOutReason) => void): () => void {
   signedOutListeners.add(listener);
   return () => signedOutListeners.delete(listener);
+}
+
+/**
+ * Remembers a refusal until the next sign-in, so the sign-in screen can say why even when the
+ * location service got it with no screen open. Holds only the word "refused".
+ */
+const REFUSED_KEY = "lumiback.signedOutByServer";
+
+/** Whether the server ended the last session (and nobody has signed in since). */
+export async function signedOutByServer(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(REFUSED_KEY).catch(() => null)) === "refused";
 }
 
 /** A new sign-in: from here on, work begun under the previous session is dropped. */
@@ -34,6 +54,7 @@ export async function storeTokens(tokens: TokenPair): Promise<void> {
   generation += 1;
   inFlight = null; // the old session's refresh, if any, must not be shared with this one
   await save(tokens);
+  await SecureStore.deleteItemAsync(REFUSED_KEY).catch(() => undefined);
 }
 
 async function save(tokens: TokenPair): Promise<void> {
@@ -44,12 +65,18 @@ async function save(tokens: TokenPair): Promise<void> {
   await SecureStore.setItemAsync(REFRESH_KEY, tokens.refresh_token);
 }
 
-export async function clearTokens(): Promise<void> {
+export async function clearTokens(reason: SignOutReason): Promise<void> {
   generation += 1;
   inFlight = null;
   access = null;
   await SecureStore.deleteItemAsync(REFRESH_KEY);
-  signedOutListeners.forEach((listener) => listener());
+  // Best effort: failing to remember why must never keep the student signed in.
+  await (
+    reason === "refused"
+      ? SecureStore.setItemAsync(REFUSED_KEY, "refused")
+      : SecureStore.deleteItemAsync(REFUSED_KEY)
+  ).catch(() => undefined);
+  signedOutListeners.forEach((listener) => listener(reason));
 }
 
 export async function storedRefreshToken(): Promise<string | null> {
@@ -99,17 +126,26 @@ export function refresh(): Promise<string | null> {
       if (!token || superseded()) return null;
       let response: Response;
       try {
-        response = await fetch(`${API_URL}/auth/refresh`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ refresh_token: token }),
-        });
+        // A deadline, or a stalled connection would hold this shared refresh, and with it
+        // every request, until the next sign-in. A long one (REFRESH_DEADLINE_MS): a rotation
+        // the server made but whose answer was cut makes the next refresh send the old token,
+        // which ends the sign-in. Only a plainly dead connection gets there.
+        response = await withDeadline(REFRESH_DEADLINE_MS, (signal) =>
+          fetch(`${API_URL}/auth/refresh`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ refresh_token: token }),
+            signal,
+          }),
+        );
+        noteAnswer();
       } catch {
-        throw new SessionUnavailable(); // offline: keep everything, the next call retries
+        // Offline or no answer in time: keep everything, the next call retries.
+        throw new SessionUnavailable();
       }
       if (superseded()) return null;
       if (response.status === 401) {
-        await clearTokens(); // revoked, expired, or reused: sign in again
+        await clearTokens("refused"); // revoked, expired, or reused: sign in again
         return null;
       }
       // Server trouble (5xx, rate limited): keep the refresh token, try again later.

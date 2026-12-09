@@ -58,6 +58,19 @@ test("the account page and the lost-phone help both link to it", async ({ page }
   await expect(page).toHaveURL(/\/account\/password$/);
 });
 
+test("a forgotten current password can be reset while signed in", async ({ page }) => {
+  await page.goto("/account/password");
+  // Password managers file the new password under this account.
+  await expect(page.getByTestId("account-username")).toHaveValue(STUDENT.email);
+  await expect(page.getByTestId("account-username")).toHaveAttribute("autocomplete", "username");
+  await form(page).getByRole("link", { name: "Forgot your current password?" }).click();
+  // The reset page opens signed in (it used to send people back to Today), with the address
+  // filled in from this tab and kept out of the URL.
+  await expect(page).toHaveURL("http://localhost:3000/forgot-password");
+  await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
+  await expect(page.getByLabel("University email")).toHaveValue(STUDENT.email);
+});
+
 test("mismatched new passwords are caught before anything is sent", async ({ page }) => {
   const errors = watchForErrors(page);
   await page.goto("/account/password");

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { clientIpFrom, visitorHeaders } from "@/lib/client-ip";
-import { BACKEND_URL, INTERNAL_API_SECRET, IP_TRUST } from "@/lib/config";
+import { BACKEND_URL, INTERNAL_API_SECRET, IP_TRUST, IS_PRODUCTION } from "@/lib/config";
 import {
   ACCESS_COOKIE,
   ACCESS_MAX_AGE,
@@ -10,6 +10,8 @@ import {
   REFRESH_MAX_AGE,
 } from "@/lib/cookies";
 import { whenRefreshUnavailable } from "@/lib/refresh-policy";
+import { PATH_HEADER, requestPath } from "@/lib/safe-next";
+import { contentSecurityPolicy, newNonce } from "@/lib/security-headers";
 import type { TokenPair } from "@/lib/types";
 
 /**
@@ -21,6 +23,9 @@ import type { TokenPair } from "@/lib/types";
  * stragglers. Per server process; a multi-instance deploy needs sticky sessions or a shared store.
  */
 const REUSE_WINDOW_MS = 30_000;
+
+/** The kiosk polls the API from the browser, so the CSP allows its origin (security-headers.ts). */
+const API_ORIGIN = new URL(BACKEND_URL).origin;
 
 /**
  * "rejected": the backend refused the token (spent, expired, revoked), so the login is over.
@@ -74,25 +79,40 @@ function cookieHeader(request: NextRequest, overrides: Record<string, string | n
 }
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
+  // A fresh nonce per request (security-headers.ts). Next.js reads it from the request's CSP
+  // header and puts it on its own scripts; the browser enforces the response's copy.
+  const csp = contentSecurityPolicy(newNonce(), { dev: !IS_PRODUCTION, apiOrigin: API_ORIGIN });
+  const headers = new Headers(request.headers);
+  headers.set("Content-Security-Policy", csp);
+  // The page asked for, so a redirect to sign in can come back here (lib/safe-next.ts). Always
+  // overwritten, so a browser can't supply its own (and the value is checked again on use).
+  headers.set(PATH_HEADER, requestPath(request.nextUrl));
+  const secured = (response: NextResponse): NextResponse => {
+    response.headers.set("Content-Security-Policy", csp);
+    return response;
+  };
+  const next = (): NextResponse => secured(NextResponse.next({ request: { headers } }));
+
   const access = request.cookies.get(ACCESS_COOKIE)?.value;
   const refresh = request.cookies.get(REFRESH_COOKIE)?.value;
-  if (access || !refresh) return NextResponse.next();
+  if (access || !refresh) return next();
 
   const clientIp = clientIpFrom(request.headers, IP_TRUST);
   const outcome = await refreshOnce(refresh, clientIp);
   // The backend is down for a moment: keep the refresh cookie instead of signing the person out.
   // A page goes on without an access token; an API call is told to try again (see the policy).
   if (outcome.kind === "unavailable") {
-    if (whenRefreshUnavailable(request.nextUrl.pathname) === "continue") return NextResponse.next();
-    return NextResponse.json(
-      { detail: "The server is starting up. Try again in a moment." },
-      { status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store" } },
+    if (whenRefreshUnavailable(request.nextUrl.pathname) === "continue") return next();
+    return secured(
+      NextResponse.json(
+        { detail: "The server is starting up. Try again in a moment." },
+        { status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store" } },
+      ),
     );
   }
   const tokens = outcome.kind === "ok" ? outcome.tokens : null;
 
   // Downstream pages and actions must see the updated cookies on THIS request...
-  const headers = new Headers(request.headers);
   headers.set(
     "cookie",
     cookieHeader(request, {
@@ -100,7 +120,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       [REFRESH_COOKIE]: tokens?.refresh_token ?? null,
     }),
   );
-  const response = NextResponse.next({ request: { headers } });
+  const response = next();
 
   // ...and the browser must store them for the next one.
   if (tokens) {

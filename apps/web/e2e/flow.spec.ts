@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import { checkOut, ensureIn, signIn, STUDENT } from "./helpers";
+import { ADMIN, checkOut, ensureIn, signIn, STUDENT } from "./helpers";
 
 const SIGNED_OUT = { cookies: [], origins: [] };
 
@@ -10,8 +10,27 @@ test.describe("signed out", () => {
   test("protected pages send visitors to sign in", async ({ page }) => {
     await page.goto("/home");
     await expect(page).toHaveURL("http://localhost:3000/sign-in");
+    // Any other page is remembered, to come back to after signing in.
     await page.goto("/history");
-    await expect(page).toHaveURL("http://localhost:3000/sign-in");
+    await expect(page).toHaveURL("http://localhost:3000/sign-in?next=%2Fhistory");
+  });
+
+  test("signing in returns to the page that was asked for, and only to this site", async ({
+    page,
+  }) => {
+    // An address that points elsewhere is dropped, never carried into the form.
+    for (const payload of ["//evil.example", "/\\evil.example", "https://evil.example"]) {
+      await page.goto(`/sign-in?next=${encodeURIComponent(payload)}`);
+      await expect(page.locator('input[name="next"]')).toHaveCount(0);
+    }
+    // An emailed link to the office's escalations, opened signed out (one sign-in only: the
+    // API allows 20 per 15 minutes from one IP for the whole suite).
+    await page.goto("/admin/escalations");
+    await expect(page).toHaveURL("http://localhost:3000/sign-in?next=%2Fadmin%2Fescalations");
+    await page.getByLabel("University email").fill(ADMIN.email);
+    await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL("http://localhost:3000/admin/escalations");
   });
 
   test("wrong password shows a calm, generic error", async ({ page }) => {
@@ -31,9 +50,16 @@ test.describe("signed out", () => {
     const password = page.getByLabel("Password", { exact: true });
     await password.fill("check-my-typing");
     await expect(password).toHaveAttribute("type", "password");
-    await page.getByRole("button", { name: "Show password" }).click();
+    // The label says what a press does; no aria-pressed, which would read "Hide password,
+    // pressed" (WAI-ARIA APG toggle buttons keep one label).
+    const show = page.getByRole("button", { name: "Show password" });
+    await expect(show).not.toHaveAttribute("aria-pressed");
+    await show.click();
     await expect(password).toHaveAttribute("type", "text");
     await expect(password).toHaveValue("check-my-typing");
+    await expect(page.getByRole("button", { name: "Hide password" })).not.toHaveAttribute(
+      "aria-pressed",
+    );
     await page.getByRole("button", { name: "Hide password" }).click();
     await expect(password).toHaveAttribute("type", "password");
   });
@@ -44,7 +70,11 @@ test.describe("signed out", () => {
     await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
     await page.getByLabel("University email").fill(STUDENT.email);
     await page.getByRole("button", { name: "Send link" }).click();
-    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    const sent = page.getByRole("heading", { name: "Check your email" });
+    await expect(sent).toBeVisible();
+    await expect(sent).toBeFocused();
+    // The address stays out of the URL (history and server logs keep URLs).
+    await expect(page).toHaveURL("http://localhost:3000/forgot-password");
     await expect(page.getByText(`If ${STUDENT.email} has a Lumiback account`)).toBeVisible();
     await expect(page.getByText("The link works for 1 hour")).toBeVisible();
     // The new password is chosen on the emailed link's page, not here.
@@ -54,6 +84,10 @@ test.describe("signed out", () => {
     await expect(page.getByRole("status").filter({ hasText: "new link" })).toHaveText(
       "If that account exists, a new link is on its way. Use it: older links stop working.",
     );
+
+    await page.getByRole("button", { name: "Use a different email" }).click();
+    await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
+    await expect(page.getByLabel("University email")).toHaveValue("");
   });
 
   test("tokens live only in httpOnly cookies", async ({ page, context }) => {

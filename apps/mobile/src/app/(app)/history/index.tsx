@@ -12,7 +12,7 @@ import { useNow } from "@/lib/use-now";
 import { CorrectionSheet } from "@/screens/correction-sheet";
 import { DotBackground } from "@/ui/backdrop";
 import { Illustration } from "@/ui/illustration";
-import { Button, FormError, Heading, LoadFailed, T } from "@/ui/kit";
+import { Button, FormError, Heading, LoadFailed, LoadingRows, T } from "@/ui/kit";
 import { OutingRow } from "@/ui/OutingRow";
 import { layout, space, useColors, useDockClearance } from "@/ui/theme";
 
@@ -134,7 +134,11 @@ export default function History(): ReactNode {
           />
         )}
         ListEmptyComponent={
-          loading ? null : !data ? (
+          loading ? (
+            <View style={{ paddingTop: space(5) }}>
+              <LoadingRows count={3} />
+            </View>
+          ) : !data ? (
             // A failed first load is not "no outings": say so and offer a retry.
             <LoadFailed
               title="Couldn't load your outings"
