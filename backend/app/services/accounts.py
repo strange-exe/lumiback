@@ -158,12 +158,14 @@ async def edit(
     target = await _target(session, staff, user_id)
     changed: list[str] = []
     link: tuple[LinkPurpose, str] | None = None
+    # The log keeps the value before ("-": none) for the name and roll number; a phone number
+    # stays out of it (only that it changed).
     if changes.name is not None and changes.name != target.name:
+        changed.append(f"name {target.name} -> {changes.name}")
         target.name = changes.name
-        changed.append("name")
     if changes.roll_no_sent and changes.roll_no != target.roll_no:
+        changed.append(f"roll no {target.roll_no or '-'} -> {changes.roll_no or '-'}")
         target.roll_no = changes.roll_no
-        changed.append("roll no")
     if changes.phone_sent and changes.phone != target.phone:
         target.phone = changes.phone
         changed.append("phone")

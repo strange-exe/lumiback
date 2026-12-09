@@ -1106,3 +1106,63 @@ def test_the_export_lists_the_posts_the_student_saw_without_their_text(
         {"title": "Not opened", "category": "mess"},
     ]
     assert "Secret" not in r.text
+
+
+# ---------- a retried post (Idempotency-Key) ----------
+
+
+def keyed(headers: dict, key: str) -> dict:
+    return {**headers, "Idempotency-Key": key}
+
+
+def test_a_retried_post_with_the_same_key_posts_and_pushes_once(
+    client, db, campus, warden, anna, push
+):
+    """A phone that lost the first answer sends the post again: the first post's answer comes
+    back, with no second post, push or audit row."""
+    register(client, anna[1], "ExponentPushToken[annaPhone0001]", board=True)
+    key = str(uuid.uuid4())
+    first = post(client, keyed(warden[1], key), hostels=[campus["A"]])
+    assert first.status_code == 201, first.text
+    again = post(client, keyed(warden[1], key), hostels=[campus["A"]])
+    assert (again.status_code, again.json()) == (201, first.json())
+    assert [p["id"] for p in staff_board(client, warden[1])] == [first.json()["id"]]
+    assert len(push.outbox) == 1
+    assert [a for a, _ in audit(db)].count("notice:post") == 1
+    # A new key (a new form) is a new post; so is a post without one.
+    assert (
+        post(client, keyed(warden[1], str(uuid.uuid4())), hostels=[campus["A"]]).json()["id"]
+        != first.json()["id"]
+    )
+    assert post(client, warden[1], hostels=[campus["A"]]).status_code == 201
+    assert len(staff_board(client, warden[1])) == 3
+
+
+def test_the_same_key_from_someone_else_is_their_own_post(client, db, campus, warden, head):
+    key = str(uuid.uuid4())
+    mine = posted(client, keyed(warden[1], key), hostels=[campus["A"]])
+    theirs = posted(client, keyed(head[1], key), hostels=[campus["A"]])
+    assert mine["id"] != theirs["id"]
+
+
+@pytest.mark.parametrize("key", ["", "not-a-uuid", "x" * 200])
+def test_a_key_that_is_not_an_id_is_refused(client, campus, warden, key):
+    r = post(client, keyed(warden[1], key), hostels=[campus["A"]])
+    assert r.status_code == 422
+    assert staff_board(client, warden[1]) == []
+
+
+def test_the_sweep_forgets_request_keys_after_a_day(client, db, campus, warden):
+    old, new = str(uuid.uuid4()), str(uuid.uuid4())
+    posted(client, keyed(warden[1], old), hostels=[campus["A"]])
+    posted(client, keyed(warden[1], new), hostels=[campus["A"]])
+    db.execute(
+        text(
+            "UPDATE idempotent_requests SET created_at = now() - interval '25 hours' WHERE key = :k"
+        ),
+        {"k": old},
+    )
+    db.commit()
+    client.portal.call(sweep, client.app.state.sessionmaker, client.app.state.hub)
+    left = list(db.execute(text("SELECT key FROM idempotent_requests")).scalars())
+    assert [str(k) for k in left] == [new]

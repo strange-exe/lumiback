@@ -64,6 +64,7 @@ const PARTS: Part[] = [
       "A phone's push token is deleted when you sign out on it, or after 90 days without the app being opened on it.",
       "Hostel board posts, and the records of who they were for and who they were shown to, are deleted 180 days after the post ends or is taken down.",
       "Records of changes staff make in the admin area (roles, gates, kiosk links, settings, and who put up or took down a hostel board post, without its text) are deleted after 365 days.",
+      "When staff send a hostel board post or a notice to students who are out, the app keeps a one-time request number with the result (the post number and how many students it reached, never the text) so a retry doesn't send it twice. It is deleted after a day.",
       "Error reports are deleted 30 days after that error was last seen. Deleting your account removes its link to any of them.",
     ],
   },

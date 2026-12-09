@@ -146,7 +146,7 @@ def test_turning_off_ends_their_live_shares(client, db, admin, anna):
     assert tuple(status) == ("ended", "account_off")
 
 
-def test_a_warden_manages_their_own_hostels_students_only(client, admin, hostels, warden, anna):
+def test_a_warden_manages_their_own_hostels_students_only(client, db, admin, hostels, warden, anna):
     bina = student(client, "bina@geu.ac.in", "Bina", hostels["B"])
     assert bina
     anna_id = user_id(client, admin, ANNA)
@@ -162,6 +162,11 @@ def test_a_warden_manages_their_own_hostels_students_only(client, admin, hostels
     named = edit(client, warden, anna_id, name="Anna Rawat", roll_no="2510370099")
     assert named.status_code == 200, named.text
     assert (named.json()["name"], named.json()["roll_no"]) == ("Anna Rawat", "2510370099")
+    # The audit log keeps what was there before (none: "-").
+    assert (
+        "account:edit",
+        f"{ANNA}: name Anna -> Anna Rawat, roll no - -> 2510370099",
+    ) in audit_rows(db)
     email = edit(client, warden, anna_id, email="someone.else@geu.ac.in")
     assert email.status_code == 403 and "Only an admin" in email.json()["detail"]
 

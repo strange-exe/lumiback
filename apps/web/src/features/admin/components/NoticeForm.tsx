@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState, useId, type ReactNode } from "react";
+import { useActionState, useId, useRef, type ReactNode } from "react";
 
 import { FormError } from "@/components/ui/Field";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { sendNotice } from "@/features/admin/alert-actions";
 import { MAX_SHORT_TEXT } from "@/features/admin/alerts";
+import { REQUEST_KEY_FIELD } from "@/lib/request-key";
 import type { FormState } from "@/lib/types";
 
 const EMPTY: FormState = { error: null };
@@ -17,7 +18,16 @@ const EMPTY: FormState = { error: null };
  * one hostel; the API keeps it to the sender's own.
  */
 export function NoticeForm({ hostels }: { hostels: { id: string; name: string }[] }): ReactNode {
-  const [state, action] = useActionState(sendNotice, EMPTY);
+  // One id per notice, kept until it is sent: a retry after a lost answer (the server may
+  // have sent it) notifies the students once (lib/request-key.ts).
+  const requestKey = useRef<string | null>(null);
+  const [state, action] = useActionState(async (previous: FormState, form: FormData) => {
+    requestKey.current ??= crypto.randomUUID();
+    form.set(REQUEST_KEY_FIELD, requestKey.current);
+    const result = await sendNotice(previous, form);
+    if (result.notice) requestKey.current = null;
+    return result;
+  }, EMPTY);
   const id = useId();
   const input =
     "min-h-12 rounded-control border border-line bg-page px-4 text-ink focus:border-focus focus:outline-none";

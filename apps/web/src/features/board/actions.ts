@@ -15,6 +15,7 @@ import {
 } from "@/features/board/board";
 import { tokenOrSignIn } from "@/features/admin/form";
 import { ApiError } from "@/lib/backend";
+import { requestKeyFrom } from "@/lib/request-key";
 import { accessToken, viewingAs } from "@/lib/session";
 import type { BoardDraft, BoardReach, FormState } from "@/lib/types";
 
@@ -41,7 +42,8 @@ export async function postToBoard(_: FormState, form: FormData): Promise<FormSta
   const token = await tokenOrSignIn();
   const checked = boardPost(readBoardForm(form));
   if (!checked.ok) return { error: checked.error };
-  const result = await call("post", () => boardApi.post(token, checked.value));
+  const key = requestKeyFrom(form);
+  const result = await call("post", () => boardApi.post(token, checked.value, key));
   if ("error" in result) return { error: result.error };
   revalidatePath("/admin/board");
   return { error: null, notice: postedText(result.ok) };

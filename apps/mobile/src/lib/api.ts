@@ -6,6 +6,7 @@ import {
   sessionGeneration,
   SessionUnavailable,
 } from "@/lib/session";
+import { idempotencyHeaders } from "@/lib/request-key";
 import { clearViewAs, loadViewAs, refusesViewAs, viewAsHeaders } from "@/lib/view-as";
 
 /**
@@ -79,6 +80,8 @@ interface Options {
    * (or a sign-out) during the wait refuses the request instead of sending it as them.
    */
   session?: number;
+  /** One id per form submission (request-key.ts): a retried post is answered once. */
+  idempotencyKey?: string;
 }
 
 async function send(
@@ -87,7 +90,11 @@ async function send(
   token: string | null,
   extra: Record<string, string> = {},
 ): Promise<Response> {
-  const headers: Record<string, string> = { Accept: "application/json", ...extra };
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...extra,
+    ...idempotencyHeaders(options.idempotencyKey),
+  };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
   try {

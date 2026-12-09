@@ -4,6 +4,7 @@ import { View } from "react-native";
 
 import { ApiError } from "@/lib/api";
 import { SignUpPasswordNeeded, useAuth } from "@/lib/auth";
+import { cooldownText, useResendCooldown } from "@/lib/resend-cooldown";
 import { firstParam } from "@/lib/route-param";
 import { verifyRefusal } from "@/lib/verify-refusal";
 import { Button, Field, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
@@ -22,6 +23,7 @@ export default function Verify(): ReactNode {
   const [startAgain, setStartAgain] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const cooldown = useResendCooldown();
 
   const submit = async (): Promise<void> => {
     if (!/^\d{6}$/.test(code.replace(/\s/g, "")))
@@ -63,6 +65,8 @@ export default function Verify(): ReactNode {
       setNotice("If that sign-up is still waiting, a new code is on its way.");
     } catch (e) {
       setError(e instanceof ApiError ? e.detail : "Something went wrong. Try again.");
+    } finally {
+      cooldown.start();
     }
   };
 
@@ -108,7 +112,17 @@ export default function Verify(): ReactNode {
           busyLabel="Checking…"
           onPress={() => void submit()}
         />
-        <Button label="Send a new code" variant="quiet" onPress={() => void again()} />
+        <Button
+          label="Send a new code"
+          variant="quiet"
+          disabled={cooldown.wait > 0}
+          onPress={() => void again()}
+        />
+        {cooldown.wait > 0 ? (
+          <T tone="muted" style={{ textAlign: "center" }}>
+            {cooldownText(cooldown.wait)}
+          </T>
+        ) : null}
       </View>
     </Screen>
   );

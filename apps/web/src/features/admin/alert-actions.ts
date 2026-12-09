@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { callBody, noticeBody, noticeResult, shortText } from "@/features/admin/alerts";
 import { attempt, pathId, text, tokenOrSignIn } from "@/features/admin/form";
 import { callBackend } from "@/lib/backend";
+import { requestKeyFrom } from "@/lib/request-key";
 import type { FormState } from "@/lib/types";
 
 /** Every follow-up shows on the escalations page and in the register's counts. */
@@ -103,6 +104,7 @@ export async function sendNotice(_: FormState, form: FormData): Promise<FormStat
         method: "POST",
         token,
         body: checked.body,
+        idempotencyKey: requestKeyFrom(form),
       }),
     fields,
   );

@@ -37,8 +37,8 @@ test("an empty or odd body falls back by status", () => {
   assert.equal(errorFrom(429, null).detail, SERVER_BUSY);
   assert.equal(errorFrom(429, "<html>rate limited</html>").detail, SERVER_BUSY);
   assert.equal(
-    errorFrom(429, { detail: "Too many attempts. Try again later." }).detail,
-    "Too many attempts. Try again later.",
+    errorFrom(429, { detail: "Too many attempts. Try again in 15 minutes." }).detail,
+    "Too many attempts. Try again in 15 minutes.",
   );
   assert.equal(errorFrom(500, { detail: { code: 7 } }).detail, "Something went wrong. Try again.");
   assert.equal(errorFrom(500, { detail: { code: 7 } }).code, null);

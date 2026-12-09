@@ -592,7 +592,9 @@ export function boardError(
       : "One of those hostels isn't one you look after any more. Reload the page and choose again.";
   }
   if (status === 429 && action === "post") {
-    return "The board takes at most 10 posts an hour from each person. Try again later.";
+    // The server's sentence says how long to wait ("Try again in 42 minutes.").
+    const wait = /Try again in [^.]+\./.exec(detail)?.[0] ?? "Try again later.";
+    return `The board takes at most 10 posts an hour from each person. ${wait}`;
   }
   return detail;
 }

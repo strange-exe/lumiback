@@ -167,6 +167,39 @@ def student_roll_no(o: Outing, u: User | None) -> str | None:
     return u.roll_no if u is not None else o.student_roll_no
 
 
+def person_label(email: str | None, name: str, roll_no: str | None) -> str:
+    """A student as an audit target: "anna@geu.ac.in (Anna, 2510370)". The email leads, as in
+    every other student action, so the audit search finds them by email, name or roll number."""
+    who = ", ".join(part for part in (name, roll_no) if part)
+    return f"{email} ({who})" if email else who
+
+
+async def escalation_target(session: AsyncSession, escalation_id: uuid.UUID) -> str:
+    """The student an escalation is about (their id if it can't be found any more)."""
+    row = (
+        await session.execute(
+            select(Outing, User)
+            .join(Escalation, Escalation.outing_id == Outing.id)
+            .outerjoin(User, User.id == Outing.student_id)
+            .where(Escalation.id == escalation_id)
+        )
+    ).first()
+    if row is None:
+        return str(escalation_id)
+    o, u = row
+    return person_label(u.email if u else None, student_name(o, u), student_roll_no(o, u))
+
+
+async def help_target(session: AsyncSession, help_id: uuid.UUID) -> str:
+    """The student who asked for help (its id if it can't be found any more)."""
+    u = await session.scalar(
+        select(User)
+        .join(HelpRequest, HelpRequest.student_id == User.id)
+        .where(HelpRequest.id == help_id)
+    )
+    return person_label(u.email, u.name, u.roll_no) if u else str(help_id)
+
+
 async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
     now = datetime.now(UTC)
     since = ist_midnight(now)
@@ -823,6 +856,10 @@ class NoHostels(Exception):
     """Refused: a warden needs at least one existing hostel."""
 
 
+def _role_words(role: UserRole) -> str:
+    return role.value.replace("_", " ")  # "head_warden" -> "head warden"
+
+
 async def set_role(
     session: AsyncSession,
     actor: User,
@@ -856,6 +893,7 @@ async def set_role(
         )
         if sum(1 for a in admins if a.id != target.id and _can_sign_in(a)) < 1:
             raise LastAdmin
+    before = target.role
     target.role = role
     if leaves_hostel:
         target.hostel_id = None
@@ -868,11 +906,9 @@ async def set_role(
         if wanted
         else []
     )
+    change = f"{target.email}: {_role_words(before)} -> {_role_words(role)}"
     audit(
-        session,
-        actor,
-        f"role:{role.value}",
-        f"{target.email} ({', '.join(names)})" if names else target.email,
+        session, actor, f"role:{role.value}", f"{change} ({', '.join(names)})" if names else change
     )
     await session.commit()
     return target

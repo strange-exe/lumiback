@@ -31,6 +31,7 @@ import {
   type BoardTargetsBody,
   type DraftText,
 } from "@/features/board/board";
+import { REQUEST_KEY_FIELD } from "@/lib/request-key";
 import type {
   BoardCategory,
   BoardDraft,
@@ -145,10 +146,16 @@ export function BoardForm({
     latest.current = { title, body, targets, expiresChosen };
   }, [title, body, targets, expiresChosen]);
 
+  // One id per post, kept until it succeeds: a retry after a lost answer posts (and notifies
+  // every student) once (lib/request-key.ts).
+  const requestKey = useRef<string | null>(null);
   const [state, act, posting] = useActionState(async (previous: FormState, form: FormData) => {
+    requestKey.current ??= crypto.randomUUID();
+    form.set(REQUEST_KEY_FIELD, requestKey.current);
     const result = await postToBoard(previous, form);
     setPostError(result.error);
     if (result.notice) {
+      requestKey.current = null;
       confirm.current?.close();
       setTitle("");
       setBody("");

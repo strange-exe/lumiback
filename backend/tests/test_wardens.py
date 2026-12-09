@@ -541,3 +541,15 @@ def test_escalations_also_reach_head_wardens(client, db, push, admin, head, anna
     db.commit()
     run_sweep(client, push)
     assert ["ExponentPushToken[headWarden0001]"] in [t for t, _ in push.outbox]
+
+
+def test_a_role_change_audit_names_the_role_before(client, db, admin, hostels, warden):
+    r = set_role(client, admin, "warden.a@geu.ac.in", "head_warden")
+    assert r.status_code == 200, r.text
+    targets = db.execute(
+        text("SELECT target FROM admin_audit WHERE action LIKE 'role:%' ORDER BY id")
+    ).scalars()
+    assert list(targets) == [
+        "warden.a@geu.ac.in: student -> warden (Hostel A)",
+        "warden.a@geu.ac.in: warden -> head warden",
+    ]

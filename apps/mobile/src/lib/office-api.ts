@@ -72,8 +72,12 @@ export const office = {
   handleHelp: (id: string, note: string | null) =>
     api<void>(`/admin/help/${encodeURIComponent(id)}/handle`, { method: "POST", body: { note } }),
   /** A one-line notice (or "come back now") to the students out now in this office's hostels. */
-  notice: (message: string, recall: boolean) =>
-    api<{ sent: number }>("/admin/notices", { method: "POST", body: { message, recall } }),
+  notice: (message: string, recall: boolean, key?: string) =>
+    api<{ sent: number }>("/admin/notices", {
+      method: "POST",
+      body: { message, recall },
+      idempotencyKey: key,
+    }),
   /** The hostel board's posts in this office's scope, newest first (at most 50). */
   board: () => api<StaffBoardList>("/admin/board"),
   /** How many students and phones a post would reach. `target`: from targetQuery(). */
@@ -84,7 +88,9 @@ export const office = {
       `/admin/board/draft?${target}${holiday ? `&holiday=${encodeURIComponent(holiday)}` : ""}`,
     ),
   /** Wardens (their hostels); head wardens, admins and developers (any, or all). */
-  postToBoard: (body: BoardPostBody) => api<BoardSent>("/admin/board", { method: "POST", body }),
+  /** `key`: one per post (request-key.ts), reused on a retry so it posts and notifies once. */
+  postToBoard: (body: BoardPostBody, key?: string) =>
+    api<BoardSent>("/admin/board", { method: "POST", body, idempotencyKey: key }),
   /** Take a post down (idempotent; no push). */
   withdrawBoardPost: (id: number) =>
     api<void>(`/admin/board/${encodeURIComponent(String(id))}/withdraw`, { method: "POST" }),

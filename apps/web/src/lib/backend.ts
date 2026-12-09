@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { ApiError, errorFrom, reachBackend } from "@/lib/api-error";
 import { clientIpFrom, visitorHeaders } from "@/lib/client-ip";
 import { BACKEND_URL, INTERNAL_API_SECRET, IP_TRUST } from "@/lib/config";
+import { idempotencyHeaders } from "@/lib/request-key";
 import { FAULT_HEADER, faultsEnabled, shouldFail } from "@/lib/test-faults";
 import { VIEW_AS_COOKIE, viewAsHeaders } from "@/lib/view-as";
 
@@ -23,6 +24,8 @@ interface CallOptions {
    * header): for asking who they really are once the API refused their view.
    */
   asSelf?: boolean;
+  /** One id per form submission (lib/request-key.ts): a retried post is answered once. */
+  idempotencyKey?: string;
 }
 
 /** E2E only (see test-faults.ts): fail this call if the test asked for it. */
@@ -66,6 +69,7 @@ async function send(path: string, options: CallOptions): Promise<Response> {
     );
   }
   Object.assign(requestHeaders, visitorHeaders(options.clientIp ?? null, INTERNAL_API_SECRET));
+  Object.assign(requestHeaders, idempotencyHeaders(options.idempotencyKey));
 
   // No timeout of our own: on the free host a cold start can hold a request for up to a minute.
   return reachBackend(() =>

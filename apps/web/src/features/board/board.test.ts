@@ -499,6 +499,15 @@ test("errors name what to do", () => {
   assert.match(boardError(404, "Not found", "post"), /hostels/);
   assert.match(boardError(404, "Not found", "withdraw"), /isn't on/);
   assert.match(boardError(429, "Too many requests", "post"), /10 posts an hour/);
+  // The server's wait, when it says one.
+  assert.equal(
+    boardError(429, "Too many attempts. Try again in 42 minutes.", "post"),
+    "The board takes at most 10 posts an hour from each person. Try again in 42 minutes.",
+  );
+  assert.equal(
+    boardError(429, "Too many requests", "post"),
+    "The board takes at most 10 posts an hour from each person. Try again later.",
+  );
   assert.equal(
     boardError(403, "Only head wardens and admins post to all hostels", "post"),
     "Only head wardens and admins post to all hostels",

@@ -9,6 +9,7 @@ of A never sees or touches anything of B's, and the other way round.
 import asyncio
 import json
 import time
+import uuid
 
 import httpx
 import pytest
@@ -544,7 +545,8 @@ def test_a_claim_stops_the_re_alerts(client, db, push, office, anna):
     opened_ago(db, 45)
     assert run_sweep(client).followed_up == 0
     assert push.outbox == []
-    assert len(audit(db, "escalation:claim")) == 1
+    # Named as other student actions are (email, then who), so searching for Anna finds it.
+    assert audit(db, "escalation:claim") == [("anna@geu.ac.in (Anna)",)]
     # Claiming again is a no-op; someone else's claim stays theirs.
     assert client.post(f"/admin/escalations/{e_id}/claim", headers=office["A"]).status_code == 204
     assert len(audit(db, "escalation:claim")) == 1
@@ -563,7 +565,7 @@ def test_a_released_claim_starts_the_re_alerts_again(
     assert r.status_code == 409
     r = client.delete(f"/admin/escalations/{e_id}/claim", headers=office["head"])
     assert r.status_code == 204
-    assert audit(db, "escalation:release") == [(str(e_id),)]
+    assert audit(db, "escalation:release") == [("anna@geu.ac.in (Anna)",)]
     [e] = client.get("/admin/escalations", headers=office["A"]).json()
     assert e["claimed_by"] is None
 
@@ -586,6 +588,8 @@ def test_students_cannot_follow_up(client, db, push, office, anna):
 
 def test_a_logged_call_is_listed_and_claims_it(client, db, push, office, anna):
     e_id = escalate(client, db, push, anna)
+    db.execute(text("UPDATE users SET roll_no = '2510370' WHERE email = 'anna@geu.ac.in'"))
+    db.commit()
     r = client.post(
         f"/admin/escalations/{e_id}/calls",
         json={"outcome": "reached_contact", "note": "  Mother says she is on the way  "},
@@ -614,6 +618,12 @@ def test_a_logged_call_is_listed_and_claims_it(client, db, push, office, anna):
     )
     assert (r.status_code, r.json()["detail"]) == (409, "This was already handled")
     assert client.post(f"/admin/escalations/{e_id}/claim", headers=office["A"]).status_code == 409
+    anna_is = "anna@geu.ac.in (Anna, 2510370)"
+    assert audit(db, "escalation:call") == [
+        (f"{anna_is}, reached_contact",),
+        (f"{anna_is}, no_answer",),
+    ]
+    assert audit(db, "escalation:resolve") == [(anna_is,)]
 
 
 def test_follow_up_is_read_only_while_viewing_as(client, db, push, office, anna):
@@ -810,6 +820,29 @@ def test_a_warden_sends_a_notice_to_their_hostels_students_who_are_out(
         assert r.status_code == 422
 
 
+def test_a_retried_notice_with_the_same_key_goes_out_once(client, db, push, office, hostels, anna):
+    go_out(client, anna)
+    headers = {**office["A"], "Idempotency-Key": str(uuid.uuid4())}
+    body = {"message": "The gate closes at 9 tonight"}
+    first = client.post("/admin/notices", json=body, headers=headers)
+    again = client.post("/admin/notices", json=body, headers=headers)
+    assert (
+        (first.status_code, first.json())
+        == (again.status_code, again.json())
+        == (
+            200,
+            {"sent": 1},
+        )
+    )
+    assert len(sent_to(push, ANNA)) == 1
+    assert len(audit(db, "notice:send")) == 1
+    bad = client.post(
+        "/admin/notices", json=body, headers={**office["A"], "Idempotency-Key": "again"}
+    )
+    assert bad.status_code == 422
+    assert len(sent_to(push, ANNA)) == 1
+
+
 def test_a_head_warden_recalls_every_student_who_is_out(
     client, db, push, office, hostels, anna, bina
 ):
@@ -915,7 +948,7 @@ def test_the_office_sees_and_handles_help_in_its_hostels_only(client, db, push, 
     assert client.get("/admin/help", headers=office["A"]).json() == []
     [h] = client.get("/admin/help", params={"state": "all"}, headers=office["A"]).json()
     assert (h["handled_by"], h["note"]) == ("Warden A", "Called")
-    assert audit(db, "help:handle") == [(h["id"],)]
+    assert audit(db, "help:handle") == [("anna@geu.ac.in (Anna)",)]
 
 
 def test_help_is_rate_limited_and_works_without_a_location(client, db, push, office, anna):

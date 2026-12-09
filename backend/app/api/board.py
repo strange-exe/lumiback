@@ -16,7 +16,7 @@ from fastapi.responses import Response
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, LimiterDep, SessionDep, StaffUser, enforce
+from app.api.deps import CurrentUser, IdempotencyKey, LimiterDep, SessionDep, StaffUser, enforce
 from app.models import Holiday, Hostel
 from app.push import BOARD_CHANNEL, DAY, PushMessage, send_board_post
 from app.schemas import (
@@ -30,7 +30,7 @@ from app.schemas import (
     StaffBoardOut,
 )
 from app.security.rate_limit import Limit
-from app.services import board, rules
+from app.services import board, idempotency, rules
 from app.services.staff import Staff
 
 router = APIRouter(tags=["board"])
@@ -38,6 +38,7 @@ router = APIRouter(tags=["board"])
 NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Not found")
 POSTS = Limit(max_hits=10, window_seconds=3600)  # per sender
 PUSH_BODY = 140  # characters of the post in its notification
+BOARD_ROUTE = "board:post"  # services/idempotency.py
 BOARD_URL = "/today/board"  # the app's board screen (apps/mobile/src/notify/plan.ts)
 
 PostId = Annotated[int, Path(ge=1, le=2**63 - 1)]  # inside BIGINT: 422, not 500
@@ -139,15 +140,23 @@ async def post_to_board(
     limiter: LimiterDep,
     request: Request,
     tasks: BackgroundTasks,
+    key: IdempotencyKey = None,
 ) -> BoardSentOut:
     """A post for the named hostels' students, or every student. Checked, then rate limited,
-    before anything is written; the post, its hostels and the audit row commit together."""
+    before anything is written; the post, its hostels and the audit row commit together. A
+    retry with the same Idempotency-Key gets the first answer, with no second post or push."""
     if not board.can_post(staff.user):
         raise _refused(board.Refused(board.NOT_A_POSTER))
     hostels = await _resolve(session, staff, body)
-    await enforce(limiter, "board:user", str(staff.user.id), POSTS)
+    me = staff.user.id
+    if (first := await idempotency.replay(session, me, BOARD_ROUTE, key)) is not None:
+        return BoardSentOut(**first)
+    await enforce(limiter, "board:user", str(me), POSTS)
     post_id, students, devices = await board.create(session, staff, body, hostels)
-    await session.commit()
+    sent = BoardSentOut(id=post_id, students=students, devices=devices)
+    idempotency.remember(session, me, BOARD_ROUTE, key, sent.model_dump())
+    if (first := await idempotency.commit(session, me, BOARD_ROUTE, key)) is not None:
+        return BoardSentOut(**first)
     sender = request.app.state.push
     if sender is not None:
         tasks.add_task(
@@ -164,7 +173,7 @@ async def post_to_board(
             ),
             None if hostels is None else [h.id for h in hostels],
         )
-    return BoardSentOut(id=post_id, students=students, devices=devices)
+    return sent
 
 
 @router.post("/admin/board/{post_id}/withdraw", status_code=status.HTTP_204_NO_CONTENT)

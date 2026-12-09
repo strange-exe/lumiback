@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { api, ApiError } from "@/lib/api";
+import { cooldownText, useResendCooldown } from "@/lib/resend-cooldown";
 import { firstParam } from "@/lib/route-param";
 import { Button, Field, FormError, Notice, Screen, T } from "@/ui/kit";
 import { space } from "@/ui/theme";
@@ -24,6 +25,7 @@ export default function ForgotPassword(): ReactNode {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const cooldown = useResendCooldown();
   const normalized = email.trim().toLowerCase();
 
   const send = async (): Promise<boolean> => {
@@ -53,6 +55,7 @@ export default function ForgotPassword(): ReactNode {
   const again = async (): Promise<void> => {
     setNotice(null);
     if (await send()) setNotice("A new link is on its way. Only the newest link works.");
+    cooldown.start();
   };
 
   if (!sent) {
@@ -117,8 +120,14 @@ export default function ForgotPassword(): ReactNode {
           variant="quiet"
           busy={busy}
           busyLabel="Sending…"
+          disabled={cooldown.wait > 0}
           onPress={() => void again()}
         />
+        {cooldown.wait > 0 ? (
+          <T tone="muted" style={{ textAlign: "center" }}>
+            {cooldownText(cooldown.wait)}
+          </T>
+        ) : null}
       </View>
     </Screen>
   );

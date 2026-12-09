@@ -26,6 +26,7 @@ from app.models import (
     Escalation,
     GateScan,
     HelpRequest,
+    IdempotentRequest,
     Location,
     Outing,
     OutingRequest,
@@ -46,6 +47,7 @@ from app.services import (
     error_reports,
     escalations,
     followers,
+    idempotency,
     leaving,
     outbox,
     password_reset,
@@ -114,6 +116,7 @@ class SweepResult:
     deleted_error_reports: int = 0
     error_digest_queued: bool = False
     deleted_board_posts: int = 0
+    deleted_request_keys: int = 0  # Idempotency-Key answers a day old (services/idempotency.py)
 
 
 class SweepHealth:
@@ -324,6 +327,9 @@ async def sweep(
                 func.least(BoardPost.expires_at, BoardPost.withdrawn_at) < now - KEEP_BOARD_POSTS
             )
         )
+        old_keys = await session.execute(
+            delete(IdempotentRequest).where(IdempotentRequest.created_at < now - idempotency.KEEP)
+        )
         old_alerts = await outbox.delete_old(session)
         old_errors, digest = await _error_upkeep(session, now, digest_to, web_url)
         await session.commit()
@@ -371,6 +377,7 @@ async def sweep(
         deleted_push_tokens=stale_devices.rowcount,
         push_receipts=receipts,
         deleted_board_posts=old_board.rowcount,
+        deleted_request_keys=old_keys.rowcount,
     )
 
 

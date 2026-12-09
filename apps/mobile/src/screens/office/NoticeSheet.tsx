@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Switch } from "react-native";
 
 import { noticeError, noticeResult, noticeText } from "@/lib/alerts";
 import { ApiError } from "@/lib/api";
 import { OUT_NOTICE } from "@/lib/board";
 import { office } from "@/lib/office-api";
+import { newRequestKey } from "@/lib/request-key";
 import { haptic } from "@/ui/haptics";
 import { Button, Field, FormError, Notice, Row, Section, T } from "@/ui/kit";
 import { Sheet } from "@/ui/sheet";
@@ -28,6 +29,7 @@ export function NoticeSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ text: string; sent: number } | null>(null);
+  const requestKey = useRef<string | null>(null);
 
   const send = async (): Promise<void> => {
     const text = noticeText(message);
@@ -38,8 +40,12 @@ export function NoticeSheet({
     setBusy(true);
     setError(null);
     setResult(null);
+    // One id per notice, kept until it is sent: a retry after a lost answer (the server may
+    // have sent it) notifies the students once.
+    requestKey.current ??= newRequestKey();
     try {
-      const { sent } = await office.notice(text, recall);
+      const { sent } = await office.notice(text, recall, requestKey.current);
+      requestKey.current = null;
       haptic.success();
       const words = noticeResult(sent);
       setResult({ text: words, sent });

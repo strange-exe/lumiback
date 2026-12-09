@@ -7,6 +7,8 @@ import { Field, FormError } from "@/components/ui/Field";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { resendCode, verifyEmail } from "@/features/auth/actions";
+import { cooldownText } from "@/features/auth/resend-cooldown";
+import { useResendCooldown } from "@/features/auth/use-resend-cooldown";
 import { SIGN_UP_AGAIN_CODES, verifyErrorText } from "@/features/auth/verify-request";
 import type { FormState } from "@/lib/types";
 
@@ -37,6 +39,7 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
     INITIAL,
   );
   const [resent, resend] = useActionState(resendCode, INITIAL);
+  const wait = useResendCooldown(resent, INITIAL);
   const startAgain = state.code != null && SIGN_UP_AGAIN_CODES.has(state.code);
   return (
     <div className="flex flex-col gap-6">
@@ -84,12 +87,17 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
       </form>
       <form action={resend} className="flex flex-col items-center gap-1">
         <input type="hidden" name="email" value={email} />
-        <SubmitButton variant="quiet" pendingLabel="Sending…">
+        <SubmitButton variant="quiet" pendingLabel="Sending…" blocked={wait > 0}>
           Send a new code
         </SubmitButton>
-        <p role="status" className="min-h-5 text-sm text-muted">
+        <p
+          role="status"
+          className={`min-h-5 text-center text-sm ${resent.error ? "font-bold text-danger" : "text-muted"}`}
+        >
           {resent.error ?? resent.notice ?? ""}
         </p>
+        {/* Not a live region: it changes every second. */}
+        <p className="min-h-5 text-sm text-muted">{cooldownText(wait)}</p>
       </form>
     </div>
   );

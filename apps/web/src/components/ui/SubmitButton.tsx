@@ -20,6 +20,8 @@ interface SubmitButtonProps {
   name?: string;
   value?: string;
   className?: string;
+  /** Not available yet (e.g. a resend's short wait): refuses presses, explained next to it. */
+  blocked?: boolean;
 }
 
 /** A form's submit button that announces progress and prevents double submits. */
@@ -30,6 +32,7 @@ export function SubmitButton({
   name,
   value,
   className = "",
+  blocked = false,
 }: SubmitButtonProps): ReactNode {
   const { pending } = useFormStatus();
   return (
@@ -37,12 +40,12 @@ export function SubmitButton({
       type="submit"
       name={name}
       value={value}
-      aria-disabled={pending}
+      aria-disabled={pending || blocked}
       onClick={(event) => {
-        if (pending) event.preventDefault();
+        if (pending || blocked) event.preventDefault();
       }}
       className={`min-h-12 rounded-control px-5 text-base ${STYLES[variant]} ${
-        pending ? "cursor-progress opacity-75" : ""
+        pending ? "cursor-progress opacity-75" : blocked ? "cursor-not-allowed opacity-75" : ""
       } ${className}`}
     >
       <span aria-live="polite">{pending ? pendingLabel : children}</span>

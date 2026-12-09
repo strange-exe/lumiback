@@ -6,6 +6,8 @@ import { useActionState, type ReactNode } from "react";
 import { Field, FormError } from "@/components/ui/Field";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { requestPasswordReset, resendPasswordReset } from "@/features/auth/actions";
+import { cooldownText } from "@/features/auth/resend-cooldown";
+import { useResendCooldown } from "@/features/auth/use-resend-cooldown";
 import type { FormState } from "@/lib/types";
 
 const INITIAL: FormState = { error: null };
@@ -42,11 +44,12 @@ export function RequestResetForm({ email }: { email?: string }): ReactNode {
  */
 export function LinkSentPanel({ email }: { email: string }): ReactNode {
   const [resent, resend] = useActionState(resendPasswordReset, INITIAL);
+  const wait = useResendCooldown(resent, INITIAL);
   return (
     <div className="flex flex-col gap-4">
       <form action={resend} className="flex flex-col gap-1">
         <input type="hidden" name="email" value={email} />
-        <SubmitButton variant="secondary" pendingLabel="Sending…">
+        <SubmitButton variant="secondary" pendingLabel="Sending…" blocked={wait > 0}>
           Send a new link
         </SubmitButton>
         <p
@@ -55,6 +58,8 @@ export function LinkSentPanel({ email }: { email: string }): ReactNode {
         >
           {resent.error ?? resent.notice ?? ""}
         </p>
+        {/* Not a live region: it changes every second. */}
+        <p className="min-h-5 text-sm text-muted">{cooldownText(wait)}</p>
       </form>
       <Link
         href="/forgot-password"

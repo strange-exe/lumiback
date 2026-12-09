@@ -57,7 +57,7 @@ test("each person is tried in turn, and a refusal doesn't stop the rest", async 
 test("read-only, rate limits and an unreachable server stop at once", async () => {
   for (const [status, detail] of [
     [403, VIEW_AS_READ_ONLY],
-    [429, "Too many attempts. Try again later."],
+    [429, "Too many attempts. Try again in 15 minutes."],
     [503, UNREACHABLE],
   ] as const) {
     let calls = 0;
