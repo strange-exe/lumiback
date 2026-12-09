@@ -6,7 +6,6 @@ import type { LedState } from "@/components/led/led";
 import { LedFigure } from "@/components/led/LedFigure";
 import { FormError } from "@/components/ui/Field";
 import { adminApi } from "@/features/admin/api";
-import { AutoRefresh } from "@/features/admin/components/AutoRefresh";
 import { CorrectionDialog } from "@/features/admin/components/CorrectionForms";
 import { NoticeForm } from "@/features/admin/components/NoticeForm";
 import { exportDate, exportMessage } from "@/features/admin/export";
@@ -81,18 +80,19 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
 
   return (
     <div className="flex flex-col gap-10">
-      <AutoRefresh />
       <section aria-labelledby="register-heading" className="flex flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
           <h1 id="register-heading" className="font-display text-title text-ink">
             Register
           </h1>
+          {/* Switched on, not proven working: a silent tablet is named below (admins). */}
           <p className="text-sm text-muted">
             Updates every minute · {overview.active_gates}{" "}
-            {overview.active_gates === 1 ? "gate" : "gates"} taking scans
+            {overview.active_gates === 1 ? "gate" : "gates"} switched on
           </p>
         </div>
         <NeedsAction
+          staleKiosks={overview.stale_kiosks ?? []}
           help={overview.open_help ?? 0}
           escalations={overview.open_escalations ?? 0}
           requests={overview.pending_requests ?? 0}
@@ -419,23 +419,36 @@ function LateToday({
 }
 
 /**
- * What can't wait: students who pressed Help, late students who didn't answer, and requests
- * waiting for a decision.
+ * What can't wait: a gate tablet gone silent (admins), students who pressed Help, late students
+ * who didn't answer, and requests waiting for a decision.
  */
 function NeedsAction({
+  staleKiosks,
   help,
   escalations,
   requests,
   corrections,
 }: {
+  staleKiosks: { name: string; seen_at: string }[];
   help: number;
   escalations: number;
   requests: number;
   corrections: number;
 }): ReactNode {
-  if (!help && !escalations && !requests && !corrections) return null;
+  if (!staleKiosks.length && !help && !escalations && !requests && !corrections) return null;
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+      {/* A dead tablet stops every scan at its gate: as urgent as a Help press. */}
+      {staleKiosks.map((kiosk) => (
+        <Link
+          key={kiosk.name}
+          href="/admin/gates"
+          className="flex min-h-12 flex-1 items-center justify-between gap-3 rounded-control bg-danger px-4 font-bold text-surface hover:brightness-110"
+        >
+          {kiosk.name} tablet not seen since {formatWhen(kiosk.seen_at)}
+          <span aria-hidden="true">→</span>
+        </Link>
+      ))}
       {help ? (
         <Link
           href="/admin/escalations"

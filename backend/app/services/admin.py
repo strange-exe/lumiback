@@ -43,9 +43,11 @@ from app.schemas import (
     AdminUser,
     AuditEntry,
     AuditPage,
+    StaleKiosk,
     StudentOut,
 )
 from app.services.account_links import has_password
+from app.services.gates import campus_settings, kiosk_health, quiet_hours
 from app.services.outings import rules_in_use, status_of
 from app.services.rules import ist_date
 from app.services.staff import Staff, clear_lapsed_claims, warden_hostel_ids
@@ -183,7 +185,16 @@ async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
     rejected = await session.scalar(
         scans.where(mine, GateScan.scanned_at >= since, GateScan.result != ScanResult.ACCEPTED)
     )
-    gates = await session.scalar(select(func.count()).select_from(Gate).where(Gate.active))
+    switched_on = list(await session.scalars(select(Gate).where(Gate.active).order_by(Gate.name)))
+    gates = len(switched_on)
+    stale: list[StaleKiosk] = []
+    if staff.user.is_admin:  # tablet health is for admins (as on Admin, Gates)
+        quiet = quiet_hours(await campus_settings(session))
+        stale = [
+            StaleKiosk(name=g.name, seen_at=g.kiosk_seen_at)
+            for g in switched_on
+            if g.kiosk_seen_at is not None and kiosk_health(g, quiet, now) == "stale"
+        ]
     pending = await session.scalar(
         select(func.count())
         .select_from(OutingRequest)
@@ -225,7 +236,8 @@ async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
         overdue=overdue or 0,
         scans_today=accepted or 0,
         rejected_today=rejected or 0,
-        active_gates=gates or 0,
+        active_gates=gates,
+        stale_kiosks=stale,
         pending_requests=pending or 0,
         open_escalations=escalated or 0,
         corrections=to_fix or 0,

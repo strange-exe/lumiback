@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { callBackend } from "@/lib/backend";
 import type {
   AdminOuting,
@@ -46,9 +48,10 @@ function recordPath(id: string, list: "outings" | "requests" | "scans", before?:
 
 /** Reads for admin Server Components. The backend enforces the admin role on every call. */
 export const adminApi = {
-  overview(token: string): Promise<AdminOverview> {
-    return callBackend<AdminOverview>("/admin/overview", { token });
-  },
+  /** Read by the office layout (tab counts) and the Register in the same render: one call. */
+  overview: cache((token: string): Promise<AdminOverview> =>
+    callBackend<AdminOverview>("/admin/overview", { token }),
+  ),
 
   /** `hostel`: one of the office's hostels (else a 404). `q`: a name or roll number. */
   outings(

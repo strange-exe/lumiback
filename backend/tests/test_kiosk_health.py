@@ -150,6 +150,37 @@ def test_kiosk_health_is_for_admins(client, db, admin, gate):
     assert listed(client, admin)["kiosk"] == "ok"
 
 
+# ---------- a silent tablet on the Register ----------
+
+
+def stale_kiosks(client, headers) -> list[dict]:
+    return client.get("/admin/overview", headers=headers).json()["stale_kiosks"]
+
+
+def test_a_silent_tablet_reaches_the_register(client, db, admin, gate):
+    """A switched-on gate whose tablet went silent is listed on the overview, so the Register
+    can say so; a gate never set up, a working tablet and a switched-off gate are not."""
+    assert stale_kiosks(client, admin) == []
+    poll(client, gate["kiosk_token"])
+    assert stale_kiosks(client, admin) == []
+    db.execute(text("UPDATE gates SET kiosk_seen_at = now() - interval '10 minutes'"))
+    db.commit()
+    [row] = stale_kiosks(client, admin)
+    assert row["name"] == gate["gate"]["name"]
+    assert row["seen_at"].endswith("+05:30")
+    client.patch(f"/admin/gates/{gate['gate']['id']}", json={"active": False}, headers=admin)
+    assert stale_kiosks(client, admin) == []
+
+
+def test_silent_tablets_are_for_admins(client, db, admin, gate):
+    _, warden = signup(client, "warden@example.com", "Wanda Warden")
+    db.execute(text("UPDATE users SET role = 'warden' WHERE email = 'warden@example.com'"))
+    db.execute(text("UPDATE gates SET kiosk_seen_at = now() - interval '10 minutes'"))
+    db.commit()
+    assert stale_kiosks(client, warden) == []
+    assert len(stale_kiosks(client, admin)) == 1
+
+
 # ---------- quiet hours ----------
 
 

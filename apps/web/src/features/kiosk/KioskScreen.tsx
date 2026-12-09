@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { LedFigure } from "@/components/led/LedFigure";
 import { formatTime } from "@/features/outings/time";
+import { SITE, studentFallback } from "@/features/kiosk/fallback";
 import { QrCode } from "@/features/kiosk/QrCode";
 import { quietUntil } from "@/features/kiosk/quiet";
 import type { KioskCode } from "@/lib/types";
@@ -242,6 +243,7 @@ function Body({ view }: { view: View }): ReactNode {
       return (
         <Message
           title="Reconnecting…"
+          student={studentFallback(view.kind)}
           detail="Check the tablet's Wi-Fi or mobile data. This screen retries on its own."
         />
       );
@@ -249,6 +251,7 @@ function Body({ view }: { view: View }): ReactNode {
       return (
         <Message
           title={view.message}
+          student={studentFallback(view.kind)}
           detail="An admin can switch it back on in Admin → Gates. This screen checks every 30 seconds."
         />
       );
@@ -313,8 +316,7 @@ function CodeView({
           <strong className="text-on-board">Scan</strong>, and point your camera here.
         </p>
         <p className="text-board-muted">
-          No app? Check out on <strong className="text-on-board">lumiback.abhinesh.codes</strong>{" "}
-          instead.
+          No app? Check out on <strong className="text-on-board">{SITE}</strong> instead.
         </p>
         <p
           aria-live="polite"
@@ -349,14 +351,27 @@ function CodeView({
   );
 }
 
-function Message({ title, detail }: { title: string; detail?: string }): ReactNode {
+/** `student`: what students at the gate can do instead, read first; `detail` is for the office,
+ * smaller, below it. */
+function Message({
+  title,
+  detail,
+  student,
+}: {
+  title: string;
+  detail?: string;
+  student?: string | null;
+}): ReactNode {
   return (
     <div
       role="status"
       className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
     >
       <h1 className="font-display text-[clamp(1.75rem,4vw,2.75rem)] leading-tight">{title}</h1>
-      {detail && <p className="max-w-lg text-lg text-board-muted">{detail}</p>}
+      {student && <p className="max-w-lg text-xl text-on-board">{student}</p>}
+      {detail && (
+        <p className={`max-w-lg text-board-muted ${student ? "text-base" : "text-lg"}`}>{detail}</p>
+      )}
     </div>
   );
 }

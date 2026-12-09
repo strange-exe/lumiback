@@ -5,6 +5,7 @@ import { View } from "react-native";
 
 import { boardRowDetail, OUT_NOTICE } from "@/lib/board";
 import { canEditRules, canPostToBoard, everyHostel, isAdmin } from "@/lib/office";
+import { formatStamp } from "@/lib/time";
 import type { OfficeOverview, Role } from "@/lib/types";
 import { FormError, LoadFailed, Row, Section, StatusChip, T } from "@/ui/kit";
 import { LedBoard, LedFigure } from "@/ui/led";
@@ -100,6 +101,18 @@ export function OfficeHome({
           />
         </LedBoard>
         <Section title="Today">
+          {/* Admins only (the server sends none to wardens): a silent gate tablet stops every
+              scan at that gate, so it goes first. */}
+          {(data.stale_kiosks ?? []).map((kiosk) => (
+            <Row
+              key={kiosk.name}
+              leading={icon("qr-code-outline", c.danger)}
+              title={`${kiosk.name} tablet is silent`}
+              detail={`Not seen since ${formatStamp(kiosk.seen_at)}`}
+              trailing={chevron}
+              onPress={() => router.push("/office/gates")}
+            />
+          ))}
           {/* Only while someone is waiting: Help goes first, above the late students. */}
           {help > 0 ? (
             <Row

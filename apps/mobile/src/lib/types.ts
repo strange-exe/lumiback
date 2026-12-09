@@ -304,6 +304,9 @@ export interface OfficeOverview {
   corrections: number;
   /** Students who pressed Help, not yet handled (absent from an older server). */
   open_help?: number;
+  /** Admins only (empty for wardens; absent from an older server): switched-on gates whose
+   * tablet went silent. */
+  stale_kiosks?: { name: string; seen_at: string }[];
 }
 
 export interface OfficeOuting {

@@ -3,7 +3,11 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { SignOutButton } from "@/features/auth/components/SignOutButton";
+import { adminApi } from "@/features/admin/api";
 import { AdminNav } from "@/features/admin/components/AdminNav";
+import { AutoRefresh } from "@/features/admin/components/AutoRefresh";
+import { LiveSignals } from "@/features/admin/components/LiveSignals";
+import { attentionFrom, urgentCount } from "@/features/admin/live";
 import { ViewAsBanner } from "@/features/developer/components/ViewAsBanner";
 import { Tour } from "@/features/tour/Tour";
 import { TourReplayButton } from "@/features/tour/TourReplayButton";
@@ -25,7 +29,10 @@ export default async function AdminLayout({
 }: {
   children: ReactNode;
 }): Promise<ReactNode> {
-  const { user, viewingAs, developer } = await requireStaff();
+  const { user, token, viewingAs, developer } = await requireStaff();
+  // The queues' counts for the tabs and the tab title. Shared with the Register's own read
+  // (adminApi.overview is cached per render); a failure only hides the counts.
+  const counts = attentionFrom(await adminApi.overview(token).catch(() => null));
   // Tighter on a phone, where the three share the name's row from 320 px (owner, 2026-11-26).
   const action =
     "min-h-11 min-w-11 shrink-0 whitespace-nowrap rounded-control px-2 font-bold text-accent hover:bg-accent-soft sm:px-3";
@@ -68,8 +75,11 @@ export default async function AdminLayout({
           </div>
           {/* The View as menu sits in the nav for a developer as themselves; while viewing,
               it's in the banner, and the nav is the viewed role's. */}
-          <AdminNav role={user.role} viewAs={developer && !viewingAs} />
+          <AdminNav role={user.role} viewAs={developer && !viewingAs} counts={counts} />
         </header>
+        {/* One refresh a minute on the live queues only (isLiveQueue), the tabs' counts with it. */}
+        <AutoRefresh />
+        <LiveSignals urgent={urgentCount(counts)} help={counts ? counts.help : null} />
         <main className="flex-1 py-6 sm:py-8">{children}</main>
       </div>
       <Tour userId={user.id} audience="staff" current={CURRENT.version} enabled={!viewingAs} />

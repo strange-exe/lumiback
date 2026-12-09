@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { adminApi } from "@/features/admin/api";
-import { AutoRefresh } from "@/features/admin/components/AutoRefresh";
 import { EscalationCard } from "@/features/admin/components/EscalationCard";
 import { HelpCard } from "@/features/admin/components/HelpCard";
 import { filterHref, resolveFilters } from "@/lib/filters";
@@ -27,7 +26,6 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
 
   return (
     <section aria-labelledby="escalations-heading" className="flex flex-col gap-6">
-      <AutoRefresh />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 id="escalations-heading" className="font-display text-title text-ink">

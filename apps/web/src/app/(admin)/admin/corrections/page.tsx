@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { adminApi } from "@/features/admin/api";
-import { AutoRefresh } from "@/features/admin/components/AutoRefresh";
 import { CorrectionAskCard, UnrecordedCard } from "@/features/admin/components/CorrectionForms";
 import { requireStaff } from "@/lib/session";
 
@@ -16,7 +15,6 @@ export default async function CorrectionsPage(): Promise<ReactNode> {
 
   return (
     <div className="flex flex-col gap-10">
-      <AutoRefresh seconds={60} />
       <div className="flex flex-col gap-1">
         <h1 id="corrections-heading" className="font-display text-title text-ink">
           Corrections

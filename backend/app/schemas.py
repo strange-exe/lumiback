@@ -780,6 +780,13 @@ class CampusSettingsIO(Input):
         return self
 
 
+class StaleKiosk(BaseModel):
+    """A switched-on gate whose tablet went silent (services/gates.py kiosk_health "stale")."""
+
+    name: str
+    seen_at: datetime
+
+
 class AdminOverview(BaseModel):
     out_now: int
     overdue: int
@@ -790,6 +797,8 @@ class AdminOverview(BaseModel):
     open_escalations: int = 0  # late students who didn't answer, not yet handled
     corrections: int = 0  # students' correction asks plus unrecorded returns to fix
     open_help: int = 0  # students who pressed Help, not yet handled
+    # Admins only (empty for wardens, like kiosk health on Gates): gates not taking scans now.
+    stale_kiosks: list[StaleKiosk] = []
 
 
 class AdminOuting(BaseModel):
