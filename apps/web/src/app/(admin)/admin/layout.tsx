@@ -77,7 +77,7 @@ export default async function AdminLayout({
               it's in the banner, and the nav is the viewed role's. */}
           <AdminNav role={user.role} viewAs={developer && !viewingAs} counts={counts} />
         </header>
-        {/* One refresh a minute for every office page, the tabs' counts with it. */}
+        {/* One refresh a minute on the live queues only (isLiveQueue), the tabs' counts with it. */}
         <AutoRefresh />
         <LiveSignals urgent={urgentCount(counts)} help={counts ? counts.help : null} />
         <main className="flex-1 py-6 sm:py-8">{children}</main>

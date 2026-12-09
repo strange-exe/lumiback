@@ -5,6 +5,8 @@
  * load it; AutoRefresh passes the real document.
  */
 
+import { pastDay } from "./day-param.ts";
+
 interface OptionLike {
   selected: boolean;
   defaultSelected: boolean;
@@ -65,4 +67,62 @@ export function holdRefresh(doc: DocumentLike): boolean {
   const form = active.closest?.("form") as FormLike | null | undefined;
   if (form) return Array.from(form.elements).some(isDirty);
   return isDirty(active);
+}
+
+/** The queues that change by the minute; each also re-reads the tabs' counts. */
+const LIVE = new Set(["/admin", "/admin/requests", "/admin/escalations", "/admin/corrections"]);
+
+/**
+ * Whether the office page at `pathname` + `search` refreshes itself. Every refresh counts against
+ * the hosting's inbound limit (owner, 2026-11-27), so only the live queues do: Reports, Audit,
+ * Status and the setup pages stay as loaded, and so does a past day's Requests (the page shows
+ * today for a future, malformed or repeated `day`, as pastDay decides).
+ */
+export function isLiveQueue(pathname: string, search: string, today: string): boolean {
+  if (!LIVE.has(pathname)) return false;
+  if (pathname !== "/admin/requests") return true;
+  const days = new URLSearchParams(search).getAll("day");
+  return days.length !== 1 || pastDay(days[0], today) === null;
+}
+
+export interface RefreshHost {
+  visible: () => boolean;
+  live: () => boolean;
+  held: () => boolean;
+  refresh: () => void;
+  /** Run after the current event, once focus has landed where it is going. */
+  defer: (run: () => void) => void;
+}
+
+/**
+ * The refresh's timing, apart from the DOM. `tick` refreshes unless held, and remembers a held
+ * one; `settle` (on focusout and a dialog's close) runs that missed refresh once. A closing
+ * dialog fires both events, and moving between fields fires one per move: only one check is
+ * ever pending, and it re-checks when it runs.
+ */
+export function refreshScheduler(host: RefreshHost): { tick: () => void; settle: () => void } {
+  let missed = false;
+  let pending = false;
+  const tick = (): void => {
+    if (!host.visible()) return;
+    if (!host.live()) {
+      missed = false;
+      return;
+    }
+    if (host.held()) {
+      missed = true;
+      return;
+    }
+    missed = false;
+    host.refresh();
+  };
+  const settle = (): void => {
+    if (!missed || pending) return;
+    pending = true;
+    host.defer(() => {
+      pending = false;
+      if (missed) tick();
+    });
+  };
+  return { tick, settle };
 }

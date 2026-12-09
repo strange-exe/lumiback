@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { holdRefresh, isDirty, type FieldLike } from "./refresh-guard.ts";
+import {
+  holdRefresh,
+  isDirty,
+  isLiveQueue,
+  refreshScheduler,
+  type FieldLike,
+} from "./refresh-guard.ts";
 
 /** A stand-in for a field: what the guard reads, nothing more (node has no DOM). */
 function field(over: Partial<FieldLike> & { tagName: string }): FieldLike {
@@ -63,4 +69,104 @@ test("focus in a form with typed changes holds it; an untouched or left form doe
   assert.equal(holdRefresh(page(search!)), false);
   // Focus left the form (on the page body): refresh.
   assert.equal(holdRefresh(page(field({ tagName: "BODY" }))), false);
+});
+
+test("only the live queues refresh: the Register, today's requests, escalations, corrections", () => {
+  const today = "2026-12-10";
+  for (const [path, search] of [
+    ["/admin", ""],
+    ["/admin", "?hostel=h1"],
+    ["/admin/requests", ""],
+    ["/admin/escalations", "?hostel=h1"],
+    ["/admin/corrections", ""],
+    // The page shows today for a future, malformed or repeated day: so does the refresh.
+    ["/admin/requests", "?day=2026-12-11"],
+    ["/admin/requests", "?day=2026-02-30"],
+    ["/admin/requests", "?day=2026-12-01&day=2026-12-02"],
+  ]) {
+    assert.equal(isLiveQueue(path!, search!, today), true, `${path}${search}`);
+  }
+  // Each refresh counts against the hosting's inbound limit (owner, 2026-11-27): pages that
+  // don't change by the minute, and a past day's requests, stay as loaded.
+  for (const [path, search] of [
+    ["/admin/requests", "?day=2026-12-09"],
+    ["/admin/reports", ""],
+    ["/admin/audit", ""],
+    ["/admin/errors", ""],
+    ["/admin/status", ""],
+    ["/admin/scans", ""],
+    ["/admin/people", ""],
+    ["/admin/gates", ""],
+    ["/admin/rules", ""],
+    ["/admin/settings", ""],
+    ["/admin/people/import", ""],
+    ["/admin/escalations-old", ""],
+  ]) {
+    assert.equal(isLiveQueue(path!, search!, today), false, `${path}${search}`);
+  }
+});
+
+/** A scheduler over a fake page: deferred calls wait until `flush()`. */
+function fakeHost() {
+  const state = { held: true, refreshes: 0, queue: [] as (() => void)[] };
+  const scheduler = refreshScheduler({
+    visible: () => true,
+    live: () => true,
+    held: () => state.held,
+    refresh: () => {
+      state.refreshes += 1;
+    },
+    defer: (run) => state.queue.push(run),
+  });
+  const flush = (): void => {
+    for (const run of state.queue.splice(0)) run();
+  };
+  return { state, scheduler, flush };
+}
+
+test("a missed refresh runs once when the form settles, however many events fire", () => {
+  const { state, scheduler, flush } = fakeHost();
+  scheduler.tick();
+  assert.equal(state.refreshes, 0, "held: no refresh");
+
+  // A dialog closing fires focusout (focus goes back to its opener) and then close.
+  state.held = false;
+  scheduler.settle();
+  scheduler.settle();
+  flush();
+  assert.equal(state.refreshes, 1, "one refresh for one missed tick");
+
+  // Nothing is missed any more: later events don't refresh again.
+  scheduler.settle();
+  flush();
+  assert.equal(state.refreshes, 1);
+});
+
+test("focus moving between fields of a held form doesn't refresh or stack timers", () => {
+  const { state, scheduler, flush } = fakeHost();
+  scheduler.tick();
+  for (let i = 0; i < 5; i++) scheduler.settle();
+  assert.equal(state.queue.length, 1, "one pending check at a time");
+  flush();
+  assert.equal(state.refreshes, 0, "still held: still waiting");
+  state.held = false;
+  scheduler.settle();
+  flush();
+  assert.equal(state.refreshes, 1);
+});
+
+test("off the live queues, a tick does nothing", () => {
+  let refreshes = 0;
+  const scheduler = refreshScheduler({
+    visible: () => true,
+    live: () => false,
+    held: () => false,
+    refresh: () => {
+      refreshes += 1;
+    },
+    defer: (run) => run(),
+  });
+  scheduler.tick();
+  scheduler.settle();
+  assert.equal(refreshes, 0);
 });
