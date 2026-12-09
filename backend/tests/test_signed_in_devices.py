@@ -2,6 +2,7 @@
 tokens that go with the sign-in, and a reset that can't miss a refresh happening at that moment."""
 
 import asyncio
+import hashlib
 import threading
 import time
 
@@ -303,12 +304,13 @@ def test_a_replayed_or_logged_out_token_cant_miss_a_refresh_at_the_same_moment(
     assert live_tokens(db) == 0
 
 
-def test_two_retries_of_one_token_at_once_give_one_answer_and_no_deadlock(
+def test_two_retries_of_one_token_at_once_are_decided_in_turn_without_deadlock(
     client, db, riya, monkeypatch
 ):
-    """The app sends one refresh at a time, so a lost answer is retried by one copy of the
-    token. Two retries at the same moment mean two holders: one gets the answer, the other is
-    reuse and ends the sign-in. Both take the account lock, and neither waits on the other."""
+    """Two retries of one token at the same moment both take the account lock and are decided
+    one after the other, neither waiting on the other forever. Each is a retry (a retry's
+    answer can be lost too), so the later one replaces the earlier one's token: one sign-in
+    token stays live, and the replaced one, if it is ever used, ends the sign-in."""
     first = sign_in(client, device="Lumiback app on Android 14")["refresh_token"]
     lost = client.post("/auth/refresh", json={"refresh_token": first})
     assert lost.status_code == 200  # the answer that never arrived
@@ -319,9 +321,31 @@ def test_two_retries_of_one_token_at_once_give_one_answer_and_no_deadlock(
         await real_lock(session, user_id)
 
     monkeypatch.setattr(refresh_tokens, "lock_user", slow_lock)
-    codes = _burst(2, lambda: client.post("/auth/refresh", json={"refresh_token": first}))
-    assert sorted(codes) == [200, 401], codes
-    assert live_tokens(db) == 0
+    answers: list = []
+
+    def retry():
+        r = client.post("/auth/refresh", json={"refresh_token": first})
+        answers.append(r)
+        return r
+
+    codes = _burst(2, retry)
+    assert codes == [200, 200], codes
+    assert live_tokens(db) == 1
+    monkeypatch.setattr(refresh_tokens, "lock_user", real_lock)
+    tokens = [a.json()["refresh_token"] for a in answers]
+    live = [
+        t
+        for t in tokens
+        if db.execute(
+            text("SELECT revoked_at IS NULL FROM refresh_tokens WHERE token_hash = :h"),
+            {"h": hashlib.sha256(t.encode()).digest()},
+        ).scalar_one()
+    ]
+    assert len(live) == 1
+    replaced = next(t for t in tokens if t not in live)
+    assert client.post("/auth/refresh", json={"refresh_token": live[0]}).status_code == 200
+    assert client.post("/auth/refresh", json={"refresh_token": replaced}).status_code == 401
+    assert live_tokens(db) == 0  # the replaced one coming back ended the sign-in
 
 
 def test_a_reset_cant_miss_a_retry_at_the_same_moment(client, db, riya, monkeypatch):

@@ -7,11 +7,17 @@ must log in again.
 
 One exception, a lost answer: a phone on a weak signal sends its refresh, the server rotates,
 and the answer never arrives, so the phone sends the same token again. Within RETRY_WINDOW of
-its rotation, while the successor that rotation issued is still unused and the family's only
-live token, that is a retry: the unused successor is retired and a fresh one issued (like the
-reuse interval of Auth0 and the grace period of Okta). Once per rotation: the replaced
-successor is stamped retired at the moment it was issued, so neither it nor the first token
-coming back again is a retry; both are reuse, and two holders can't take turns.
+its rotation, while the family's only live token is the unused one that rotation (or an
+earlier retry of it) issued, that is a retry: the unused token is retired and a fresh one
+issued in its place (like the reuse interval of Auth0, where the previous token may be
+exchanged again within the overlap period). The retry's answer can be lost too, so the same
+token may be retried again, any number of times within the window. Two marks make this exact:
+- a token issued in place of a rotation's successor expires when that successor would have
+  (rotation time + REFRESH_TTL), so "the family's live token stands in for this rotation" is
+  one comparison, and a normal rotation of it (a later expiry) shows it was used;
+- a replaced token is stamped retired at the rotation's time, so its own expiry is its
+  retirement + REFRESH_TTL: if it ever comes back, it was never delivered and is reuse.
+Once any token the retries handed out is used, the first token coming back is reuse.
 
 Locking: rotation takes a shared lock on the user's row before claiming a token, and every
 "sign out everywhere" takes an exclusive lock on that row before revoking. So a reset can't
@@ -30,9 +36,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import PushToken, RefreshToken, User
 from app.security.tokens import REFRESH_TTL, InvalidToken, hash_refresh_token, new_refresh_token
 
-# How long after a rotation its token may come back as a retry (see the module docstring). The
-# app's location task renews every 15 s while sharing, so a lost answer is retried well within.
-RETRY_WINDOW = timedelta(seconds=60)
+# How long after a rotation its token may come back as a retry (see the module docstring). A
+# lost answer often shows as a stalled connection, not a quick reset: the app waits up to
+# REFRESH_DEADLINE_MS (2 min, apps/mobile/src/lib/deadline.ts) for the answer, then tries again
+# on its next request (the location task ticks every 15 s while sharing; the launch check
+# retries every 15 s), and that retry may itself be slow to arrive. So the window is that
+# deadline, one tick and some transit time: longer than Okta's 0-60 s grace period, because
+# this app's own deadline is. Keep it above the app's refresh deadline plus a tick.
+RETRY_WINDOW = timedelta(minutes=3)
 
 
 @dataclass(frozen=True)
@@ -50,6 +61,7 @@ async def issue(
     device: str | None = None,
     signed_in_at: datetime | None = None,
     now: datetime | None = None,
+    expires_at: datetime | None = None,
 ) -> str:
     now = now or datetime.now(UTC)
     plaintext, digest = new_refresh_token()
@@ -58,7 +70,7 @@ async def issue(
             user_id=user_id,
             token_hash=digest,
             family_id=family_id or uuid.uuid4(),
-            expires_at=now + REFRESH_TTL,
+            expires_at=expires_at or now + REFRESH_TTL,
             device=device,
             signed_in_at=signed_in_at or now,
         )
@@ -154,15 +166,21 @@ async def _retry(session: AsyncSession, digest: bytes, now: datetime) -> Rotated
     rotation of this family is in flight and these reads are settled."""
     presented = (
         await session.execute(
-            select(RefreshToken.user_id, RefreshToken.family_id, RefreshToken.revoked_at).where(
-                RefreshToken.token_hash == digest
-            )
+            select(
+                RefreshToken.user_id,
+                RefreshToken.family_id,
+                RefreshToken.revoked_at,
+                RefreshToken.expires_at,
+            ).where(RefreshToken.token_hash == digest)
         )
     ).one_or_none()  # None: the account was deleted while this waited for its lock
     if presented is None:
         return None
     retired_at = presented.revoked_at
     if retired_at is None or now - retired_at > RETRY_WINDOW:
+        return None
+    # A replaced token (retired at the rotation it stood in for): never delivered, so reuse.
+    if presented.expires_at == retired_at + REFRESH_TTL:
         return None
     live = (
         await session.execute(
@@ -179,13 +197,14 @@ async def _retry(session: AsyncSession, digest: bytes, now: datetime) -> Rotated
             )
         )
     ).all()
-    # The successor that rotation issued: one clock reading stamped the token's retirement and
-    # the successor's expiry. Anything else live (the successor rotated on, or a retry's token)
-    # means the successor was used: reuse.
-    if len(live) != 1 or live[0].expires_at != retired_at + REFRESH_TTL:
+    # The successor that rotation issued, or the token an earlier retry issued in its place:
+    # both expire at the token's retirement + REFRESH_TTL (one clock reading stamped both).
+    # Anything else live (one of them rotated on, a later expiry) means it was used: reuse.
+    expiry = retired_at + REFRESH_TTL
+    if len(live) != 1 or live[0].expires_at != expiry:
         return None
     successor = live[0]
-    # Stamped retired when it was issued: if it ever comes back, it is no retry (see above).
+    # Stamped retired at the rotation's time: if it ever comes back, it is no retry (see above).
     await session.execute(
         update(RefreshToken).where(RefreshToken.id == successor.id).values(revoked_at=retired_at)
     )
@@ -196,6 +215,7 @@ async def _retry(session: AsyncSession, digest: bytes, now: datetime) -> Rotated
         device=successor.device,
         signed_in_at=successor.signed_in_at or successor.created_at,
         now=now,
+        expires_at=expiry,  # in its place: marks it as standing in for that rotation's successor
     )
     return Rotated(presented.user_id, presented.family_id, token)
 
