@@ -27,11 +27,13 @@ from app import db as app_db
 from app.api.deps import INTERNAL_AUTH_HEADER
 from app.email import MemoryMailer
 from app.main import configure_logging, create_app
-from app.services import outbox
+from app.middleware import BodyLimit
+from app.services import error_reports, outbox
 from app.services.student_import import MAX_BYTES
 from tests.conftest import alembic_config
 from tests.helpers import PASSWORD, signup
 from tests.test_errors import digests, groups, run_sweep
+from tests.test_errors import post as post_report
 from tests.test_view_as import make_developer
 
 ID = re.compile(r"^[0-9a-f]{32}$")
@@ -89,6 +91,30 @@ def test_a_bad_content_length_is_a_400(client):
         headers={"Content-Type": "application/json", "Content-Length": "12x"},
     )
     assert r.status_code == 400
+
+
+def test_a_content_length_of_non_ascii_digits_is_a_400():
+    """str.isdigit() accepts superscripts ("2" as byte 0xB2 in latin-1), which int() refuses:
+    called straight on the middleware, as an HTTP client or server may refuse to send it."""
+    sent: list[dict] = []
+
+    async def app(scope, receive, send):
+        raise AssertionError("the request must not reach the app")
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": [(b"content-length", bytes([0xB2]))],
+    }
+    asyncio.run(BodyLimit(app)(scope, receive, send))
+    assert sent[0]["status"] == 400
 
 
 def test_a_student_import_at_its_largest_still_gets_through(client):
@@ -236,6 +262,67 @@ def test_the_same_crash_twice_is_one_group(lenient, clean_db):
     with clean_db.connect() as db:
         [group] = groups(db)
     assert group["count"] == 2
+
+
+def test_a_crash_inside_a_library_points_at_our_own_code(lenient, clean_db):
+    """The top frame and the stack keep app/ frames only: never the venv's (backend/.venv),
+    a test's, or a pseudo-file such as <string>, so the group names where our code broke."""
+
+    async def boom() -> dict:
+        app_db.make_engine("bogus://x", pool_size=1, max_overflow=0)  # SQLAlchemy raises inside
+        return {}
+
+    lenient.app.add_api_route("/test-only/boom", boom, methods=["GET"])
+    assert lenient.get("/test-only/boom").status_code == 500
+    with clean_db.connect() as db:
+        [group] = groups(db)
+    assert group["top_frame"].startswith("at make_engine (app/db.py:"), group["top_frame"]
+    stack = group["stack"]
+    assert stack.startswith("at make_engine (app/db.py:"), stack
+    for outside in (".venv", "site-packages", "tests/", "(<"):
+        assert outside not in stack, stack
+
+
+def test_the_same_crash_on_two_routes_is_two_groups(lenient, clean_db):
+    async def boom() -> dict:
+        raise KeyError("x")
+
+    lenient.app.add_api_route("/test-only/one", boom, methods=["GET"])
+    lenient.app.add_api_route("/test-only/two", boom, methods=["GET"])
+    assert lenient.get("/test-only/one").status_code == 500
+    assert lenient.get("/test-only/two").status_code == 500
+    with clean_db.connect() as db:
+        routes = sorted(g["route"] for g in groups(db))
+    assert routes == ["GET /test-only/one", "GET /test-only/two"]
+
+
+def test_a_report_cannot_relabel_a_server_group(lenient, clean_db):
+    """Anyone can send a report; one with the server group's message and frame stays its own."""
+
+    async def boom() -> dict:
+        raise RuntimeError("x")
+
+    lenient.app.add_api_route("/test-only/boom", boom, methods=["GET"])
+    assert lenient.get("/test-only/boom").status_code == 500
+    report = {"message": "RuntimeError", "stack": None, "route": "/made-up", "platform": "web"}
+    assert post_report(lenient, **report).status_code == 204
+    with clean_db.connect() as db:
+        found = sorted((g["platform"], g["route"], g["count"]) for g in groups(db))
+    assert found == [("server", "GET /test-only/boom", 1), ("web", "/made-up", 1)]
+
+
+def test_a_server_crash_is_kept_when_reports_fill_the_cap(lenient, clean_db, monkeypatch):
+    monkeypatch.setattr(error_reports, "MAX_GROUPS", 1)
+    assert post_report(lenient, message="spray", stack=None).status_code == 204
+
+    async def boom() -> dict:
+        raise RuntimeError("x")
+
+    lenient.app.add_api_route("/test-only/boom", boom, methods=["GET"])
+    assert lenient.get("/test-only/boom").status_code == 500
+    with clean_db.connect() as db:
+        platforms = sorted(g["platform"] for g in groups(db))
+    assert platforms == ["server", "web"]
 
 
 def test_a_crash_still_reaches_the_test_client(client):

@@ -109,7 +109,8 @@ class BodyLimit:
         cap = LARGER_BODIES.get(scope["path"], MAX_BODY_BYTES)
         declared = _header(scope, b"content-length")
         if declared is not None:
-            if not declared.isdigit():
+            # isascii too: isdigit() alone accepts superscripts, which int() refuses.
+            if not (declared.isascii() and declared.isdigit()):
                 await JSONResponse({"detail": "Bad Content-Length"}, 400)(scope, receive, send)
                 return
             if int(declared) > cap:

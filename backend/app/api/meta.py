@@ -72,11 +72,17 @@ async def meta_status(
     if user.role != UserRole.DEVELOPER:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail=DEVELOPERS)
     head = migration_head()
+    undelivered = None
     try:
         async with asyncio.timeout(REVISION_TIMEOUT_SECONDS):
             revision = await read_revision(session)
-            undelivered = await outbox.undelivered_count(session)
-        reachable = True
+            reachable = True
+            # Its own try: the outbox table out of step with the code (a migration mismatch,
+            # what this panel diagnoses) must not hide the revision.
+            try:
+                undelivered = await outbox.undelivered_count(session)
+            except Exception:
+                await session.rollback()
     except Exception:  # unreachable or timed out; the reason is never passed on
         revision, reachable, undelivered = None, False, None
     return StatusOut(

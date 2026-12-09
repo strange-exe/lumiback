@@ -210,11 +210,13 @@ def _app_frames(exc: BaseException) -> list[str]:
     which can hold whatever the request carried."""
     frames = []
     for frame in traceback.extract_tb(exc.__traceback__):
+        if frame.filename.startswith("<"):
+            continue  # a pseudo-file such as <string>, which would resolve under the cwd
         try:
-            relative = Path(frame.filename).resolve().relative_to(_APP_DIR.parent)
+            relative = Path(frame.filename).resolve().relative_to(_APP_DIR)
         except ValueError:
-            continue  # a library's or the test's
-        frames.append(f"at {frame.name} ({relative.as_posix()}:{frame.lineno})")
+            continue  # a library's (backend/.venv), a test's, or the standard library's
+        frames.append(f"at {frame.name} (app/{relative.as_posix()}:{frame.lineno})")
     return frames[-_MAX_SERVER_FRAMES:]
 
 
@@ -243,10 +245,16 @@ async def record_server(
         "app_version": _api_version(),
         "last_user_id": None,
     }
+    # Its own key space: the platform and `where` are in it, so the same exception on two
+    # routes is two groups, and a report (anyone's to send) can never hash onto a server group
+    # and overwrite it.
+    key = fingerprint(f"{SERVER}\n{where}\n{message}", frame)
     try:
         async with asyncio.timeout(SERVER_RECORD_TIMEOUT_SECONDS):
             async with sessionmaker() as session:
-                await _store(session, fingerprint(message, frame), values)
+                # Not held to MAX_GROUPS: reports filling the cap must not hide the API's own
+                # failures. These are bounded by our routes, steps and exception types.
+                await _store(session, key, values, capped=False)
                 await session.commit()
     except Exception:  # the database may be what failed; the log still has it
         logger.exception("could not record a server error")
@@ -258,10 +266,11 @@ def _api_version() -> str | None:
     return API_VERSION[:32]
 
 
-async def _store(session: AsyncSession, key: bytes, values: dict) -> bool:
-    known = await session.scalar(select(ErrorReport.id).where(ErrorReport.fingerprint == key))
-    if known is None and (await session.scalar(select(func.count(ErrorReport.id)))) >= MAX_GROUPS:
-        return False
+async def _store(session: AsyncSession, key: bytes, values: dict, capped: bool = True) -> bool:
+    if capped:
+        known = await session.scalar(select(ErrorReport.id).where(ErrorReport.fingerprint == key))
+        if known is None and await session.scalar(select(func.count(ErrorReport.id))) >= MAX_GROUPS:
+            return False
     stmt = insert(ErrorReport).values(fingerprint=key, **values)
     await session.execute(
         stmt.on_conflict_do_update(
