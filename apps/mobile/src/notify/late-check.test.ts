@@ -1,5 +1,8 @@
+import { createElement } from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+
 import { ApiError } from "@/lib/api";
-import { answerLateCheck, drawLateCheck } from "@/notify/late-check";
+import { answerLateCheck, drawLateCheck, useLateCheckAnswered } from "@/notify/late-check";
 import {
   LATE_CHECK_ACTIONS,
   LATE_CHECK_CATEGORY,
@@ -12,9 +15,10 @@ import {
 
 /**
  * The late check ("Are you OK?" at 30 minutes late) with On my way and I'm safe buttons that
- * answer it without opening the app (Uber RideCheck, Life360 check-ins). The server sends it
- * data-only to apps that draw it (draws_checks), the background task draws it on Safety
- * alerts, and a button press posts the existing late-reply for the alert's own outing.
+ * answer it without opening the app (Uber RideCheck, Life360 check-ins). With the server's
+ * LATE_CHECK_DRAWN_BY_APP on, it sends it data-only to apps that draw it (draws_checks), the
+ * background task draws it on Safety alerts, and a button press posts the existing late-reply
+ * for the alert's own outing.
  */
 
 // jest.mock factories are hoisted: they may read only `mock`-prefixed variables, when called.
@@ -130,6 +134,15 @@ describe("reading what Expo hands over", () => {
     // Offline, a sleeping server, too many requests: try again from the same notice.
     for (const status of [0, 429, 500, 503])
       expect(lateAnswerOutcome("safe", status).kind).toBe("retry");
+    // Only no answer at all is "couldn't be reached": a server that answered with an error
+    // isn't the phone's connection.
+    expect(lateAnswerOutcome("safe", 0).body).toBe(
+      "Lumiback couldn't be reached. Try again, or tap to answer in the app.",
+    );
+    for (const status of [422, 429, 500, 503])
+      expect(lateAnswerOutcome("safe", status).body).toBe(
+        "Lumiback couldn't take your answer just now. Try again, or tap to answer in the app.",
+      );
     // Signed out: the buttons can't work, the app can.
     expect(lateAnswerOutcome("safe", 401).kind).toBe("open");
   });
@@ -254,6 +267,50 @@ describe("drawing and answering", () => {
     expect(api).toHaveBeenCalledTimes(1);
     Notifications.scheduleNotificationAsync.mockRejectedValueOnce(new Error("no"));
     await expect(answerLateCheck(answer)).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * Answered from the shade while Today is open: pulling the shade changes neither focus nor
+ * AppState, so Today is told, and refetches instead of still asking "Are you OK?".
+ */
+describe("telling the open screen", () => {
+  const answer = { identifier: `late:${OUTING}`, reply: "safe", outingId: OUTING } as const;
+  let tree: ReactTestRenderer | null = null;
+  afterEach(() => {
+    if (tree) act(() => tree!.unmount());
+    tree = null;
+  });
+
+  function Listening({ onAnswered }: { onAnswered: () => void }): null {
+    useLateCheckAnswered(onAnswered);
+    return null;
+  }
+
+  it("calls the screen back once the answer is in, or there was nothing to answer", async () => {
+    const onAnswered = jest.fn();
+    await act(async () => {
+      tree = create(createElement(Listening, { onAnswered }));
+    });
+    await answerLateCheck(answer);
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    api.mockRejectedValueOnce(new ApiError(404, "You're not out."));
+    await answerLateCheck(answer);
+    expect(onAnswered).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays quiet when the answer wasn't sent, and after the screen is gone", async () => {
+    const onAnswered = jest.fn();
+    await act(async () => {
+      tree = create(createElement(Listening, { onAnswered }));
+    });
+    api.mockRejectedValueOnce(new ApiError(0, "offline"));
+    await answerLateCheck(answer);
+    expect(onAnswered).not.toHaveBeenCalled();
+    act(() => tree!.unmount());
+    tree = null;
+    await answerLateCheck(answer);
+    expect(onAnswered).not.toHaveBeenCalled();
   });
 });
 

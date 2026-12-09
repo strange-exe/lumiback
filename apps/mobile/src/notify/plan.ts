@@ -393,10 +393,14 @@ export function lateAnswerOutcome(
       body: "Open Lumiback and sign in to tell the hostel office you're OK.",
     };
   }
+  // No answer at all (0) is the connection; an error the server answered with isn't.
   return {
     kind: "retry",
     title: "Your answer wasn't sent",
-    body: "Lumiback couldn't be reached. Try again, or tap to answer in the app.",
+    body:
+      status === 0
+        ? "Lumiback couldn't be reached. Try again, or tap to answer in the app."
+        : "Lumiback couldn't take your answer just now. Try again, or tap to answer in the app.",
   };
 }
 

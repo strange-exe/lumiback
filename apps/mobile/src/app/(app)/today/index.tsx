@@ -68,6 +68,7 @@ import {
   sendForOuting,
 } from "@/screens/safe-return";
 import { stopOutingShare } from "@/location/task";
+import { useLateCheckAnswered } from "@/notify/late-check";
 import { IN, timeLate, timeLeft } from "@/lib/led";
 import { tourTarget } from "@/tour/store";
 import { haptic } from "@/ui/haptics";
@@ -288,6 +289,8 @@ function StudentToday(): ReactNode {
     };
   }, [userId, cache]);
   const { data, error, loading, refreshing, reload, refetch } = useData(load);
+  // Answered "Are you OK?" from the notification shade while Today is open: show it here too.
+  useLateCheckAnswered(() => void refetch());
   const offline = data?.offline ?? null;
   // Offline: try again every so often while Today is on screen (pull down works too).
   useFocusEffect(
