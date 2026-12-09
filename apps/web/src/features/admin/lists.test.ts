@@ -6,9 +6,11 @@ import {
   beforeCursor,
   cutList,
   dateRanges,
+  escalationCursor,
   listCount,
   MAX_TRAIL,
   nextTrail,
+  olderEscalationsHref,
   olderPage,
   pageNumber,
   parseTrail,
@@ -55,10 +57,31 @@ test("pages count from the trail, and Previous walks it back to the first page",
   assert.deepEqual(nextTrail([], A), [A]);
   assert.deepEqual(nextTrail([A], B), [A, B]);
   // And back: 3 -> 2 -> 1, and nothing before 1.
-  assert.deepEqual(previousPage(C, [A, B]), { after: B, trail: [A] });
-  assert.deepEqual(previousPage(B, [A]), { after: A, trail: [] });
-  assert.deepEqual(previousPage(A, []), { after: undefined, trail: [] });
-  assert.equal(previousPage(undefined, []), null);
+  assert.deepEqual(previousPage(C, [A, B], 4), { after: B, trail: [A], page: 3 });
+  assert.deepEqual(previousPage(B, [A], 3), { after: A, trail: [], page: 2 });
+  assert.deepEqual(previousPage(A, [], 2), { after: undefined, trail: [], page: 1 });
+  assert.equal(previousPage(undefined, [], 1), null);
+});
+
+test("past MAX_TRAIL pages the page number comes from the address, not the capped trail", () => {
+  const full = Array.from({ length: MAX_TRAIL }, () => B);
+  // Page 44: its trail kept only the newest MAX_TRAIL cursors, so it can't count itself.
+  assert.equal(pageNumber(C, full, "44"), 44);
+  assert.equal(peopleRange(pageNumber(C, full, "44"), 50, 5000, 50), "Showing 2151-2200 of 5000.");
+  // A page the trail proves too small, or anything that isn't a page, falls back to the trail.
+  assert.equal(pageNumber(C, full, "3"), MAX_TRAIL + 2);
+  assert.equal(pageNumber(C, [A], "nope"), 3);
+  assert.equal(pageNumber(C, [A], ["9"]), 3);
+  assert.equal(pageNumber(C, [A], "9999999"), 3);
+  assert.equal(pageNumber(undefined, [], "7"), 1);
+  // Walking back keeps counting down; when the capped trail runs out the way back is the first
+  // page (page 3's cursor for page 2 was dropped), and it says so by its number.
+  assert.deepEqual(previousPage(C, full, 44), {
+    after: B,
+    trail: full.slice(0, -1),
+    page: 43,
+  });
+  assert.deepEqual(previousPage(C, [], 4), { after: undefined, trail: [], page: 1 });
 });
 
 test("the range line shows where this page sits in the whole list", () => {
@@ -82,9 +105,46 @@ test("an escalation cursor is a time with its zone, nothing else", () => {
 });
 
 test("an older page follows only when one more came back", () => {
-  const rows = [{ created_at: "c" }, { created_at: "b" }, { created_at: "a" }];
-  assert.deepEqual(olderPage(rows, 2), { rows: rows.slice(0, 2), older: "b" });
+  const rows = [
+    { id: C, created_at: "c" },
+    { id: B, created_at: "b" },
+    { id: A, created_at: "a" },
+  ];
+  // The cursor is the last shown row's time and id: one sweep raises many at the same time.
+  assert.deepEqual(olderPage(rows, 2), {
+    rows: rows.slice(0, 2),
+    older: { before: "b", before_id: B },
+  });
   assert.deepEqual(olderPage(rows, 3), { rows, older: null });
+});
+
+test("both escalation views page on, so no open one is left out", () => {
+  const older = { before: "2026-12-07T10:15:00Z", before_id: A };
+  const cursor = new URLSearchParams(older).toString();
+  // Open: no filters; `before` makes the address explicit, so no remembered view applies.
+  assert.equal(olderEscalationsHref(false, {}, older), `/admin/escalations?${cursor}`);
+  assert.equal(
+    olderEscalationsHref(true, { from: "2026-12-01", to: "2026-12-07", hostel: B }, older),
+    `/admin/escalations?state=all&from=2026-12-01&to=2026-12-07&hostel=${B}&${cursor}`,
+  );
+  // Filters belong to the All view only.
+  assert.equal(olderEscalationsHref(false, { hostel: B }, older), `/admin/escalations?${cursor}`);
+  assert.equal(olderEscalationsHref(true, {}, null), null);
+});
+
+test("an escalation cursor's id counts only with its time", () => {
+  assert.deepEqual(escalationCursor({ before: "2026-12-07T10:15:00Z", before_id: A }), {
+    before: "2026-12-07T10:15:00Z",
+    before_id: A,
+  });
+  assert.deepEqual(escalationCursor({ before: "2026-12-07T10:15:00Z", before_id: "x" }), {
+    before: "2026-12-07T10:15:00Z",
+  });
+  assert.deepEqual(escalationCursor({ before: "2026-12-07T10:15:00Z", before_id: [A] }), {
+    before: "2026-12-07T10:15:00Z",
+  });
+  assert.equal(escalationCursor({ before_id: A }), undefined);
+  assert.equal(escalationCursor({ before: "yesterday", before_id: A }), undefined);
 });
 
 test("calendar days move across months and years", () => {

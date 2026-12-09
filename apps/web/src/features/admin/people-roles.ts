@@ -6,7 +6,7 @@
 
 import { pageHref } from "../../lib/filters.ts";
 import { isUuid } from "../../lib/ids.ts";
-import { parseTrail } from "./lists.ts";
+import { pageNumber, parseTrail } from "./lists.ts";
 
 export type ChipRole = "student" | "warden" | "head_warden" | "admin" | "developer";
 
@@ -42,6 +42,23 @@ export function peopleExportQuery(input: URLSearchParams): URLSearchParams {
   return query;
 }
 
+/**
+ * The People list a download came from (its search, account filter, hostel and role chip, each
+ * checked as for the download), plus `extra` (a note). Where the download leads back to when
+ * there is no file, and where sign-in returns to when the session ran out on the way.
+ */
+export function peopleListPath(
+  input: URLSearchParams,
+  extra: Readonly<Record<string, string>> = {},
+): string {
+  const asked = peopleExportQuery(input);
+  const list = new URLSearchParams();
+  for (const [key, value] of asked) list.set(key === "hostel_id" ? "hostel" : key, value);
+  for (const [key, value] of Object.entries(extra)) list.set(key, value);
+  const query = list.toString();
+  return query ? `/admin/people?${query}` : "/admin/people";
+}
+
 /** The list a People row's form came from, sent back with it (hidden fields). */
 export interface BackTo {
   q: string;
@@ -51,6 +68,8 @@ export interface BackTo {
   after: string;
   /** The pages before this one (features/admin/lists.ts parseTrail), comma separated. */
   trail: string;
+  /** This page's number (lists.ts pageNumber): the trail alone stops counting at MAX_TRAIL. */
+  page: string;
 }
 
 /**
@@ -70,6 +89,7 @@ export function afterCancelHref(back: BackTo): string {
     query.set("after", back.after);
     const trail = parseTrail(back.trail);
     if (trail.length > 0) query.set("trail", trail.join(","));
+    query.set("page", String(pageNumber(back.after, trail, back.page)));
   }
   query.set("cancelled", "1");
   return `/admin/people?${query.toString()}`;

@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { peopleExportQuery } from "@/features/admin/people-roles";
+import { peopleExportQuery, peopleListPath } from "@/features/admin/people-roles";
 import { visitorIp } from "@/lib/backend";
 import { visitorHeaders } from "@/lib/client-ip";
 import { BACKEND_URL, INTERNAL_API_SECRET } from "@/lib/config";
+import { signInPath } from "@/lib/safe-next";
 import { accessToken } from "@/lib/session";
 
 /**
@@ -13,17 +14,18 @@ import { accessToken } from "@/lib/session";
  * note (never a bare text page or a framework error).
  */
 export async function GET(request: NextRequest): Promise<Response> {
+  const params = request.nextUrl.searchParams;
+  // Signed out on the way: sign-in returns to this People list, filters and all.
+  const signIn = () =>
+    NextResponse.redirect(new URL(signInPath(peopleListPath(params)), request.url), 303);
   const token = await accessToken();
-  if (!token) return NextResponse.redirect(new URL("/sign-in", request.url), 303);
-  const query = peopleExportQuery(request.nextUrl.searchParams);
-  const back = () => {
-    const list = new URLSearchParams(request.nextUrl.searchParams);
-    list.set("download_error", "1");
-    for (const key of [...list.keys()]) {
-      if (!["q", "account", "hostel", "role", "download_error"].includes(key)) list.delete(key);
-    }
-    return NextResponse.redirect(new URL(`/admin/people?${list.toString()}`, request.url), 303);
-  };
+  if (!token) return signIn();
+  const query = peopleExportQuery(params);
+  const back = () =>
+    NextResponse.redirect(
+      new URL(peopleListPath(params, { download_error: "1" }), request.url),
+      303,
+    );
 
   let upstream: Response;
   try {
@@ -37,9 +39,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   } catch {
     return back(); // no answer at all (asleep, restarting, offline)
   }
-  if (upstream.status === 401) {
-    return NextResponse.redirect(new URL("/sign-in", request.url), 303);
-  }
+  if (upstream.status === 401) return signIn();
   if (!upstream.ok) {
     await upstream.body?.cancel().catch(() => undefined);
     return back();

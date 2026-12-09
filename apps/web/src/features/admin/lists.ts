@@ -3,6 +3,7 @@
  * one-click date ranges. Pure, so `node --test` can load it.
  */
 
+import { pageHref } from "../../lib/filters.ts";
 import { isUuid } from "../../lib/ids.ts";
 
 // ---------- the register: say when a list stopped short ----------
@@ -49,9 +50,24 @@ export function parseTrail(value: unknown): string[] {
     .slice(-MAX_TRAIL);
 }
 
-/** The page number: 1 without a cursor, else 2 + how many cursored pages came before. */
-export function pageNumber(after: string | undefined, trail: readonly string[]): number {
-  return after ? trail.length + 2 : 1;
+/** The largest `page` the address may claim (a display number only; never a query). */
+const MAX_PAGE = 99_999;
+
+/**
+ * The page number: 1 without a cursor, else the address's `page` when it is a whole number at
+ * least what the trail proves (2 + how many cursored pages came before), else that. The trail
+ * keeps only MAX_TRAIL cursors, so past page MAX_TRAIL + 2 only `page` knows where this is.
+ */
+export function pageNumber(
+  after: string | undefined,
+  trail: readonly string[],
+  page?: unknown,
+): number {
+  if (!after) return 1;
+  const least = trail.length + 2;
+  if (typeof page !== "string" || !/^\d{1,5}$/.test(page)) return least;
+  const claimed = Number(page);
+  return claimed >= least && claimed <= MAX_PAGE ? claimed : least;
 }
 
 /** The next page's trail: this page's cursor joins it (the first page has none). */
@@ -60,16 +76,18 @@ export function nextTrail(trail: readonly string[], after: string | undefined): 
 }
 
 /**
- * The page before this one: its cursor (none: the first page) and its trail. Null on the first
- * page, where there is nothing before.
+ * The way back from page `page`: the page before's cursor (none: the first page), trail and
+ * number. Null on the first page, where there is nothing before. When a capped trail has run
+ * out above page 2, the way back is the first page (its number, 1, says it skips some).
  */
 export function previousPage(
   after: string | undefined,
   trail: readonly string[],
-): { after: string | undefined; trail: string[] } | null {
+  page: number,
+): { after: string | undefined; trail: string[]; page: number } | null {
   if (!after) return null;
-  if (trail.length === 0) return { after: undefined, trail: [] };
-  return { after: trail.at(-1), trail: trail.slice(0, -1) };
+  if (trail.length === 0) return { after: undefined, trail: [], page: 1 };
+  return { after: trail.at(-1), trail: trail.slice(0, -1), page: page - 1 };
 }
 
 /** "Showing 51-100 of 412"; without a total (or one the page has outrun), the range alone. */
@@ -97,16 +115,57 @@ export function beforeCursor(value: unknown): string | undefined {
 }
 
 /**
- * One page from an answer asked for with `limit` = size + 1, newest first: the rows to show,
- * and the cursor for the older page (the last shown row's time), or null when none follows.
+ * Where an older escalations page starts: the last shown one's time, and its id. One sweep
+ * raises many escalations at the same time, so the time alone would skip the rest of them.
  */
-export function olderPage<T extends { created_at: string }>(
+export interface EscalationCursor {
+  before: string;
+  before_id?: string;
+}
+
+/** The cursor from the address: a zoned time, with its id only when that is an id. */
+export function escalationCursor(params: {
+  before?: unknown;
+  before_id?: unknown;
+}): EscalationCursor | undefined {
+  const before = beforeCursor(params.before);
+  if (!before) return undefined;
+  return isUuid(params.before_id)
+    ? { before, before_id: params.before_id.toLowerCase() }
+    : { before };
+}
+
+/**
+ * One page from an answer asked for with `limit` = size + 1, newest first: the rows to show,
+ * and the cursor for the older page (the last shown row's time and id), or null when none
+ * follows.
+ */
+export function olderPage<T extends { id: string; created_at: string }>(
   answer: readonly T[],
   size: number,
-): { rows: T[]; older: string | null } {
+): { rows: T[]; older: Required<EscalationCursor> | null } {
   const rows = answer.slice(0, size);
   const last = rows.at(-1);
-  return { rows, older: answer.length > size && last ? last.created_at : null };
+  return {
+    rows,
+    older: answer.length > size && last ? { before: last.created_at, before_id: last.id } : null,
+  };
+}
+
+/**
+ * The "Older escalations" link, in either view. All: its dates and hostel kept. Open: no
+ * filters; the `before` cursor makes the address explicit, so the remembered view doesn't apply
+ * (lib/filters.ts). Null when no older page follows.
+ */
+export function olderEscalationsHref(
+  all: boolean,
+  extras: { from?: string; to?: string; hostel?: string },
+  older: EscalationCursor | null,
+): string | null {
+  if (!older) return null;
+  const base = all ? pageHref("escalations", { state: "all" }, extras) : "/admin/escalations";
+  const cursor = new URLSearchParams({ ...older }).toString();
+  return `${base}${base.includes("?") ? "&" : "?"}${cursor}`;
 }
 
 // ---------- printing ----------

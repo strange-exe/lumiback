@@ -49,6 +49,7 @@ interface PageProps {
     cancelled?: string | string[];
     after?: string | string[];
     trail?: string | string[];
+    page?: string | string[];
     download_error?: string | string[];
   }>;
 }
@@ -140,6 +141,8 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
   const after = isUuid(params.after) ? params.after : undefined;
   // The pages before this one (their cursors), for Previous and "Showing 101-150".
   const trail = after ? parseTrail(params.trail) : [];
+  // This page's number: the trail keeps only the newest cursors, so the address carries it.
+  const pageNo = pageNumber(after, trail, params.page);
   const { rows, next, total } = await load(token, isAdmin, q, account, hostel, role, after);
   // The list as shown, for a form that reloads the page (cancelling an invite).
   const back = {
@@ -149,6 +152,7 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
     role: role ?? "",
     after: after ?? "",
     trail: trail.join(","),
+    page: String(pageNo),
   };
   // The list's own address with the same filters: the first page, and the next one.
   const first = pageHref(
@@ -157,16 +161,25 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
     { q, role },
   );
   const later = after !== undefined;
-  const at = (page: { after: string | undefined; trail: readonly string[] }): string => {
+  const at = (page: {
+    after: string | undefined;
+    trail: readonly string[];
+    page: number;
+  }): string => {
     if (!page.after) return first;
     const query = new URLSearchParams({ after: page.after });
     if (page.trail.length > 0) query.set("trail", page.trail.join(","));
+    query.set("page", String(page.page));
     return `${first}${first.includes("?") ? "&" : "?"}${query.toString()}`;
   };
   // Only an id goes in the address (run-12 hardening note): anything else, no link.
-  const more = isUuid(next) ? at({ after: next, trail: nextTrail(trail, after) }) : null;
-  const before = previousPage(after, trail);
+  const more = isUuid(next)
+    ? at({ after: next, trail: nextTrail(trail, after), page: pageNo + 1 })
+    : null;
+  const before = previousPage(after, trail, pageNo);
   const previous = before ? at(before) : null;
+  // A long walk back whose capped trail ran out skips to the first page: say so.
+  const previousLabel = before && before.page < pageNo - 1 ? "First page" : "Previous page";
   // The same people as a spreadsheet: the list's filters, every page (export/route.ts).
   const download = `/admin/people/export${first.slice("/admin/people".length)}`;
 
@@ -290,7 +303,7 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
         <>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <p className="text-sm text-muted">
-              {peopleRange(pageNumber(after, trail), rows.length, total, PEOPLE_PAGE)}
+              {peopleRange(pageNo, rows.length, total, PEOPLE_PAGE)}
             </p>
             {/* A plain link to a file: the route sends it, or brings them back with why not. */}
             <a
@@ -374,7 +387,7 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
               prefetch={false}
               className="flex min-h-11 items-center font-bold text-link underline-offset-4 hover:underline"
             >
-              Previous page
+              {previousLabel}
             </Link>
           )}
           {more && (
