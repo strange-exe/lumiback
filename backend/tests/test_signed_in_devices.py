@@ -2,6 +2,7 @@
 tokens that go with the sign-in, and a reset that can't miss a refresh happening at that moment."""
 
 import asyncio
+import hashlib
 import threading
 import time
 
@@ -301,6 +302,85 @@ def test_a_replayed_or_logged_out_token_cant_miss_a_refresh_at_the_same_moment(
         successor = result["r"].json()
         assert client.get("/auth/me", headers=auth_header(successor)).status_code == 401
     assert live_tokens(db) == 0
+
+
+def test_two_retries_of_one_token_at_once_are_decided_in_turn_without_deadlock(
+    client, db, riya, monkeypatch
+):
+    """Two retries of one token at the same moment both take the account lock and are decided
+    one after the other, neither waiting on the other forever. Each is a retry (a retry's
+    answer can be lost too), so the later one replaces the earlier one's token: one sign-in
+    token stays live, and the replaced one, if it is ever used, ends the sign-in."""
+    first = sign_in(client, device="Lumiback app on Android 14")["refresh_token"]
+    lost = client.post("/auth/refresh", json={"refresh_token": first})
+    assert lost.status_code == 200  # the answer that never arrived
+    real_lock = refresh_tokens.lock_user
+
+    async def slow_lock(session, user_id):
+        await asyncio.sleep(0.5)  # both retries have failed their claim before either locks
+        await real_lock(session, user_id)
+
+    monkeypatch.setattr(refresh_tokens, "lock_user", slow_lock)
+    answers: list = []
+
+    def retry():
+        r = client.post("/auth/refresh", json={"refresh_token": first})
+        answers.append(r)
+        return r
+
+    codes = _burst(2, retry)
+    assert codes == [200, 200], codes
+    assert live_tokens(db) == 1
+    monkeypatch.setattr(refresh_tokens, "lock_user", real_lock)
+    tokens = [a.json()["refresh_token"] for a in answers]
+    live = [
+        t
+        for t in tokens
+        if db.execute(
+            text("SELECT revoked_at IS NULL FROM refresh_tokens WHERE token_hash = :h"),
+            {"h": hashlib.sha256(t.encode()).digest()},
+        ).scalar_one()
+    ]
+    assert len(live) == 1
+    replaced = next(t for t in tokens if t not in live)
+    assert client.post("/auth/refresh", json={"refresh_token": live[0]}).status_code == 200
+    assert client.post("/auth/refresh", json={"refresh_token": replaced}).status_code == 401
+    assert live_tokens(db) == 0  # the replaced one coming back ended the sign-in
+
+
+def test_a_reset_cant_miss_a_retry_at_the_same_moment(client, db, riya, monkeypatch):
+    """A retry after a lost answer is saving its new token just as the office resets the
+    account. The retry's token must not outlive the reset."""
+    _, admin = signup(client, "office@geu.ac.in", "Office")
+    make_admin(db, "office@geu.ac.in")
+    riya_id = client.get("/admin/users", params={"q": "riya"}, headers=admin).json()[0]["id"]
+    first = sign_in(client)["refresh_token"]
+    assert client.post("/auth/refresh", json={"refresh_token": first}).status_code == 200
+    real_issue = refresh_tokens.issue
+
+    async def slow_issue(*args, **kwargs):
+        if kwargs.get("signed_in_at") is not None:  # only a successor, not a sign-in
+            await asyncio.sleep(1.0)  # the reset arrives here
+        return await real_issue(*args, **kwargs)
+
+    monkeypatch.setattr(refresh_tokens, "issue", slow_issue)
+    result: dict = {}
+    retrying = threading.Thread(
+        target=lambda: result.update(r=client.post("/auth/refresh", json={"refresh_token": first}))
+    )
+    retrying.start()
+    time.sleep(0.4)
+    reset = client.post(f"/admin/users/{riya_id}/password-link", headers=admin)
+    retrying.join(timeout=20)
+    assert reset.status_code == 200, reset.text
+    assert result["r"].status_code == 200, result["r"].text  # the retry finished first...
+    assert live_tokens(db) == 0  # ...and the reset still revoked its token
+    kept = result["r"].json()
+    assert client.get("/auth/me", headers=auth_header(kept)).status_code == 401
+    assert (
+        client.post("/auth/refresh", json={"refresh_token": kept["refresh_token"]}).status_code
+        == 401
+    )
 
 
 def test_a_reset_cant_miss_a_sign_in_at_the_same_moment(client, db, riya, monkeypatch):

@@ -5,6 +5,20 @@ presented token and issues a successor in the same family. If a retired token is
 again, someone holds a copy (theft or replay), so the whole family is revoked and every holder
 must log in again.
 
+One exception, a lost answer: a phone on a weak signal sends its refresh, the server rotates,
+and the answer never arrives, so the phone sends the same token again. Within RETRY_WINDOW of
+its rotation, while the family's only live token is the unused one that rotation (or an
+earlier retry of it) issued, that is a retry: the unused token is retired and a fresh one
+issued in its place (like the reuse interval of Auth0, where the previous token may be
+exchanged again within the overlap period). The retry's answer can be lost too, so the same
+token may be retried again, any number of times within the window. Two marks make this exact:
+- a token issued in place of a rotation's successor expires when that successor would have
+  (rotation time + REFRESH_TTL), so "the family's live token stands in for this rotation" is
+  one comparison, and a normal rotation of it (a later expiry) shows it was used;
+- a replaced token is stamped retired at the rotation's time, so its own expiry is its
+  retirement + REFRESH_TTL: if it ever comes back, it was never delivered and is reuse.
+Once any token the retries handed out is used, the first token coming back is reuse.
+
 Locking: rotation takes a shared lock on the user's row before claiming a token, and every
 "sign out everywhere" takes an exclusive lock on that row before revoking. So a reset can't
 miss a successor that a refresh is committing at the same moment (the refresh finishes first
@@ -14,13 +28,22 @@ both paths lock user then tokens, in the same order.
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Select, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import PushToken, RefreshToken, User
 from app.security.tokens import REFRESH_TTL, InvalidToken, hash_refresh_token, new_refresh_token
+
+# How long after a rotation its token may come back as a retry (see the module docstring). A
+# lost answer often shows as a stalled connection, not a quick reset: the app waits up to
+# REFRESH_DEADLINE_MS (2 min, apps/mobile/src/lib/deadline.ts) for the answer, then tries again
+# on its next request (the location task ticks every 15 s while sharing; the launch check
+# retries every 15 s), and that retry may itself be slow to arrive. So the window is that
+# deadline, one tick and some transit time: longer than Okta's 0-60 s grace period, because
+# this app's own deadline is. Keep it above the app's refresh deadline plus a tick.
+RETRY_WINDOW = timedelta(minutes=3)
 
 
 @dataclass(frozen=True)
@@ -38,6 +61,7 @@ async def issue(
     device: str | None = None,
     signed_in_at: datetime | None = None,
     now: datetime | None = None,
+    expires_at: datetime | None = None,
 ) -> str:
     now = now or datetime.now(UTC)
     plaintext, digest = new_refresh_token()
@@ -46,7 +70,7 @@ async def issue(
             user_id=user_id,
             token_hash=digest,
             family_id=family_id or uuid.uuid4(),
-            expires_at=now + REFRESH_TTL,
+            expires_at=expires_at or now + REFRESH_TTL,
             device=device,
             signed_in_at=signed_in_at or now,
         )
@@ -109,16 +133,19 @@ async def rotate(session: AsyncSession, token: str) -> Rotated:
                 )
             )
         ).scalar_one_or_none()
-        if retired is not None and owner is not None:  # reuse of a retired token
-            # Revoking needs the exclusive lock, like every sign-out: a refresh of this family
-            # in flight (holding the shared one) must finish first so its successor is seen.
-            # Drop the shared lock first: two replays upgrading at once would deadlock.
-            await session.rollback()
+        # Drop the shared lock first: two replays upgrading at once would deadlock.
+        await session.rollback()
+        if retired is not None and owner is not None:  # a retry after a lost answer, or reuse
+            # Either needs the exclusive lock, like every sign-out: a refresh of this family in
+            # flight (holding the shared one) must finish first so its successor is seen, and
+            # two retries of one token decide one after the other.
             await lock_user(session, owner)
-            await revoke_family(session, retired, now=now)
+            retry = await _retry(session, digest, now)
+            if retry is None:
+                await revoke_family(session, retired, now=now)
             await session.commit()
-        else:
-            await session.rollback()
+            if retry is not None:
+                return retry
         raise InvalidToken("refresh token invalid, expired or reused")
 
     successor = await issue(
@@ -131,6 +158,66 @@ async def rotate(session: AsyncSession, token: str) -> Rotated:
     )
     await session.commit()
     return Rotated(claimed.user_id, claimed.family_id, successor)
+
+
+async def _retry(session: AsyncSession, digest: bytes, now: datetime) -> Rotated | None:
+    """A retired token presented again: its rotation's answer was lost (see the module
+    docstring), or else None for reuse. Caller holds the user's exclusive lock, so no
+    rotation of this family is in flight and these reads are settled."""
+    presented = (
+        await session.execute(
+            select(
+                RefreshToken.user_id,
+                RefreshToken.family_id,
+                RefreshToken.revoked_at,
+                RefreshToken.expires_at,
+            ).where(RefreshToken.token_hash == digest)
+        )
+    ).one_or_none()  # None: the account was deleted while this waited for its lock
+    if presented is None:
+        return None
+    retired_at = presented.revoked_at
+    if retired_at is None or now - retired_at > RETRY_WINDOW:
+        return None
+    # A replaced token (retired at the rotation it stood in for): never delivered, so reuse.
+    if presented.expires_at == retired_at + REFRESH_TTL:
+        return None
+    live = (
+        await session.execute(
+            select(
+                RefreshToken.id,
+                RefreshToken.expires_at,
+                RefreshToken.device,
+                RefreshToken.signed_in_at,
+                RefreshToken.created_at,
+            ).where(
+                RefreshToken.family_id == presented.family_id,
+                RefreshToken.revoked_at.is_(None),
+                RefreshToken.expires_at > now,
+            )
+        )
+    ).all()
+    # The successor that rotation issued, or the token an earlier retry issued in its place:
+    # both expire at the token's retirement + REFRESH_TTL (one clock reading stamped both).
+    # Anything else live (one of them rotated on, a later expiry) means it was used: reuse.
+    expiry = retired_at + REFRESH_TTL
+    if len(live) != 1 or live[0].expires_at != expiry:
+        return None
+    successor = live[0]
+    # Stamped retired at the rotation's time: if it ever comes back, it is no retry (see above).
+    await session.execute(
+        update(RefreshToken).where(RefreshToken.id == successor.id).values(revoked_at=retired_at)
+    )
+    token = await issue(
+        session,
+        presented.user_id,
+        family_id=presented.family_id,
+        device=successor.device,
+        signed_in_at=successor.signed_in_at or successor.created_at,
+        now=now,
+        expires_at=expiry,  # in its place: marks it as standing in for that rotation's successor
+    )
+    return Rotated(presented.user_id, presented.family_id, token)
 
 
 async def revoke_family(

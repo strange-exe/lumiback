@@ -592,22 +592,124 @@ def test_refresh_rotates_the_token(client):
 
 
 def test_reusing_a_rotated_refresh_token_revokes_the_whole_family(client):
-    """A10: replaying a retired token logs out every holder of that login."""
+    """A10: replaying a retired token logs out every holder of that login. Once its successor
+    has been used, a retired token is never a retry, however soon it comes back."""
     register(client, "a@example.com")
-    first = login(client, "a@example.com")
-    second = _refresh(client, first["refresh_token"]).json()
+    first = login(client, "a@example.com")["refresh_token"]
+    second = _renewed(client, first)
+    third = _renewed(client, second)
 
-    assert _refresh(client, first["refresh_token"]).status_code == 401  # replay detected
-    assert _refresh(client, second["refresh_token"]).status_code == 401  # family revoked
+    assert _refresh(client, first).status_code == 401  # replay detected
+    assert _refresh(client, third).status_code == 401  # family revoked
 
 
 def test_reuse_does_not_affect_other_logins(client):
     register(client, "a@example.com")
-    phone = login(client, "a@example.com")
+    phone = login(client, "a@example.com")["refresh_token"]
     laptop = login(client, "a@example.com")
-    _refresh(client, phone["refresh_token"])
-    _refresh(client, phone["refresh_token"])  # replay on the phone family
+    _renewed(client, _renewed(client, phone))
+    assert _refresh(client, phone).status_code == 401  # replay on the phone family
     assert _refresh(client, laptop["refresh_token"]).status_code == 200
+
+
+def _later(db, seconds: int) -> None:
+    """As if `seconds` had passed for every refresh token (all their times move back)."""
+    db.execute(
+        text(
+            "UPDATE refresh_tokens SET created_at = created_at - make_interval(secs => :s), "
+            "revoked_at = revoked_at - make_interval(secs => :s), "
+            "expires_at = expires_at - make_interval(secs => :s), "
+            "signed_in_at = signed_in_at - make_interval(secs => :s)"
+        ),
+        {"s": seconds},
+    )
+    db.commit()
+
+
+def test_a_retry_after_a_lost_response_keeps_the_sign_in(client):
+    """The phone's refresh reached the server but the answer never came back (a weak signal
+    mid-outing), so it sends the same token again. That's a retry, not theft: it must not sign
+    the phone out and end the student's location share."""
+    register(client, "a@example.com")
+    first = login(client, "a@example.com")["refresh_token"]
+    lost = _refresh(client, first)
+    assert lost.status_code == 200  # rotated, but the phone never saw this answer
+    retry = _refresh(client, first)
+    assert retry.status_code == 200, retry.text
+    kept = retry.json()
+    assert kept["refresh_token"] not in (first, lost.json()["refresh_token"])
+    assert client.get("/auth/me", headers=auth_header(kept)).status_code == 200
+    assert _renewed(client, _renewed(client, kept["refresh_token"]))  # and it keeps renewing
+
+
+@pytest.mark.parametrize("retries", [1, 2])
+def test_after_a_retry_a_lost_answer_never_works(client, retries):
+    """The answers a retry replaced never reached their honest owner, so if one turns up,
+    someone holds a copy: the whole sign-in ends, the latest retry's token with it."""
+    register(client, "a@example.com")
+    first = login(client, "a@example.com")["refresh_token"]
+    lost = [_renewed(client, first) for _ in range(retries)]  # the rotation, then retries
+    kept = _renewed(client, first)
+    assert _refresh(client, lost[-1]).status_code == 401
+    assert _refresh(client, kept).status_code == 401
+
+
+def test_a_retry_whose_answer_is_lost_too_can_be_retried_again(client):
+    """The same weak signal can lose the retry's answer as well: the phone sends the first
+    token a third time, and that is still a retry, not theft."""
+    register(client, "a@example.com")
+    first = login(client, "a@example.com")["refresh_token"]
+    _renewed(client, first)  # the rotation: answer lost
+    _renewed(client, first)  # the retry: answer lost too
+    again = _refresh(client, first)
+    assert again.status_code == 200, again.text
+    kept = again.json()
+    assert client.get("/auth/me", headers=auth_header(kept)).status_code == 200
+    assert _renewed(client, _renewed(client, kept["refresh_token"]))  # and it keeps renewing
+
+
+def test_once_a_retry_token_is_used_the_first_token_is_reuse(client):
+    """The phone got the retry's answer and renewed with it: the first token coming back
+    after that is a copy, however soon, and ends the sign-in."""
+    register(client, "a@example.com")
+    first = login(client, "a@example.com")["refresh_token"]
+    _renewed(client, first)
+    current = _renewed(client, _renewed(client, first))  # the retry's token, used
+    assert _refresh(client, first).status_code == 401
+    assert _refresh(client, current).status_code == 401  # the family was revoked
+
+
+@pytest.mark.parametrize(("seconds", "code"), [(50, 200), (130, 200), (200, 401)])
+def test_a_retry_counts_only_within_three_minutes(client, db, seconds, code):
+    """The app waits up to two minutes for a refresh's answer (REFRESH_DEADLINE_MS) and tries
+    again on its next tick, so a retry can come over two minutes after the rotation. Outside
+    the window a retired token coming back is reuse again: the sign-in ends."""
+    register(client, "a@example.com")
+    first = login(client, "a@example.com")["refresh_token"]
+    second = _renewed(client, first)
+    _later(db, seconds)
+    assert _refresh(client, first).status_code == code
+    if code == 401:
+        assert _refresh(client, second).status_code == 401  # the family was revoked
+
+
+def test_the_retry_window_counts_from_the_rotation_not_the_last_retry(client, db):
+    """Retries don't stretch the window: it is three minutes from the token's rotation."""
+    register(client, "a@example.com")
+    first = login(client, "a@example.com")["refresh_token"]
+    _renewed(client, first)
+    _later(db, 100)
+    _renewed(client, first)  # a retry at 100 s
+    _later(db, 100)
+    assert _refresh(client, first).status_code == 401  # 200 s after the rotation
+
+
+def test_a_signed_out_token_is_never_a_retry(client):
+    """Logout retires a token too, but leaves no successor: presenting it again is refused."""
+    register(client, "a@example.com")
+    first = login(client, "a@example.com")["refresh_token"]
+    assert client.post("/auth/logout", json={"refresh_token": first}).status_code == 204
+    assert _refresh(client, first).status_code == 401
 
 
 def test_expired_refresh_token_rejected(client, db):
