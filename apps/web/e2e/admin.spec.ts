@@ -206,6 +206,15 @@ test.describe("gate kiosk", () => {
     await page.goto("/kiosk");
     await expect(page.getByRole("heading", { name: "Set up this gate tablet" })).toBeVisible();
     await expect(page.getByLabel("Time now")).toHaveText(/^\d{1,2}:\d{2} [AP]M$/);
+    // A pairing code nobody made is refused, and the tablet stays unpaired. (A right code would
+    // replace the seeded gate's kiosk token, which the other kiosk tests use.)
+    const pair = page.getByRole("form", { name: "Pair this tablet" });
+    await pair.getByLabel("Pairing code").fill("ZZZZ-ZZZZ");
+    await pair.getByRole("button", { name: "Pair this tablet" }).click();
+    await expect(pair.getByRole("alert")).toHaveText(
+      "That code didn't work. Make a new one on Admin, Gates, and try again.",
+    );
+    await expect(page.getByRole("heading", { name: "Set up this gate tablet" })).toBeVisible();
     await context.close();
   });
 

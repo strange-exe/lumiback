@@ -1,4 +1,5 @@
 /** Hostel office helpers with no app dependencies (unit-tested). API calls: office-api.ts. */
+import { formatTime } from "@/lib/time";
 import type {
   AccountFilter,
   AccountState,
@@ -212,6 +213,15 @@ export function dayLine(d: DayRule): string {
 /** The address a gate's tablet opens. The token stays in the #fragment (never sent to a server). */
 export function kioskLink(webUrl: string, token: string): string {
   return `${webUrl}/kiosk#k=${token}`;
+}
+
+/** How to use a pairing code (typed on the gate's tablet instead of sending it a link). */
+export function pairingSteps(webUrl: string, gate: string, expiresAt: string): string {
+  return (
+    `On the tablet at ${gate}, open ${webUrl}/kiosk and enter this code. ` +
+    `It works once, until ${formatTime(expiresAt)}. Pairing replaces the gate's kiosk link, so ` +
+    `a tablet using the old one stops showing codes.`
+  );
 }
 
 /** Admin powers: admins, and developers (who have every admin power). */

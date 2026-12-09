@@ -10,6 +10,12 @@ QR content is a URL on the web app (`/g/<gate>.<window>.<code>`): a phone camera
 that says "scan with the Lumiback app", and the app's scanner parses the same string.
 
 Kiosk tokens are long random secrets given to a kiosk once; only their SHA-256 is stored.
+
+Pairing codes hand a kiosk token to a gate's tablet without an admin session or a link sent
+through a messenger: 8 Crockford base32 characters (40 bits) from `secrets`, shown as
+XXXX-XXXX, single use, PAIRING_TTL long. Only HMAC(CODE_PEPPER, "kiosk-pair:" code) is stored,
+so a database leak alone can't test guesses; online guessing is rate-limited per address and in
+total (api/gates.py), which makes a hit on a live code vanishingly unlikely.
 """
 
 import hashlib
@@ -17,7 +23,7 @@ import hmac
 import re
 import secrets
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.security.codes import ALPHABET
 
@@ -78,3 +84,31 @@ def new_kiosk_token() -> tuple[str, bytes]:
 
 def hash_kiosk_token(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
+
+
+# Time to walk from the office to the gate and type it in.
+PAIRING_TTL = timedelta(minutes=10)
+PAIRING_LENGTH = 8
+# Crockford decoding is forgiving of look-alike characters people mistype.
+_LOOKALIKES = str.maketrans({"O": "0", "I": "1", "L": "1"})
+
+
+def new_pairing_code() -> str:
+    return "".join(secrets.choice(ALPHABET) for _ in range(PAIRING_LENGTH))
+
+
+def display_pairing_code(code: str) -> str:
+    return f"{code[:4]}-{code[4:]}"
+
+
+def normalize_pairing_code(raw: str) -> str | None:
+    """Canonical form of a typed pairing code, or None if it cannot be one."""
+    code = "".join(raw.upper().replace("-", "").split()).translate(_LOOKALIKES)
+    if len(code) != PAIRING_LENGTH or any(c not in ALPHABET for c in code):
+        return None
+    return code
+
+
+def hash_pairing_code(pepper: str, code: str) -> bytes:
+    # "kiosk-pair:" keeps these from ever matching any other code's hash.
+    return hmac.new(pepper.encode(), f"kiosk-pair:{code}".encode(), hashlib.sha256).digest()

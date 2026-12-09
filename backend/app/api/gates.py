@@ -16,6 +16,7 @@ from app.api.deps import (
     SettingsDep,
     client_ip,
     enforce,
+    too_many,
 )
 from app.api.outings import (
     release_unused,
@@ -24,9 +25,17 @@ from app.api.outings import (
     safe_return_started,
 )
 from app.models import Hostel, ScanDirection
-from app.schemas import CampusOut, GateScanIn, GateScanOut, KioskOut, TodayRulesOut
+from app.schemas import (
+    CampusOut,
+    GateScanIn,
+    GateScanOut,
+    KioskOut,
+    KioskPaired,
+    KioskPairIn,
+    TodayRulesOut,
+)
 from app.security.gate_codes import gate_code, qr_payload, window_at, window_ends_at
-from app.security.rate_limit import Limit
+from app.security.rate_limit import Limit, RateLimited
 from app.services import gates as svc
 from app.services import outings, rules
 
@@ -35,6 +44,15 @@ router = APIRouter(tags=["gates"])
 SCANS_PER_USER = Limit(max_hits=30, window_seconds=600)
 # A kiosk refreshes every few seconds; this only stops someone hammering the endpoint.
 KIOSK_PER_IP = Limit(max_hits=120, window_seconds=60)
+# Pairing codes are 40 bits and live for minutes: these bound guessing from one address and
+# from everywhere together (a few live codes against at most PAIR_TRIES_ALL guesses an hour).
+# Setting up a tablet takes one or two tries.
+PAIR_TRIES_PER_IP = Limit(max_hits=10, window_seconds=600)
+PAIR_TRIES_ALL = Limit(max_hits=300, window_seconds=3600)
+PAIR_REFUSED = HTTPException(
+    status.HTTP_400_BAD_REQUEST,
+    detail="That code didn't work. Make a new one on Admin, Gates, and try again.",
+)
 
 
 @router.get("/campus")
@@ -179,3 +197,33 @@ async def kiosk_qr(
         qr=qr_payload(settings.web_url, gate.id, window, code),
         refresh_at=datetime.fromtimestamp(window_ends_at(window), UTC),
     )
+
+
+@router.post("/kiosk/pair")
+async def kiosk_pair(
+    body: KioskPairIn,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    limiter: LimiterDep,
+) -> KioskPaired:
+    """A gate's tablet types the pairing code an admin made on Admin, Gates, and gets the
+    gate's kiosk token (the gate's earlier token stops working). No sign-in: the code is the
+    proof. Every try counts against the limits before the code is looked at, and a wrong, used
+    or expired code all get the same answer. The code is never logged."""
+    try:
+        await limiter.hit_all(
+            [
+                ("kiosk-pair:ip", client_ip(request), PAIR_TRIES_PER_IP),
+                ("kiosk-pair:all", "all", PAIR_TRIES_ALL),
+            ]
+        )
+    except RateLimited as e:
+        raise too_many(e) from None
+    paired = await svc.redeem_pairing(
+        session, body.code, settings.code_pepper.get_secret_value(), datetime.now(UTC)
+    )
+    if paired is None:
+        raise PAIR_REFUSED
+    gate, token = paired
+    return KioskPaired(gate_name=gate.name, kiosk_token=token)

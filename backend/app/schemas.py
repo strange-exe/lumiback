@@ -754,6 +754,22 @@ class GateCreated(BaseModel):
     kiosk_token: str  # shown once; only its hash is stored
 
 
+class KioskPairingOut(BaseModel):
+    gate_name: str
+    code: str  # XXXX-XXXX, shown once; only its HMAC is stored
+    expires_at: datetime
+
+
+class KioskPairIn(Input):
+    # Checked by normalize_pairing_code: anything else is refused like a wrong code (400).
+    code: str = Field(max_length=20)
+
+
+class KioskPaired(BaseModel):
+    gate_name: str
+    kiosk_token: str  # the tablet keeps it; only its hash is stored
+
+
 ClockTime = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 
 

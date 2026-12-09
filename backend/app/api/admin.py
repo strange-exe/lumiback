@@ -58,6 +58,7 @@ from app.schemas import (
     GateIn,
     GateOut,
     GatePatch,
+    KioskPairingOut,
     PasswordLinkOut,
     PersonIn,
     Report,
@@ -79,6 +80,7 @@ from app.services.gates import (
     QuietHours,
     campus_settings,
     kiosk_health,
+    new_pairing,
     quiet_hours,
     used_gate_ids,
 )
@@ -385,6 +387,23 @@ async def rotate_kiosk_token(gate_id: uuid.UUID, me: AdminUser, session: Session
     await session.commit()
     await session.refresh(gate)
     return GateCreated(gate=await _gate_out(session, gate), kiosk_token=token)
+
+
+@router.post("/gates/{gate_id}/pairing-code", status_code=status.HTTP_201_CREATED)
+async def make_pairing_code(
+    gate_id: uuid.UUID, me: AdminUser, session: SessionDep, settings: SettingsDep
+) -> KioskPairingOut:
+    """A one-time code to type on the gate's tablet (/kiosk), instead of signing in on it or
+    sending it the kiosk link. Replaces the gate's earlier code; using it replaces the gate's
+    kiosk link (POST /kiosk/pair)."""
+    gate = await session.get(Gate, gate_id)
+    if gate is None:
+        raise NOT_FOUND
+    name = gate.name
+    code, expires_at = await new_pairing(
+        session, gate, me, settings.code_pepper.get_secret_value(), datetime.now(UTC)
+    )
+    return KioskPairingOut(gate_name=name, code=code, expires_at=expires_at)
 
 
 # ---------- settings ----------

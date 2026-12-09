@@ -46,6 +46,7 @@ from app.services import (
     error_reports,
     escalations,
     followers,
+    gates,
     leaving,
     outbox,
     password_reset,
@@ -253,6 +254,7 @@ async def sweep(
         pending = await verification.delete_expired(session, now)  # unverified sign-ups
         resets = await password_reset.delete_expired(session, now)  # unused reset codes
         await account_links.delete_expired(session, now)  # unused set-password links
+        await gates.delete_expired_pairings(session, now)  # unused tablet pairing codes
         # Alerts go into the outbox in this transaction and are sent after the commit, so a
         # failed send or a crash can't lose one (services/outbox.py).
         late = await alerts.late_alerts(session, now, web_url)

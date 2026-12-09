@@ -15,7 +15,8 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -23,14 +24,26 @@ from app.models import (
     Gate,
     GateScan,
     InVia,
+    KioskPairing,
     Outing,
     ScanDirection,
     ScanResult,
     User,
 )
 from app.schemas import GateScanIn, OutingCreateIn
-from app.security.gate_codes import code_is_valid, hash_kiosk_token, parse_qr
+from app.security.gate_codes import (
+    PAIRING_TTL,
+    code_is_valid,
+    display_pairing_code,
+    hash_kiosk_token,
+    hash_pairing_code,
+    new_kiosk_token,
+    new_pairing_code,
+    normalize_pairing_code,
+    parse_qr,
+)
 from app.services import outings, rules
+from app.services.admin import audit
 from app.services.safe_return import Back
 
 EARTH_RADIUS_M = 6_371_000
@@ -336,3 +349,65 @@ async def gate_for_kiosk(session: AsyncSession, kiosk_token: str) -> Gate | None
             select(Gate).where(Gate.kiosk_token_hash == hash_kiosk_token(kiosk_token))
         )
     ).scalar_one_or_none()
+
+
+# ---------- pairing a gate's tablet with a one-time code ----------
+
+
+async def new_pairing(
+    session: AsyncSession, gate: Gate, admin: User, pepper: str, now: datetime
+) -> tuple[str, datetime]:
+    """A fresh pairing code for `gate`, replacing any earlier one. Returns (code, expires_at);
+    the code exists in plain text only in this answer."""
+    code = new_pairing_code()
+    expires_at = now + PAIRING_TTL
+    values = {
+        "code_hash": hash_pairing_code(pepper, code),
+        "created_by": admin.id,
+        "created_at": now,
+        "expires_at": expires_at,
+    }
+    await session.execute(
+        insert(KioskPairing)
+        .values(gate_id=gate.id, **values)
+        .on_conflict_do_update(index_elements=[KioskPairing.gate_id], set_=values)
+    )
+    audit(session, admin, "gate:pairing-code", gate.name)
+    await session.commit()
+    return display_pairing_code(code), expires_at
+
+
+async def redeem_pairing(
+    session: AsyncSession, typed: str, pepper: str, now: datetime
+) -> tuple[Gate, str] | None:
+    """Uses a pairing code: the gate gets a new kiosk token (the old one stops working, as with
+    a new kiosk link), returned with the gate. None for a wrong, used or expired code.
+
+    The DELETE ... RETURNING takes the code: of two tries at once, only one gets the row."""
+    code = normalize_pairing_code(typed)
+    if code is None:
+        return None
+    taken = (
+        await session.execute(
+            delete(KioskPairing)
+            .where(KioskPairing.code_hash == hash_pairing_code(pepper, code))
+            .returning(KioskPairing.gate_id, KioskPairing.created_by, KioskPairing.expires_at)
+        )
+    ).one_or_none()
+    if taken is None or taken.expires_at <= now:
+        await session.commit()  # an expired code is gone either way
+        return None
+    gate = await session.get(Gate, taken.gate_id, with_for_update=True)
+    admin = await session.get(User, taken.created_by)
+    if gate is None or admin is None:  # both cascade-delete the code: can't happen
+        await session.rollback()
+        return None
+    token, gate.kiosk_token_hash = new_kiosk_token()
+    audit(session, admin, "gate:kiosk-token", f"{gate.name} (paired with a code)")
+    await session.commit()
+    return gate, token
+
+
+async def delete_expired_pairings(session: AsyncSession, now: datetime) -> int:
+    result = await session.execute(delete(KioskPairing).where(KioskPairing.expires_at < now))
+    return result.rowcount

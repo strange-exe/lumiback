@@ -20,6 +20,7 @@ import type {
   EscalationCall,
   Gate,
   GateCreated,
+  KioskPairingCode,
   HelpRequest,
   Holiday,
   OfficeHostel,
@@ -206,6 +207,11 @@ export const office = {
     api<Gate>(`/admin/gates/${encodeURIComponent(id)}`, { method: "PATCH", body: { active } }),
   newKioskLink: (id: string) =>
     api<GateCreated>(`/admin/gates/${encodeURIComponent(id)}/kiosk-token`, { method: "POST" }),
+  /** A one-time code to type on the gate's tablet; using it replaces the gate's kiosk link. */
+  pairingCode: (id: string) =>
+    api<KioskPairingCode>(`/admin/gates/${encodeURIComponent(id)}/pairing-code`, {
+      method: "POST",
+    }),
   /** Only a gate nobody has used; the server refuses (409) any other. */
   removeGate: (id: string) =>
     api<void>(`/admin/gates/${encodeURIComponent(id)}`, { method: "DELETE" }),

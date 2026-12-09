@@ -1,9 +1,15 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { LedFigure } from "@/components/led/LedFigure";
 import { formatTime } from "@/features/outings/time";
+import {
+  normalizePairingCode,
+  PAIRING_CODE_LENGTH,
+  pairingAnswer,
+  type PairingAnswer,
+} from "@/features/kiosk/pairing";
 import { QrCode } from "@/features/kiosk/QrCode";
 import { quietUntil } from "@/features/kiosk/quiet";
 import type { KioskCode } from "@/lib/types";
@@ -12,6 +18,7 @@ import { useNow } from "@/lib/use-now";
 const STORAGE_KEY = "lumiback.kiosk-token";
 /** A code is still accepted for two windows after it stops being current (see gate_codes.py). */
 const STILL_VALID_FOR_MS = 40_000;
+const PAIRING = `Pairing${String.fromCodePoint(0x2026)}`;
 
 type View =
   | { kind: "starting" }
@@ -35,6 +42,14 @@ function readToken(): string | null {
     return localStorage.getItem(STORAGE_KEY);
   } catch {
     return hash; // storage blocked: works until the page is reloaded
+  }
+}
+
+function keepToken(token: string): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, token);
+  } catch {
+    // storage blocked: works until the page is reloaded
   }
 }
 
@@ -75,13 +90,15 @@ function useWakeLock(): void {
  */
 export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
   const [view, setView] = useState<View>({ kind: "starting" });
+  // A token this tablet just got by pairing with a code: restarts the polling loop with it.
+  const [paired, setPaired] = useState<string | null>(null);
   // 0 until mounted: a clock read during server rendering can cross a minute before the page
   // hydrates, and the mismatch makes React throw the server HTML away.
   const now = useNow(5_000);
   useWakeLock();
 
   useEffect(() => {
-    const token = readToken();
+    const token = paired ?? readToken();
     // One polling loop: `timer` is set only while a poll waits to run, and `loading` while one
     // runs, so coming back to the tab can't start a second loop beside a request in flight.
     let timer: number | undefined;
@@ -210,7 +227,13 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [apiUrl]);
+  }, [apiUrl, paired]);
+
+  const onPaired = (token: string): void => {
+    keepToken(token);
+    setView({ kind: "starting" });
+    setPaired(token);
+  };
 
   return (
     <main className="kiosk-board flex min-h-dvh flex-col bg-board text-on-board">
@@ -220,12 +243,12 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
           {now ? formatTime(new Date(now)) : ""}
         </span>
       </header>
-      <Body view={view} />
+      <Body view={view} pairForm={<PairForm apiUrl={apiUrl} onPaired={onPaired} />} />
     </main>
   );
 }
 
-function Body({ view }: { view: View }): ReactNode {
+function Body({ view, pairForm }: { view: View; pairForm: ReactNode }): ReactNode {
   switch (view.kind) {
     case "code":
       return (
@@ -263,17 +286,107 @@ function Body({ view }: { view: View }): ReactNode {
       return (
         <Message
           title="This kiosk link was replaced"
-          detail="An admin made a new link for this gate. Open the new link on this tablet."
-        />
+          detail="An admin made a new link or paired another tablet for this gate. Enter a new pairing code to use this tablet again."
+        >
+          {pairForm}
+        </Message>
       );
     case "no-token":
       return (
         <Message
           title="Set up this gate tablet"
-          detail="An admin opens Admin → Gates, makes a kiosk link for this gate, and opens it here once. The tablet remembers it."
-        />
+          detail="An admin opens Admin, Gates on their own phone or computer and taps Pair a tablet for this gate. Enter the code here once; the tablet remembers it."
+        >
+          {pairForm}
+        </Message>
       );
   }
+}
+
+const PAIR_PROBLEM: Record<Exclude<PairingAnswer["kind"], "paired" | "refused">, string> = {
+  busy: "Too many tries from this tablet. Wait a few minutes, then try again.",
+  error: "Couldn't reach Lumiback. Check the tablet's Wi-Fi or mobile data, then try again.",
+};
+
+/** Enter the short code an admin made on Admin, Gates; the answer is this gate's kiosk token. */
+function PairForm({
+  apiUrl,
+  onPaired,
+}: {
+  apiUrl: string;
+  onPaired: (token: string) => void;
+}): ReactNode {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (busy) return;
+    const typed = normalizePairingCode(code);
+    if (!typed) {
+      setError(`Enter the ${PAIRING_CODE_LENGTH}-character code from Admin, Gates.`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    let answer: PairingAnswer;
+    try {
+      const response = await fetch(`${apiUrl}/kiosk/pair`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: typed }),
+        cache: "no-store",
+      });
+      answer = pairingAnswer(response.status, await response.json().catch(() => null));
+    } catch {
+      answer = { kind: "error" };
+    }
+    setBusy(false);
+    if (answer.kind === "paired") {
+      setCode("");
+      onPaired(answer.token);
+      return;
+    }
+    setError(answer.kind === "refused" ? answer.message : PAIR_PROBLEM[answer.kind]);
+  }
+
+  return (
+    <form
+      onSubmit={(event) => void submit(event)}
+      aria-label="Pair this tablet"
+      className="mt-4 flex w-full max-w-sm flex-col gap-3 text-left"
+    >
+      <label htmlFor="pairing-code" className="font-bold">
+        Pairing code
+      </label>
+      <input
+        id="pairing-code"
+        name="code"
+        value={code}
+        onChange={(event) => setCode(event.target.value)}
+        placeholder="ABCD-EFGH"
+        autoComplete="off"
+        autoCapitalize="characters"
+        autoCorrect="off"
+        spellCheck={false}
+        maxLength={12}
+        aria-invalid={error ? true : undefined}
+        aria-describedby="pairing-error"
+        className="min-h-14 rounded-control border border-board-muted bg-board px-4 text-center font-display text-3xl tabular-nums text-on-board placeholder:text-board-muted focus:border-focus focus:outline-none"
+      />
+      <p id="pairing-error" role="alert" className="min-h-6 font-bold text-led-danger">
+        {error ?? ""}
+      </p>
+      <button
+        type="submit"
+        disabled={busy}
+        className="inline-flex min-h-12 items-center justify-center rounded-control bg-on-board px-5 font-bold text-board hover:opacity-90 disabled:opacity-60"
+      >
+        {busy ? PAIRING : "Pair this tablet"}
+      </button>
+    </form>
+  );
 }
 
 /** Seconds until the next code, as an LED figure. Empty until mounted (no clock on the server). */
@@ -349,14 +462,22 @@ function CodeView({
   );
 }
 
-function Message({ title, detail }: { title: string; detail?: string }): ReactNode {
+function Message({
+  title,
+  detail,
+  children,
+}: {
+  title: string;
+  detail?: string;
+  children?: ReactNode;
+}): ReactNode {
   return (
-    <div
-      role="status"
-      className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
-    >
-      <h1 className="font-display text-[clamp(1.75rem,4vw,2.75rem)] leading-tight">{title}</h1>
-      {detail && <p className="max-w-lg text-lg text-board-muted">{detail}</p>}
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center">
+      <div role="status" className="flex flex-col items-center gap-3">
+        <h1 className="font-display text-[clamp(1.75rem,4vw,2.75rem)] leading-tight">{title}</h1>
+        {detail && <p className="max-w-lg text-lg text-board-muted">{detail}</p>}
+      </div>
+      {children}
     </div>
   );
 }

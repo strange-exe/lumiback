@@ -6,9 +6,9 @@ import { Alert, Linking, RefreshControl, Share, View } from "react-native";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { WEB_URL } from "@/lib/config";
-import { isAdmin, kioskLink } from "@/lib/office";
+import { isAdmin, kioskLink, pairingSteps } from "@/lib/office";
 import { office } from "@/lib/office-api";
-import type { Gate } from "@/lib/types";
+import type { Gate, KioskPairingCode } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { haptic } from "@/ui/haptics";
 import { Button, Card, Field, FormError, Heading, Screen, StatusChip, T } from "@/ui/kit";
@@ -23,6 +23,7 @@ export default function Gates(): ReactNode {
   const load = useCallback(() => office.gates(), []);
   const { data, error, loading, refreshing, reload, refetch } = useData(load);
   const [link, setLink] = useState<{ gate: string; url: string } | null>(null);
+  const [pairing, setPairing] = useState<KioskPairingCode | null>(null);
 
   return (
     <Screen
@@ -58,6 +59,7 @@ export default function Gates(): ReactNode {
             admin={admin}
             onChanged={() => void refetch()}
             onLink={(url) => setLink({ gate: g.name, url })}
+            onPairing={setPairing}
           />
         ))
       )}
@@ -72,6 +74,7 @@ export default function Gates(): ReactNode {
         <T tone="caption">Only an admin can add or change gates.</T>
       )}
       {link ? <KioskLinkSheet {...link} onClose={() => setLink(null)} /> : null}
+      {pairing ? <PairingSheet pairing={pairing} onClose={() => setPairing(null)} /> : null}
     </Screen>
   );
 }
@@ -81,15 +84,17 @@ function GateCard({
   admin,
   onChanged,
   onLink,
+  onPairing,
 }: {
   gate: Gate;
   admin: boolean;
   onChanged: () => void;
   onLink: (url: string) => void;
+  onPairing: (pairing: KioskPairingCode) => void;
 }): ReactNode {
-  const [busy, setBusy] = useState<"switch" | "link" | "remove" | null>(null);
+  const [busy, setBusy] = useState<"switch" | "pair" | "link" | "remove" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const act = async (kind: "switch" | "link" | "remove"): Promise<void> => {
+  const act = async (kind: "switch" | "pair" | "link" | "remove"): Promise<void> => {
     setBusy(kind);
     setError(null);
     try {
@@ -99,6 +104,8 @@ function GateCard({
       } else if (kind === "remove") {
         await office.removeGate(g.id);
         onChanged();
+      } else if (kind === "pair") {
+        onPairing(await office.pairingCode(g.id));
       } else {
         const created = await office.newKioskLink(g.id);
         onLink(kioskLink(WEB_URL, created.kiosk_token));
@@ -128,6 +135,12 @@ function GateCard({
       {admin ? (
         <View style={{ gap: space(3) }}>
           <FormError message={error} />
+          <Button
+            label="Pair a tablet"
+            variant="secondary"
+            busy={busy === "pair"}
+            onPress={() => void act("pair")}
+          />
           <View style={{ flexDirection: "row", gap: space(3) }}>
             <View style={{ flex: 1 }}>
               <Button
@@ -278,6 +291,32 @@ function AddGate({ onAdded }: { onAdded: (gate: string, url: string) => void }):
         onPress={() => void add()}
       />
     </Card>
+  );
+}
+
+/** A pairing code, read out or typed on the gate's tablet: no link goes through a messenger. */
+function PairingSheet({
+  pairing,
+  onClose,
+}: {
+  pairing: KioskPairingCode;
+  onClose: () => void;
+}): ReactNode {
+  const c = useColors();
+  return (
+    <Sheet open onClose={onClose} title={`Pairing code for ${pairing.gate_name}`}>
+      <View style={{ gap: space(4) }}>
+        <T
+          selectable
+          accessibilityLabel={`Pairing code ${pairing.code.split("").join(" ")}`}
+          style={{ fontFamily: fonts.medium, color: c.ink, fontSize: 36, textAlign: "center" }}
+        >
+          {pairing.code}
+        </T>
+        <T>{pairingSteps(WEB_URL, pairing.gate_name, pairing.expires_at)}</T>
+        <Button label="Done" variant="secondary" onPress={onClose} />
+      </View>
+    </Sheet>
   );
 }
 

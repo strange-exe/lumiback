@@ -406,6 +406,13 @@ export interface GateCreated {
   kiosk_token: string;
 }
 
+/** A one-time code that pairs a gate's tablet (typed on /kiosk). Only its hash is stored. */
+export interface KioskPairingCode {
+  gate_name: string;
+  code: string;
+  expires_at: string;
+}
+
 export interface CampusSettings {
   /** "HH:MM", IST. Superseded by rule sets. */
   curfew: string | null;

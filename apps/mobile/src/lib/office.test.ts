@@ -14,6 +14,7 @@ import {
   isStaff,
   kioskLink,
   outingsQuery,
+  pairingSteps,
   parseHolidayDate,
   passwordLinkCopy,
   ROLE_CHIPS,
@@ -23,6 +24,7 @@ import {
   searchAfterTyping,
   shownLine,
 } from "@/lib/office";
+import { formatTime } from "@/lib/time";
 
 describe("scanQuery", () => {
   it("asks for 30 a page and adds only the filters that are set", () => {
@@ -223,6 +225,17 @@ describe("canPostToBoard (the hostel board)", () => {
 describe("kioskLink", () => {
   it("keeps the token in the fragment", () => {
     expect(kioskLink("https://lumiback.test", "abc")).toBe("https://lumiback.test/kiosk#k=abc");
+  });
+});
+
+describe("pairingSteps", () => {
+  it("says where to type the code, until when, and what pairing replaces", () => {
+    const at = "2026-12-07T10:05:00+05:30";
+    expect(pairingSteps("https://lumiback.test", "Main Gate", at)).toBe(
+      `On the tablet at Main Gate, open https://lumiback.test/kiosk and enter this code. ` +
+        `It works once, until ${formatTime(at)}. Pairing replaces the gate's kiosk link, so a ` +
+        `tablet using the old one stops showing codes.`,
+    );
   });
 });
 
