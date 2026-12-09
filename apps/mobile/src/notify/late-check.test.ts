@@ -28,10 +28,12 @@ jest.mock("@/lib/api", () => {
   class MockApiError extends Error {
     status: number;
     detail: string;
-    constructor(mockStatus: number, mockDetail: string) {
+    issues: unknown[];
+    constructor(mockStatus: number, mockDetail: string, _problem = null, mockIssues = []) {
       super(`${mockStatus}: ${mockDetail}`);
       this.status = mockStatus;
       this.detail = mockDetail;
+      this.issues = mockIssues;
     }
   }
   return { api: jest.fn(async () => ({})), ApiError: MockApiError };
@@ -219,7 +221,10 @@ describe("drawing and answering", () => {
    * unknown fields (422 extra_forbidden). The answer then goes as Today's buttons send it.
    */
   it("answers without the outing when the server is older than the app", async () => {
-    api.mockRejectedValueOnce(new ApiError(422, "Extra inputs are not permitted"));
+    const msg = "Extra inputs are not permitted";
+    api.mockRejectedValueOnce(
+      new ApiError(422, msg, null, [{ type: "extra_forbidden", loc: ["body", "outing_id"], msg }]),
+    );
     await answerLateCheck({ identifier: `late:${OUTING}`, reply: "safe", outingId: OUTING });
     expect(api.mock.calls.map((call) => (call[1] as { body: unknown }).body)).toEqual([
       { reply: "safe", outing_id: OUTING },
@@ -229,7 +234,10 @@ describe("drawing and answering", () => {
   });
 
   it("doesn't drop the outing for any other refusal", async () => {
-    api.mockRejectedValueOnce(new ApiError(422, "Input should be a valid UUID"));
+    const msg = "Input should be a valid UUID";
+    api.mockRejectedValueOnce(
+      new ApiError(422, msg, null, [{ type: "uuid_parsing", loc: ["body", "outing_id"], msg }]),
+    );
     await answerLateCheck({ identifier: `late:${OUTING}`, reply: "safe", outingId: OUTING });
     expect(api).toHaveBeenCalledTimes(1); // never answers for a trip the alert wasn't about
     expect(onlyShown().content.title).toBe("Your answer wasn't sent");

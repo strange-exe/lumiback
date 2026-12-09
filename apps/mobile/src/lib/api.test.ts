@@ -98,25 +98,31 @@ describe("api errors", () => {
     expect(failure.detail).toBe("String should have at least 1 character");
   });
 
+  const EXTRA = "Extra inputs are not permitted";
+
   /**
    * An API older than the app refuses a field it doesn't know, in the body main.py's
    * validation handler sends (type, loc, msg). The app then retries as its earlier release did
    * (push.ts, late-check.ts), so the error it gets must say exactly that and nothing wider.
    */
   it("lets the caller tell an unknown field apart from other refusals", async () => {
-    const refused = (type: string, msg: string): Promise<unknown> => {
-      fetchMock.mockResolvedValueOnce(
-        reply(422, { detail: [{ type, loc: ["body", "safety"], msg }] }),
-      );
+    const extra = { type: "extra_forbidden", loc: ["body", "safety"], msg: EXTRA };
+    const wrong = {
+      type: "bool_type",
+      loc: ["body", "board"],
+      msg: "Input should be a valid boolean",
+    };
+    const refused = (...detail: object[]): Promise<unknown> => {
+      fetchMock.mockResolvedValueOnce(reply(422, { detail }));
       return api("/devices/push-token", { method: "POST", body: {} }).catch((e: unknown) => e);
     };
-    expect(
-      refusedNewFields(await refused("extra_forbidden", "Extra inputs are not permitted")),
-    ).toBe(true);
-    expect(refusedNewFields(await refused("bool_type", "Input should be a valid boolean"))).toBe(
-      false,
-    );
-    expect(refusedNewFields(new Error("Extra inputs are not permitted"))).toBe(false);
+    expect(refusedNewFields(await refused(extra))).toBe(true);
+    expect(refusedNewFields(await refused(wrong))).toBe(false);
+    // Unknown fields and a real mistake: sending the earlier body would be refused again.
+    expect(refusedNewFields(await refused(extra, wrong))).toBe(false);
+    // Only the API's own validation list says so, never a sentence that reads the same.
+    expect(refusedNewFields(new ApiError(422, EXTRA))).toBe(false);
+    expect(refusedNewFields(new Error(EXTRA))).toBe(false);
   });
 });
 

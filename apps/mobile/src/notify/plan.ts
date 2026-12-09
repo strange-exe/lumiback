@@ -454,14 +454,15 @@ export function problemNotice(
 }
 
 /**
- * A server older than this app refused a field it doesn't know yet (422 extra_forbidden, whose
- * message the API passes on as the detail). The OTA can reach phones before the API it needs
- * is deployed: the caller then sends what the earlier app sent. Any other refusal is final.
+ * A server older than this app refused fields it doesn't know yet, and nothing else: a 422
+ * whose validation list (ApiError.issues) is all extra_forbidden. The OTA can reach phones
+ * before the API it needs is deployed: the caller then sends what the earlier app sent. Any
+ * other refusal is final (sending the earlier body would be refused again).
  */
 export function refusedNewFields(error: unknown): boolean {
-  return (
-    isRecord(error) && error.status === 422 && error.detail === "Extra inputs are not permitted"
-  );
+  if (!isRecord(error) || error.status !== 422 || !Array.isArray(error.issues)) return false;
+  const issues: unknown[] = error.issues;
+  return issues.length > 0 && issues.every((i) => isRecord(i) && i.type === "extra_forbidden");
 }
 
 /** Server push channels (match the Android channels and backend PushMessage.channel). */
