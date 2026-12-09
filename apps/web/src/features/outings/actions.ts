@@ -9,13 +9,13 @@ import { correctionBody } from "@/features/outings/corrections";
 import { lateMinutes, lateReason, runningLateError } from "@/features/outings/running-late";
 import { safeReturnShareToSend } from "@/features/outings/safe-return";
 import { ApiError, callBackend } from "@/lib/backend";
-import { accessToken } from "@/lib/session";
+import { accessToken, redirectToSignIn } from "@/lib/session";
 import type { FormState, HelpSent, Outing } from "@/lib/types";
 
 /** Every action re-checks the session itself (never trust that a page was protected). */
 async function tokenOrSignIn(): Promise<string> {
   const token = await accessToken();
-  if (!token) redirect("/sign-in");
+  if (!token) return redirectToSignIn();
   return token;
 }
 
@@ -33,7 +33,7 @@ async function run(
     await call();
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 401) redirect("/sign-in");
+      if (error.status === 401) return redirectToSignIn();
       return { error: error.detail, fields };
     }
     throw error;
@@ -98,7 +98,7 @@ export async function askOfficeToCall(_: FormState): Promise<FormState> {
     await callBackend("/outings/current/call-me", { method: "POST", token });
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 401) redirect("/sign-in");
+      if (error.status === 401) return redirectToSignIn();
       return { error: callMeError(error.status, error.detail) };
     }
     throw error;
@@ -126,7 +126,7 @@ export async function sayRunningLate(_: FormState, form: FormData): Promise<Form
     });
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 401) redirect("/sign-in");
+      if (error.status === 401) return redirectToSignIn();
       return { error: runningLateError(error.status, error.detail), fields };
     }
     throw error;
@@ -158,7 +158,7 @@ export async function askForHelp(_: HelpState, form: FormData): Promise<HelpStat
     return { error: null, sent };
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 401) redirect("/sign-in");
+      if (error.status === 401) return redirectToSignIn();
       return { error: helpError(error.status, error.detail) };
     }
     throw error;

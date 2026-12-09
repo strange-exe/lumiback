@@ -100,6 +100,15 @@ export function sendProblemNotice(problem: "clock" | "refused"): { title: string
       };
 }
 
+/**
+ * The server ended the sign-in while this phone was sharing, so the location service stopped:
+ * a safe-return share going quiet mid-outing must not look like the student went silent.
+ */
+export const SIGNED_OUT_SHARING = {
+  title: "Location sharing stopped",
+  body: "You were signed out of Lumiback, so your location is no longer sent. Sign in again to share it.",
+} as const;
+
 /** Screens a tapped notification can open. "/live?view=follow": the push telling a follower
  * they were approved opens the Follow view, where the share they follow is listed. */
 export type NotificationRoute =

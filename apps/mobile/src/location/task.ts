@@ -3,10 +3,16 @@ import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
 
 import { api, ApiError } from "@/lib/api";
+import { refusalWasChosen } from "@/lib/chosen-ending";
 import { loadPrefs } from "@/lib/prefs";
 import type { ShareSession } from "@/lib/types";
 import { loadViewAs, READ_ONLY } from "@/lib/view-as";
-import { notifyFollowRequest, notifySendProblem, notifyShareEnded } from "@/notify/notify";
+import {
+  notifyFollowRequest,
+  notifySendProblem,
+  notifyShareEnded,
+  notifySignedOutSharing,
+} from "@/notify/notify";
 import { hasPushToken } from "@/notify/push";
 import { newRequests } from "@/notify/plan";
 import { notificationColour } from "@/ui/theme";
@@ -29,6 +35,12 @@ const ACTIVE_KEY = "lumiback.share";
 const MIN_GAP_MS = 5_000; // the backend rate-limits location writes; never send faster than this
 const CHECK_GAP_MS = 20_000; // how often to look for join requests
 const FUTURE = "recorded_at is in the future"; // backend FutureTimestamp detail (422)
+/**
+ * How long each of a tick's requests may wait. Fixes come every 15 s: a stalled request gives
+ * up by the next one instead of holding the tick (the next fix is sent anyway). A sleeping
+ * server isn't waited for here: the first request wakes it, and a later fix gets through.
+ */
+export const TICK_TIMEOUT_MS = 15_000;
 
 /**
  * Why the server is refusing this phone's fixes, so the share can say so instead of "Live":
@@ -108,16 +120,20 @@ async function endedElsewhere(share: ActiveShare): Promise<void> {
   // A storage error reads as "still this share": ending it must never get stuck here.
   const stored = await activeShares().catch(() => [share]);
   if (!stored.some((s) => s.sessionId === share.sessionId)) return;
-  const view = await api<ShareSession>(`/sessions/${share.sessionId}`, { self: true }).catch(
-    () => null,
-  );
+  const view = await api<ShareSession>(`/sessions/${share.sessionId}`, {
+    self: true,
+    timeoutMs: TICK_TIMEOUT_MS,
+  }).catch(() => null);
   await stopSending(share.sessionId);
   // Past ends_at the server reports "ended" before its sweep has recorded a reason.
   await notifyShareEnded(view?.ended_reason ?? (view ? "expired" : null));
 }
 
 async function checkRequests(share: ActiveShare): Promise<void> {
-  const view = await api<ShareSession>(`/sessions/${share.sessionId}`, { self: true });
+  const view = await api<ShareSession>(`/sessions/${share.sessionId}`, {
+    self: true,
+    timeoutMs: TICK_TIMEOUT_MS,
+  });
   if (view.status !== "active") return endedElsewhere(share);
   const fresh = newRequests(view.viewers, share.notified ?? []);
   if (fresh.length === 0) return;
@@ -137,6 +153,7 @@ async function sendFix(share: ActiveShare, fix: Location.LocationObject): Promis
     // refuse it, and end the share here).
     await api(`/sessions/${share.sessionId}/location`, {
       self: true,
+      timeoutMs: TICK_TIMEOUT_MS,
       method: "PUT",
       body: {
         lat: fix.coords.latitude,
@@ -151,7 +168,8 @@ async function sendFix(share: ActiveShare, fix: Location.LocationObject): Promis
     if (share.problem) await updateShare(share.sessionId, { problem: undefined });
   } catch (e) {
     if (!(e instanceof ApiError)) return false; // retried on the next fix
-    // 404/409: the share ended elsewhere. 401: signed out (nothing to explain).
+    // 404/409: the share ended elsewhere. 401: signed out (explained by the caller, unless
+    // the student signed out here, which stopped the shares already).
     if (e.status === 404 || e.status === 409) {
       await endedElsewhere(share);
       return false;
@@ -186,7 +204,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(
       }
       if (latest && Date.now() - (lastSent.get(share.sessionId) ?? 0) >= MIN_GAP_MS) {
         lastSent.set(share.sessionId, Date.now());
-        if (await sendFix(share, latest)) return stopSending();
+        if (await sendFix(share, latest)) return stopSendingSignedOut();
       }
       if (Date.now() - (lastChecked.get(share.sessionId) ?? 0) >= CHECK_GAP_MS) {
         lastChecked.set(share.sessionId, Date.now());
@@ -283,11 +301,32 @@ export async function sendingShareIds(): Promise<string[]> {
  * every share. Fail-safe: a storage error stops the service, so the phone never keeps sending.
  */
 export async function stopSending(sessionId?: string): Promise<void> {
+  await stopShares(sessionId);
+}
+
+/**
+ * The server ended the sign-in: stop every share and, if one was really sending, tell the
+ * student once (the open app and the service may both get the refusal). Never used for a
+ * sign-out the student chose, and silent for a refusal that came from deleting the account.
+ */
+export async function stopSendingSignedOut(): Promise<void> {
+  const chosen = refusalWasChosen(); // asked now: the delete may finish while sending stops
+  if ((await stopShares()).length > 0 && !(await chosen)) await notifySignedOutSharing();
+}
+
+/** stopSending, returning the shares it stopped (read in the same turn as the write). */
+async function stopShares(sessionId?: string): Promise<string[]> {
   let rest: ActiveShare[] = [];
+  let stopped: string[] = [];
   try {
     await withShares(async () => {
       if (sessionId !== undefined) {
-        rest = (await activeShares()).filter((s) => s.sessionId !== sessionId);
+        const before = await activeShares();
+        rest = before.filter((s) => s.sessionId !== sessionId);
+        stopped = before.length > rest.length ? [sessionId] : [];
+      } else {
+        // Stopping all never depends on reading the list: unreadable reads as none named.
+        stopped = (await activeShares().catch((): ActiveShare[] => [])).map((s) => s.sessionId);
       }
       await saveShares(rest);
     });
@@ -308,6 +347,7 @@ export async function stopSending(sessionId?: string): Promise<void> {
       await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => undefined);
     }
   }
+  return stopped;
 }
 
 export async function isSending(): Promise<boolean> {

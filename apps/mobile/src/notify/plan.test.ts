@@ -16,6 +16,7 @@ import {
   RETURN_DUE,
   RETURN_SOON,
   returnReminders,
+  SIGNED_OUT_SHARING,
   updateFromTask,
 } from "@/notify/plan";
 
@@ -328,5 +329,12 @@ describe("followRequestNotice", () => {
       title: "Arjun wants to follow you",
       body: "A Lumiback student. Open Lumiback to approve or decline.",
     });
+  });
+});
+
+test("sharing stopped by a sign-out the student didn't choose says so, and what to do", () => {
+  expect(SIGNED_OUT_SHARING).toEqual({
+    title: "Location sharing stopped",
+    body: "You were signed out of Lumiback, so your location is no longer sent. Sign in again to share it.",
   });
 });

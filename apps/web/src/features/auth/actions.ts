@@ -7,11 +7,19 @@ import { redirect } from "next/navigation";
 import { isDeviceId, signedOutNotice } from "@/features/account/devices";
 import { changePasswordProblem, passwordChangedNotice } from "@/features/account/password";
 import { isLinkToken } from "@/features/auth/link-token";
-import { LINK_RESENT, linkSentPath, resetRequest } from "@/features/auth/reset-request";
+import { LINK_RESENT, linkSent, resetRequest } from "@/features/auth/reset-request";
 import { endTabShare } from "@/features/auth/sign-out-share";
-import { verifyRequest } from "@/features/auth/verify-request";
+import { signInAfterVerify, verifyRequest } from "@/features/auth/verify-request";
 import { ApiError, callBackend, visitorIp } from "@/lib/backend";
-import { accessToken, clearTokens, refreshToken, storeTokens } from "@/lib/session";
+import { fieldErrorState } from "@/lib/field-errors";
+import { safeNext } from "@/lib/safe-next";
+import {
+  accessToken,
+  clearTokens,
+  redirectToSignIn,
+  refreshToken,
+  storeTokens,
+} from "@/lib/session";
 import type { FormState, PasswordLinkInfo, TokenPair } from "@/lib/types";
 
 function text(form: FormData, key: string): string {
@@ -20,7 +28,8 @@ function text(form: FormData, key: string): string {
 }
 
 function failure(error: unknown, fields?: Record<string, string>): FormState {
-  if (error instanceof ApiError) return { error: error.detail, code: error.code, fields };
+  // A validation refusal names its field, and the form marks that input (lib/field-errors.ts).
+  if (error instanceof ApiError) return { ...fieldErrorState(error), code: error.code, fields };
   throw error; // unexpected: let the error boundary handle it
 }
 
@@ -47,19 +56,21 @@ export async function signIn(_: FormState, form: FormData): Promise<FormState> {
       clientIp: await visitorIp(),
     });
   } catch (error) {
-    // 403 is either "Email not verified" (send them to enter their code) or an account the
-    // hostel office turned off, whose message is shown as the backend wrote it.
+    // 403 is either "Email not verified" (the form sends them on to enter their code, handing
+    // the address over in this tab, never in the URL) or an account the hostel office turned
+    // off, whose message is shown as the backend wrote it.
     if (
       error instanceof ApiError &&
       error.status === 403 &&
       error.detail === "Email not verified"
     ) {
-      redirect(`/verify?email=${encodeURIComponent(email)}`);
+      return { error: null, unverified: email, fields: { email } };
     }
     return failure(error, { email });
   }
   await storeTokens(tokens);
-  redirect("/home");
+  // Back to the page that sent them here (an emailed link, a lapsed session), if it's ours.
+  redirect(safeNext(form.get("next")) ?? "/home");
 }
 
 export async function register(_: FormState, form: FormData): Promise<FormState> {
@@ -84,11 +95,14 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
 
 /**
  * The code and the password chosen at sign-up (see verify-request.ts): the inline step after
- * sign-up adds the password it kept; the standalone /verify page asks for it.
+ * sign-up adds the password it kept; the standalone /verify page asks for it. A right code then
+ * signs the student in with that same password and opens Today.
  */
 export async function verifyEmail(_: FormState, form: FormData): Promise<FormState> {
+  // The standalone page's email field keeps what was typed after a refusal.
+  const fields = { email: text(form, "email") };
   const request = verifyRequest(form);
-  if ("error" in request) return { error: request.error };
+  if ("error" in request) return { error: request.error, fields };
   const { body } = request;
   try {
     await callBackend("/auth/verify-email", {
@@ -97,9 +111,22 @@ export async function verifyEmail(_: FormState, form: FormData): Promise<FormSta
       clientIp: await visitorIp(),
     });
   } catch (error) {
-    return failure(error);
+    return failure(error, fields);
   }
-  redirect(`/sign-in?verified=${encodeURIComponent(body.email)}`);
+  // Signed straight in with the password that just matched; if that is refused for now, the
+  // form says the email is verified and offers sign-in (the address stays out of the URL).
+  const clientIp = await visitorIp();
+  const userAgent = await browserAgent();
+  const tokens = await signInAfterVerify(() =>
+    callBackend<TokenPair>("/auth/login", {
+      method: "POST",
+      body: { email: body.email, password: body.password, user_agent: userAgent },
+      clientIp,
+    }),
+  );
+  if (!tokens) return { error: null, verified: body.email };
+  await storeTokens(tokens);
+  redirect("/home");
 }
 
 export async function resendCode(_: FormState, form: FormData): Promise<FormState> {
@@ -142,11 +169,11 @@ export async function deleteAccount(_: FormState, form: FormData): Promise<FormS
   const password = form.get("password");
   if (typeof password !== "string" || !password) return { error: "Enter your password.", fields };
   const token = await accessToken();
-  if (!token) redirect("/sign-in");
+  if (!token) return redirectToSignIn();
   try {
     await callBackend("/auth/delete-account", { method: "POST", token, body: { password } });
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) redirect("/sign-in");
+    if (error instanceof ApiError && error.status === 401) return redirectToSignIn();
     return failure(error, fields);
   }
   await clearTokens();
@@ -156,8 +183,8 @@ export async function deleteAccount(_: FormState, form: FormData): Promise<FormS
 // ---------- signed-in devices (a lost phone) ----------
 
 /** A device action's result failed: a lost session goes to sign in, the rest is shown. */
-function deviceFailure(error: unknown): FormState {
-  if (error instanceof ApiError && error.status === 401) redirect("/sign-in");
+async function deviceFailure(error: unknown): Promise<FormState> {
+  if (error instanceof ApiError && error.status === 401) return redirectToSignIn();
   return failure(error);
 }
 
@@ -168,7 +195,7 @@ export async function signOutDevice(_: FormState, form: FormData): Promise<FormS
   // Only for the message, shown to this same person as text.
   const name = text(form, "device_name").slice(0, 80) || "that device";
   const token = await accessToken();
-  if (!token) redirect("/sign-in");
+  if (!token) return redirectToSignIn();
   try {
     await callBackend(`/auth/devices/${id}`, { method: "DELETE", token });
   } catch (error) {
@@ -185,7 +212,7 @@ export async function signOutDevice(_: FormState, form: FormData): Promise<FormS
 /** Every device except this one. 409: this device signed in before devices were named. */
 export async function signOutOtherDevices(_: FormState): Promise<FormState> {
   const token = await accessToken();
-  if (!token) redirect("/sign-in");
+  if (!token) return redirectToSignIn();
   let count: number;
   try {
     ({ signed_out: count } = await callBackend<{ signed_out: number }>(
@@ -214,7 +241,7 @@ export async function changePassword(_: FormState, form: FormData): Promise<Form
   const problem = changePasswordProblem(current, password, form.get("confirm"));
   if (problem) return { error: problem };
   const token = await accessToken();
-  if (!token) redirect("/sign-in");
+  if (!token) return redirectToSignIn();
   let result: { signed_out: number; still_signed_in: boolean };
   try {
     result = await callBackend("/auth/change-password", {
@@ -246,7 +273,7 @@ export async function requestPasswordReset(_: FormState, form: FormData): Promis
   } catch (error) {
     return failure(error, { email: request.email });
   }
-  redirect(linkSentPath(request.email));
+  return linkSent(request.email);
 }
 
 /** "Send a new link" on the sent page: stays on the page and says what happened. */

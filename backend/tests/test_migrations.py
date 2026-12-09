@@ -44,6 +44,25 @@ def test_downgrade_to_base_and_back(migrated_engine, test_db_url):
     assert set(Base.metadata.tables) <= set(inspect(migrated_engine).get_table_names())
 
 
+def test_0040_drops_the_old_reset_codes_and_its_downgrade_brings_the_table_back(
+    migrated_engine, test_db_url
+):
+    """Forgot password sends a link since 0039; 0040 drops the unused reset-code table (owner
+    2026-12-07). A downgrade recreates it empty, still closed to Supabase's Data API."""
+    assert "password_resets" not in inspect(migrated_engine).get_table_names()
+    cfg = alembic_config(test_db_url)
+    command.downgrade(cfg, "0039")
+    try:
+        with migrated_engine.connect() as conn:
+            rls = conn.execute(
+                text("SELECT relrowsecurity FROM pg_class WHERE relname = 'password_resets'")
+            ).scalar_one()
+        assert rls is True
+    finally:
+        command.upgrade(cfg, "head")
+    assert "password_resets" not in inspect(migrated_engine).get_table_names()
+
+
 def test_0030_quiets_open_escalations_and_moves_staff_out_of_hostels(migrated_engine, test_db_url):
     """Escalations open before the follow-up existed don't all re-alert or hand over in the
     first sweep; staff live in no hostel (promotion clears it, owner 2026-11-08)."""
