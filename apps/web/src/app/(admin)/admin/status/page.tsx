@@ -7,7 +7,13 @@ import { AnnounceForm } from "@/features/developer/components/AnnounceForm";
 import { ApiError, callBackend } from "@/lib/backend";
 import { CURRENT } from "@/lib/changelog";
 import { requireDeveloper } from "@/lib/session";
-import { commitOf, migrationLine, shortCommit, type ApiStatus } from "@/lib/status";
+import {
+  commitOf,
+  migrationLine,
+  shortCommit,
+  undeliveredLine,
+  type ApiStatus,
+} from "@/lib/status";
 
 export const metadata: Metadata = { title: "Status" };
 
@@ -55,6 +61,11 @@ export default async function StatusPage(): Promise<ReactNode> {
               </span>
             </Fact>
             <Fact term="Server time">{formatWhen(api.server_time)}</Fact>
+            <Fact term="Alerts and notices not delivered (7 days)">
+              <span className={api.undelivered_alerts ? "font-bold text-danger" : "text-ink"}>
+                {undeliveredLine(api.undelivered_alerts)}
+              </span>
+            </Fact>
           </dl>
         )}
       </Facts>

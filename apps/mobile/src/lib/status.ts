@@ -16,6 +16,15 @@ export interface ApiStatus {
     up_to_date: boolean;
   };
   server_time: string;
+  /** Alerts and notices given up on after every retry (kept 7 days); null when uncountable.
+   * Optional: an older API build doesn't send it. */
+  undelivered_alerts?: number | null;
+}
+
+function undelivered(count: number | null | undefined): string {
+  if (count === null || count === undefined) return "Unknown";
+  if (count === 0) return "None";
+  return `${count} ${count === 1 ? "alert or notice" : "alerts or notices"} given up on`;
 }
 
 export interface AppFacts {
@@ -67,5 +76,6 @@ export function apiStatusRows(status: ApiStatus, formatWhen: (iso: string) => st
     ["Database", status.database.reachable ? "Reachable" : "Didn't answer"],
     ["Migration", migration(status.database)],
     ["Server time", formatWhen(status.server_time)],
+    ["Not delivered", undelivered(status.undelivered_alerts)],
   ];
 }

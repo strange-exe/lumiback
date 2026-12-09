@@ -7,6 +7,7 @@ const status = (over: Partial<ApiStatus["database"]> = {}, commit: string | null
     commit,
     database: { reachable: true, revision: HEAD, head: HEAD, up_to_date: true, ...over },
     server_time: "2026-11-07T16:30:00Z",
+    undelivered_alerts: 0,
   }) satisfies ApiStatus;
 
 const day = (iso: string) => `day(${iso})`;
@@ -61,7 +62,13 @@ test("the API: version, commit, database and migration in words", () => {
     ["Database", "Reachable"],
     ["Migration", "Up to date (0028)"],
     ["Server time", "day(2026-11-07T16:30:00Z)"],
+    ["Not delivered", "None"],
   ]);
+  const lost = (n: number | null) =>
+    Object.fromEntries(apiStatusRows({ ...status(), undelivered_alerts: n }, day))["Not delivered"];
+  expect(lost(2)).toBe("2 alerts or notices given up on");
+  expect(lost(1)).toBe("1 alert or notice given up on");
+  expect(lost(null)).toBe("Unknown");
   const rows = Object.fromEntries(
     apiStatusRows(status({ revision: "0027", up_to_date: false }, "not a sha"), day),
   );

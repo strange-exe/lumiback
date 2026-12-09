@@ -15,6 +15,14 @@ export interface ApiStatus {
   commit: string | null;
   database: DatabaseStatus;
   server_time: string;
+  /** Alerts and notices given up on after every retry, kept 7 days; null when uncountable. */
+  undelivered_alerts?: number | null;
+}
+
+/** The undelivered count in words; an API without the field (older build) is Unknown too. */
+export function undeliveredLine(count: number | null | undefined): string {
+  if (count === null || count === undefined) return "Unknown: the API couldn't count them";
+  return count === 0 ? "None" : `${count} given up on after every retry`;
 }
 
 /** A deployed commit (Render's RENDER_GIT_COMMIT) only if it's a hex SHA; anything else: null. */

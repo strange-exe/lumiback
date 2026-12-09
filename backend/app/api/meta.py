@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, SessionDep, SettingsDep
 from app.models import UserRole
+from app.services import outbox
 
 router = APIRouter(prefix="/meta", tags=["meta"])
 
@@ -38,6 +39,9 @@ class StatusOut(BaseModel):
     commit: str | None
     database: DatabaseStatus
     server_time: datetime
+    # Alerts and notices of every kind given up on after every retry and still kept
+    # (services/outbox.py KEEP_DONE); None when the database can't be read.
+    undelivered_alerts: int | None
 
 
 @cache
@@ -68,12 +72,19 @@ async def meta_status(
     if user.role != UserRole.DEVELOPER:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail=DEVELOPERS)
     head = migration_head()
+    undelivered = None
     try:
         async with asyncio.timeout(REVISION_TIMEOUT_SECONDS):
             revision = await read_revision(session)
-        reachable = True
+            reachable = True
+            # Its own try: the outbox table out of step with the code (a migration mismatch,
+            # what this panel diagnoses) must not hide the revision.
+            try:
+                undelivered = await outbox.undelivered_count(session)
+            except Exception:
+                await session.rollback()
     except Exception:  # unreachable or timed out; the reason is never passed on
-        revision, reachable = None, False
+        revision, reachable, undelivered = None, False, None
     return StatusOut(
         api_version=request.app.version,
         commit=settings.render_git_commit,
@@ -84,4 +95,5 @@ async def meta_status(
             up_to_date=reachable and revision is not None and revision == head,
         ),
         server_time=datetime.now(UTC),
+        undelivered_alerts=undelivered,
     )

@@ -5,8 +5,10 @@ server with `--loop asyncio:SelectorEventLoop`. Linux (production) is unaffected
 """
 
 from collections.abc import AsyncIterator
+from typing import Any
 
 from fastapi import Request
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -26,11 +28,40 @@ from sqlalchemy.ext.asyncio import (
 REQUEST_POOL = {"pool_size": 5, "max_overflow": 3}
 LIMITER_POOL = {"pool_size": 2, "max_overflow": 0}
 
+# With 10 connections in all, a few hung queries or forgotten transactions would stop
+# sign-in and the sweep. So each connection, when opened: no statement runs longer than
+# STATEMENT_TIMEOUT (long reports ask for more, `allow_long_queries`), and a transaction left
+# idle longer than IDLE_TRANSACTION_TIMEOUT is ended by the server. The idle limit is above
+# the longest outside call a request may make while its transaction is open (a push send
+# is ~33 s at worst, push.py). Set with SET, not startup options, which a pooler in front
+# may not pass on.
+STATEMENT_TIMEOUT = "15s"
+IDLE_TRANSACTION_TIMEOUT = "60s"
+LONG_STATEMENT_TIMEOUT = "60s"
+
+
+def _set_timeouts(dbapi_connection: Any, _record: Any) -> None:
+    cursor = dbapi_connection.cursor()
+    cursor.execute(f"SET statement_timeout = '{STATEMENT_TIMEOUT}'")
+    cursor.execute(f"SET idle_in_transaction_session_timeout = '{IDLE_TRANSACTION_TIMEOUT}'")
+    cursor.close()
+    # Outside autocommit the SETs opened a transaction: the pool rolls a connection back when
+    # it is returned, which would undo them.
+    dbapi_connection.commit()
+
 
 def make_engine(url: str, *, pool_size: int, max_overflow: int) -> AsyncEngine:
-    return create_async_engine(
+    engine = create_async_engine(
         url, pool_size=pool_size, max_overflow=max_overflow, pool_pre_ping=True
     )
+    event.listen(engine.sync_engine, "connect", _set_timeouts)
+    return engine
+
+
+async def allow_long_queries(session: AsyncSession) -> None:
+    """LONG_STATEMENT_TIMEOUT for the rest of this session's transaction only (exports and
+    reports over a long range)."""
+    await session.execute(text(f"SET LOCAL statement_timeout = '{LONG_STATEMENT_TIMEOUT}'"))
 
 
 def make_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

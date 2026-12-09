@@ -11,7 +11,7 @@ Migrations use psycopg's sync mode, which works on every platform/event loop.
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import create_engine, pool, text
 
 from app.config import TestDbSettings, load_settings
 from app.models import Base
@@ -42,11 +42,18 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+# A migration waiting for a table lock (behind a long transaction of the running API) would
+# make every query queued behind it wait too: the API would freeze. Past this, it fails
+# instead (the deploy fails and the running API keeps serving), and can simply be run again.
+LOCK_TIMEOUT = "5s"
+
+
 def run_migrations_online() -> None:
     engine = create_engine(resolve_url(), poolclass=pool.NullPool)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
         with context.begin_transaction():
+            connection.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
             context.run_migrations()
     engine.dispose()
 

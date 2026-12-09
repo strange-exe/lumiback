@@ -41,11 +41,18 @@ from app.db import LIMITER_POOL, REQUEST_POOL, make_engine, make_sessionmaker
 from app.email import make_mailer
 from app.email_templates import set_logo, set_reply_to
 from app.jobs import expiry
+from app.middleware import (
+    REQUEST_ID_HEADER,
+    BodyLimit,
+    RequestIdFilter,
+    ResponseHeaders,
+    request_id,
+)
 from app.push import make_push_sender
 from app.realtime import Hub
 from app.security.breached import make_breach_checker
 from app.security.rate_limit import RateLimiter
-from app.services import leaving
+from app.services import error_reports, leaving
 
 HEALTH_CACHE_SECONDS = 5.0
 HEALTH_DB_TIMEOUT_SECONDS = 3.0  # the longest /health waits for the database's answer
@@ -68,13 +75,17 @@ def configure_logging() -> None:
     uvicorn configures only its own loggers, so without this every `app.*` line went to
     Python's last-resort handler, which drops anything below WARNING. Idempotent: one
     handler however many apps are created (tests make many). Records still propagate, so
-    pytest's caplog sees them.
+    pytest's caplog sees them. Each line names its request ("-" outside one), the id the
+    response carried as X-Request-ID (app/middleware.py).
     """
     log = logging.getLogger("app")
     log.setLevel(logging.INFO)
     if not any(getattr(h, "_lumiback", False) for h in log.handlers):
         handler = logging.StreamHandler(sys.stderr)
-        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        handler.addFilter(RequestIdFilter())
+        handler.setFormatter(
+            logging.Formatter("%(levelname)s %(name)s [%(request_id)s]: %(message)s")
+        )
         handler._lumiback = True  # type: ignore[attr-defined]
         log.addHandler(handler)
 
@@ -149,15 +160,51 @@ def create_app(settings: Settings | None = None, *, start_jobs: bool = True) -> 
     app.state.health_lock = asyncio.Lock()
     app.state.health_db_timeout = HEALTH_DB_TIMEOUT_SECONDS
 
+    # Added innermost first: a request meets ResponseHeaders, then CORS, then BodyLimit (so a
+    # 413 still carries CORS headers a browser can read).
+    app.add_middleware(BodyLimit)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_credentials=True,
+        # No cookies: every client sends its token as a header (and the kiosk X-Kiosk-Token).
+        allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         # X-Kiosk-Token: gate kiosks call /kiosk/qr straight from the browser. X-View-As-Role:
         # a developer's read-only view of another role's screens (api/deps.py).
         allow_headers=["Authorization", "Content-Type", "X-Kiosk-Token", "X-View-As-Role"],
+        expose_headers=[REQUEST_ID_HEADER],
     )
+    app.add_middleware(ResponseHeaders)
+
+    @app.exception_handler(Exception)
+    async def server_error(request: Request, exc: Exception) -> JSONResponse:
+        """Any error no route handled: JSON with the request id the person can quote, and a
+        "server" group on the developer's Errors page (type, route template and our own
+        frames only). Starlette runs this outside every middleware and then re-raises, so the
+        server still logs the traceback; the headers ResponseHeaders and CORS would add are set
+        here, so a cross-origin caller (the gate kiosk) can read the body and the request id."""
+        rid = getattr(request.state, "request_id", None) or request_id.get()
+        route = getattr(request.scope.get("route"), "path", None)
+        # No route: a fixed label, never the client's method (server groups have no cap).
+        label = f"{request.method} {route}" if route else "unmatched route"
+        await error_reports.record_server(request.app.state.sessionmaker, exc, label)
+        headers = {
+            REQUEST_ID_HEADER: rid,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        }
+        origin = request.headers.get("origin")
+        if origin in settings.cors_origins:
+            headers |= {
+                "Access-Control-Allow-Origin": origin,
+                "Access-Control-Expose-Headers": REQUEST_ID_HEADER,
+                "Vary": "Origin",
+            }
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Something went wrong", "request_id": rid},
+            headers=headers,
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:

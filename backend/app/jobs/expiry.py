@@ -141,7 +141,11 @@ class SweepHealth:
 
 
 async def _error_upkeep(
-    session: AsyncSession, now: datetime, digest_to: str | None, web_url: str
+    sessionmaker: async_sessionmaker[AsyncSession],
+    session: AsyncSession,
+    now: datetime,
+    digest_to: str | None,
+    web_url: str,
 ) -> tuple[int, int | None]:
     """Error reports: kept 30 days after the error was last seen; the day's digest (once per
     IST day, only with errors to report) goes out through the outbox. In a savepoint of its
@@ -151,8 +155,9 @@ async def _error_upkeep(
         async with session.begin_nested():
             old = await error_reports.delete_old(session, now)
             digest = await error_reports.queue_digest(session, now, digest_to, web_url)
-    except Exception:
+    except Exception as e:
         logger.exception("error report upkeep failed")  # tried again next sweep
+        await error_reports.record_server(sessionmaker, e, "sweep: error report upkeep")
         return 0, None
     return old, digest
 
@@ -322,7 +327,7 @@ async def sweep(
             )
         )
         old_alerts = await outbox.delete_old(session)
-        old_errors, digest = await _error_upkeep(session, now, digest_to, web_url)
+        old_errors, digest = await _error_upkeep(sessionmaker, session, now, digest_to, web_url)
         await session.commit()
 
     closed_tabs += left_tabs  # one count of closed tabs, however they ended
@@ -333,15 +338,17 @@ async def sweep(
             await safe_return.send(mailer, email)
     try:  # this sweep's alerts, and earlier ones waiting for a retry
         delivered = await outbox.deliver(sessionmaker, push, mailer)
-    except Exception:
+    except Exception as e:
         logger.exception("alert delivery failed")  # the rows stay for the next sweep
+        await error_reports.record_server(sessionmaker, e, "sweep: alert delivery")
         delivered = outbox.Delivery()
     receipts = ReceiptCheck()
     if push is not None:
         try:  # last: the alerts above matter more than confirming earlier pushes
             receipts = await check_receipts(sessionmaker, push, now)
-        except Exception:
+        except Exception as e:
             logger.exception("push receipt check failed")  # tickets stay for the next sweep
+            await error_reports.record_server(sessionmaker, e, "sweep: push receipts")
     return SweepResult(
         expired,
         closed_tabs,
@@ -407,7 +414,8 @@ async def run_forever(
                 )
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as e:
             # Keep sweeping: a transient DB error must not stop expiry housekeeping for good.
             logger.exception("expiry sweep failed")
+            await error_reports.record_server(sessionmaker, e, "sweep")
         await asyncio.sleep(interval)

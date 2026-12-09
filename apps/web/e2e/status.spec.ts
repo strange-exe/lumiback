@@ -43,6 +43,9 @@ test("a developer sees the API, database and website status", async ({ browser }
     await expect(api).toContainText("Up to date");
     expect(HEAD).toBeDefined();
     await expect(api).toContainText(`Up to date (${HEAD})`);
+    // Given-up alerts are counted here, never left only in the raw JSON.
+    await expect(api).toContainText("Alerts and notices not delivered (7 days)");
+    await expect(api).not.toContainText("Unknown: the API couldn't count them");
 
     const web = page.getByRole("region", { name: "Website" });
     await expect(web.getByText(changelog[0]!.version, { exact: true })).toBeVisible();

@@ -26,7 +26,7 @@ from tests.test_view_as import DEVELOPERS_ONLY, HEADER, ROLES, make_developer
 PATH = "/meta/status"
 DEVELOPERS = "Developers only"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
-KEYS = {"api_version", "commit", "database", "server_time"}
+KEYS = {"api_version", "commit", "database", "server_time", "undelivered_alerts"}
 DATABASE_KEYS = {"reachable", "revision", "head", "up_to_date"}
 
 
@@ -183,7 +183,29 @@ def test_an_unreachable_database_is_reported_not_raised(client, dev, monkeypatch
         "head": expected_head(),
         "up_to_date": False,
     }
+    assert r.json()["undelivered_alerts"] is None
     assert "db.internal" not in r.text  # the error itself is never passed on
+
+
+def test_a_failing_outbox_count_keeps_the_revision(client, dev, monkeypatch):
+    """The outbox table out of step with the code (a migration mismatch, what this panel
+    diagnoses) must not hide the revision or call the database unreachable."""
+
+    async def broken(_session):
+        raise RuntimeError("relation alert_outbox has no column failed_at")
+
+    monkeypatch.setattr(meta.outbox, "undelivered_count", broken)
+    r = client.get(PATH, headers=dev[1])
+    assert r.status_code == 200
+    head = expected_head()
+    assert r.json()["database"] == {
+        "reachable": True,
+        "revision": head,
+        "head": head,
+        "up_to_date": True,
+    }
+    assert r.json()["undelivered_alerts"] is None
+    assert "failed_at" not in r.text
 
 
 def test_the_expected_head_comes_from_the_migration_scripts():

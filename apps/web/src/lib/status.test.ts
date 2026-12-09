@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { commitOf, migrationLine, shortCommit } from "./status.ts";
+import { commitOf, migrationLine, shortCommit, undeliveredLine } from "./status.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
@@ -42,4 +42,13 @@ test("the migration line says in words whether the database is current", () => {
     migrationLine({ ...db, revision: null, up_to_date: false }),
     "Not migrated: the database has no revision (the code expects 0028)",
   );
+});
+
+test("undelivered alerts read as a count, or Unknown when the API couldn't count them", () => {
+  assert.equal(undeliveredLine(0), "None");
+  assert.equal(undeliveredLine(1), "1 given up on after every retry");
+  assert.equal(undeliveredLine(3), "3 given up on after every retry");
+  assert.equal(undeliveredLine(null), "Unknown: the API couldn't count them");
+  // An API from before the field: not "undefined".
+  assert.equal(undeliveredLine(undefined), "Unknown: the API couldn't count them");
 });

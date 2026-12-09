@@ -769,14 +769,17 @@ export interface Report {
   weeks: ReportWeek[];
 }
 
-/** One group of the same error from the website or the app (GET /errors, developers). */
+/**
+ * One group of the same error from the website, the app or the API itself ("server": a crash
+ * or a failed sweep step; GET /errors, developers).
+ */
 export interface ErrorGroup {
   id: number;
   message: string;
   top_frame: string | null;
   stack: string | null;
   route: string | null;
-  platform: "web" | "android" | "ios";
+  platform: "web" | "android" | "ios" | "server";
   app_version: string | null;
   count: number;
   first_seen_at: string;

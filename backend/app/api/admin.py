@@ -29,6 +29,7 @@ from app.api.deps import (
     enforce,
 )
 from app.config import Settings
+from app.db import allow_long_queries
 from app.models import (
     AdminAudit,
     Announcement,
@@ -189,6 +190,7 @@ async def outings_csv(
     # Dates at the ends of the calendar overflow when converted to IST instants (a 500).
     if start.year < 2000 or end.year > 2999:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Choose real dates")
+    await allow_long_queries(session)
     body = await svc.outings_csv(session, staff, start, end)
     return Response(
         content=body,
@@ -237,6 +239,7 @@ async def report(
     Every hostel for admins, head wardens and developers; a warden's own for a warden."""
     first, last = report_range(start, end)
     response.headers.update(NO_STORE)
+    await allow_long_queries(session)
     return await reports.build(session, staff, first, last)
 
 
@@ -245,6 +248,7 @@ async def report_csv(
     staff: StaffUser, session: SessionDep, start: ReportFrom = None, end: ReportTo = None
 ) -> Response:
     first, last = report_range(start, end)
+    await allow_long_queries(session)
     body = reports.to_csv(await reports.build(session, staff, first, last))
     return Response(
         content=body,
