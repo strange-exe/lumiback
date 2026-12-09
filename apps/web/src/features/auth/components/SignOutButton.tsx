@@ -3,6 +3,7 @@
 import { useTransition, type FormEvent, type ReactNode } from "react";
 
 import { signOut } from "@/features/auth/actions";
+import { clearHandoffs } from "@/features/auth/email-handoff";
 import { useShare } from "@/features/share/ShareProvider";
 
 /**
@@ -19,6 +20,7 @@ export function SignOutButton({ className }: { className: string }): ReactNode {
   const onSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (pending) return;
+    clearHandoffs(window.sessionStorage); // no address left in this tab for the next person
     startTransition(async () => {
       await beforeSignOut().catch(() => undefined);
       await signOut();

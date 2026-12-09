@@ -10,6 +10,7 @@ import {
   REFRESH_MAX_AGE,
 } from "@/lib/cookies";
 import { whenRefreshUnavailable } from "@/lib/refresh-policy";
+import { PATH_HEADER, requestPath } from "@/lib/safe-next";
 import type { TokenPair } from "@/lib/types";
 
 /**
@@ -74,16 +75,22 @@ function cookieHeader(request: NextRequest, overrides: Record<string, string | n
 }
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
+  // The page asked for, so a redirect to sign in can come back here (lib/safe-next.ts). Always
+  // overwritten, so a browser can't supply its own (and the value is checked again on use).
+  const headers = new Headers(request.headers);
+  headers.set(PATH_HEADER, requestPath(request.nextUrl));
+  const passOn = (): NextResponse => NextResponse.next({ request: { headers } });
+
   const access = request.cookies.get(ACCESS_COOKIE)?.value;
   const refresh = request.cookies.get(REFRESH_COOKIE)?.value;
-  if (access || !refresh) return NextResponse.next();
+  if (access || !refresh) return passOn();
 
   const clientIp = clientIpFrom(request.headers, IP_TRUST);
   const outcome = await refreshOnce(refresh, clientIp);
   // The backend is down for a moment: keep the refresh cookie instead of signing the person out.
   // A page goes on without an access token; an API call is told to try again (see the policy).
   if (outcome.kind === "unavailable") {
-    if (whenRefreshUnavailable(request.nextUrl.pathname) === "continue") return NextResponse.next();
+    if (whenRefreshUnavailable(request.nextUrl.pathname) === "continue") return passOn();
     return NextResponse.json(
       { detail: "The server is starting up. Try again in a moment." },
       { status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store" } },
@@ -92,7 +99,6 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const tokens = outcome.kind === "ok" ? outcome.tokens : null;
 
   // Downstream pages and actions must see the updated cookies on THIS request...
-  const headers = new Headers(request.headers);
   headers.set(
     "cookie",
     cookieHeader(request, {
@@ -100,7 +106,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       [REFRESH_COOKIE]: tokens?.refresh_token ?? null,
     }),
   );
-  const response = NextResponse.next({ request: { headers } });
+  const response = passOn();
 
   // ...and the browser must store them for the next one.
   if (tokens) {

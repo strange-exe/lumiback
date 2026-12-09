@@ -1,18 +1,16 @@
-"""Changing a password while signed in, and the sweep of old reset codes.
+"""Changing a password while signed in.
 
 Forgot password no longer lives here: since 2026-12-04 it emails a one-time link
 (account_links, purpose FORGOT) instead of a 6-digit code (audit run-19: anyone who knew an
-address could use up its code's tries). The password_resets table gets no new rows; the
-sweep empties it until a later migration drops it.
+address could use up its code's tries). Migration 0040 dropped the old codes' table.
 """
 
 import uuid
-from datetime import datetime
 
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AccountLink, PasswordReset, User
+from app.models import AccountLink, User
 from app.security.breached import BREACHED, BreachChecker
 from app.security.passwords import hash_password_async, password_problem, verify_password_async
 from app.services.refresh_tokens import is_live, lock_user, sign_out_all_but
@@ -74,12 +72,6 @@ async def change(
     user = fresh
     signed_out = await sign_out_all_but(session, user.id, keep)
     user.password_hash = new_hash
-    await session.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
     await session.execute(delete(AccountLink).where(AccountLink.user_id == user.id))
     await session.commit()
     return signed_out
-
-
-async def delete_expired(session: AsyncSession, now: datetime) -> int:
-    result = await session.execute(delete(PasswordReset).where(PasswordReset.expires_at < now))
-    return result.rowcount

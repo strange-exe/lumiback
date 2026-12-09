@@ -1,50 +1,110 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, type ReactNode } from "react";
 
 import { Field, FormError } from "@/components/ui/Field";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
+import { useFocusInvalid } from "@/components/ui/use-focus-invalid";
 import { resendCode, verifyEmail } from "@/features/auth/actions";
+import { forgetWhenDone, handEmail, takeEmail } from "@/features/auth/email-handoff";
 import { cooldownText } from "@/features/auth/resend-cooldown";
 import { useResendCooldown } from "@/features/auth/use-resend-cooldown";
 import { SIGN_UP_AGAIN_CODES, verifyErrorText } from "@/features/auth/verify-request";
+import { formLevelError } from "@/lib/field-errors";
 import type { FormState } from "@/lib/types";
 
 const INITIAL: FormState = { error: null };
 
-interface VerifyFormProps {
-  email: string;
-  /**
-   * The password just typed into the sign-up form, kept in memory only: it goes with the code
-   * and is never put into the page. Without it (this page opened on its own, a reload, signing
-   * in to an unverified address) the form asks for it.
-   */
-  password?: string | null;
-  /** The step after sign-up: back to the filled-in form. Otherwise a link to /register. */
-  onSignUpAgain?: () => void;
-}
+const LINK =
+  "inline-flex min-h-11 items-center self-start font-bold text-accent underline-offset-4 hover:underline";
+
+type VerifyFormProps =
+  | {
+      /** The step after sign-up: the address and the password just typed are both known. */
+      email: string;
+      /**
+       * The password just typed into the sign-up form, kept in memory only: it goes with the
+       * code and is never put into the page.
+       */
+      password: string | null;
+      /** Back to the filled-in sign-up form. */
+      onSignUpAgain: () => void;
+    }
+  | {
+      /**
+       * The standalone /verify page (a reload, or signing in to an unverified address): it asks
+       * for the email (filled in from this tab when it was handed over), the code and the
+       * password chosen at sign-up.
+       */
+      email?: undefined;
+      password?: undefined;
+      onSignUpAgain?: undefined;
+    };
 
 export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps): ReactNode {
   // With a kept password the action adds it (a client wrapper); without one the Server Action
   // is the form's own, so the standalone page also works before (or without) its scripts.
+  // The step after sign-up handed its address to this tab for a reload (RegisterForm); once the
+  // email is verified that copy is forgotten, so it doesn't outlive the sign-up.
   const [state, action] = useActionState<FormState, FormData>(
     password
       ? (previous, form) => {
           form.set("password", password);
-          return verifyEmail(previous, form);
+          return forgetWhenDone(
+            () => verifyEmail(previous, form),
+            (next) => Boolean(next.verified),
+            () => takeEmail(window.sessionStorage, "verify"),
+          );
         }
       : verifyEmail,
     INITIAL,
   );
-  const [resent, resend] = useActionState(resendCode, INITIAL);
+  const form = useRef<HTMLFormElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  // "Send a new code" is a second button in the same form, with the Server Action as its own
+  // formAction: it sends the email field above it, also before (or without) the page's scripts.
+  const [resent, resend] = useActionState<FormState, FormData>(resendCode, INITIAL);
   const wait = useResendCooldown(resent, INITIAL);
+  useFocusInvalid(form, state.fieldErrors);
+  useEffect(() => {
+    if (email) return;
+    const handed = takeEmail(window.sessionStorage, "verify");
+    if (handed && emailInput.current && !emailInput.current.value) {
+      emailInput.current.value = handed;
+    }
+  }, [email]);
+
+  if (state.verified) return <VerifiedPanel email={state.verified} />;
+
+  const keptPassword = Boolean(password);
   const startAgain = state.code != null && SIGN_UP_AGAIN_CODES.has(state.code);
+  const invalid = state.fieldErrors;
+  // The step after sign-up hides its email, and shows no password field when it kept one.
+  const fields = [...(email ? [] : ["email"]), "code", ...(keptPassword ? [] : ["password"])];
+  const shown = verifyErrorText(formLevelError(state, fields), state.code, keptPassword);
   return (
     <div className="flex flex-col gap-6">
-      <form action={action} className="flex flex-col gap-4" noValidate>
-        <input type="hidden" name="email" value={email} />
+      <form ref={form} action={action} className="flex flex-col gap-4" noValidate>
+        {email ? (
+          <input type="hidden" name="email" value={email} />
+        ) : (
+          // A visible username field (not a hidden one), so a password manager files the
+          // password below under the right account.
+          <Field
+            ref={emailInput}
+            label="University email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            inputMode="email"
+            placeholder="student_id@geu.ac.in"
+            defaultValue={state.fields?.email}
+            error={invalid?.email}
+            required
+          />
+        )}
         <Field
           label="6-digit code"
           name="code"
@@ -54,51 +114,81 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
           maxLength={6}
           placeholder="482915"
           className="tracking-[0.4em]"
+          error={invalid?.code}
           required
         />
-        {password ? null : (
+        {keptPassword ? null : (
           <PasswordField
             label="Password"
             name="password"
             autoComplete="current-password"
             hint="The one you chose when you signed up."
+            error={invalid?.password}
             required
           />
         )}
-        <FormError message={verifyErrorText(state.error, state.code, Boolean(password))} />
+        <FormError message={shown} />
         {startAgain &&
           (onSignUpAgain ? (
-            <button
-              type="button"
-              onClick={onSignUpAgain}
-              className="min-h-11 self-start font-bold text-accent underline-offset-4 hover:underline"
-            >
+            <button type="button" onClick={onSignUpAgain} className={LINK}>
               Sign up again
             </button>
           ) : (
-            <Link
-              href="/register"
-              className="inline-flex min-h-11 items-center self-start font-bold text-accent underline-offset-4 hover:underline"
-            >
+            <Link href="/register" className={LINK}>
               Sign up again
             </Link>
           ))}
-        <SubmitButton pendingLabel="Checking…">Verify email</SubmitButton>
-      </form>
-      <form action={resend} className="flex flex-col items-center gap-1">
-        <input type="hidden" name="email" value={email} />
-        <SubmitButton variant="quiet" pendingLabel="Sending…" blocked={wait > 0}>
-          Send a new code
+        {/* First in the form, so Enter in a field verifies rather than resends. */}
+        <SubmitButton formAction={action} pendingLabel="Checking…">
+          Verify email
         </SubmitButton>
-        <p
-          role="status"
-          className={`min-h-5 text-center text-sm ${resent.error ? "font-bold text-danger" : "text-muted"}`}
-        >
-          {resent.error ?? resent.notice ?? ""}
-        </p>
-        {/* Not a live region: it changes every second. */}
-        <p className="min-h-5 text-sm text-muted">{cooldownText(wait)}</p>
+        <div className="mt-2 flex flex-col items-center gap-1">
+          <SubmitButton
+            formAction={resend}
+            variant="quiet"
+            blocked={wait > 0}
+            pendingLabel="Sending…"
+          >
+            Send a new code
+          </SubmitButton>
+          <p
+            role="status"
+            className={`min-h-5 text-center text-sm ${resent.error ? "font-bold text-danger" : "text-muted"}`}
+          >
+            {resent.error ?? resent.notice ?? ""}
+          </p>
+          {/* Not a live region: it changes every second. */}
+          <p className="min-h-5 text-sm text-muted">{cooldownText(wait)}</p>
+        </div>
       </form>
+    </div>
+  );
+}
+
+/**
+ * The code was right, so the account exists, but signing straight in was refused for now (a
+ * busy server, a rate limit). Sign-in gets the address through this tab, not the URL.
+ */
+function VerifiedPanel({ email }: { email: string }): ReactNode {
+  const done = useRef<HTMLParagraphElement>(null);
+  useEffect(() => done.current?.focus(), []);
+  return (
+    <div className="flex flex-col gap-4">
+      <p
+        ref={done}
+        tabIndex={-1}
+        role="status"
+        className="rounded-control bg-good-soft px-4 py-3 text-ink focus:outline-none"
+      >
+        Email verified. Sign in to continue.
+      </p>
+      <Link
+        href="/sign-in?verified=1"
+        onClick={() => handEmail(window.sessionStorage, "sign-in", email)}
+        className="press flex min-h-12 items-center justify-center rounded-control bg-accent px-5 font-bold text-on-accent hover:brightness-105"
+      >
+        Sign in
+      </Link>
     </div>
   );
 }

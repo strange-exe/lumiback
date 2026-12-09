@@ -8,6 +8,7 @@ import {
   EMPTY_PERSON,
   personBody,
   personFields,
+  SIGNED_OUT_BY_SERVER,
   signInRefusal,
   turnCopy,
 } from "@/lib/accounts";
@@ -329,6 +330,16 @@ describe("personBody", () => {
   });
 });
 
+test("a sign-out the student didn't choose names the usual causes, never as the full list", () => {
+  // Others exist (a refresh token reused after a lost answer ends the login; the account was
+  // deleted on the website): "can happen" keeps the list from claiming one of these four.
+  expect(SIGNED_OUT_BY_SERVER).toBe(
+    "You were signed out. This can happen when your password changes, this phone is signed " +
+      "out from another device, your account is turned off, or the sign-in expires. Sign in " +
+      "again.",
+  );
+});
+
 describe("signInRefusal", () => {
   it("sends only an unverified email to the code screen", () => {
     expect(signInRefusal(403, "Email not verified")).toEqual({ verify: true });
@@ -356,9 +367,9 @@ describe("signInRefusal", () => {
   });
 
   it("a network-wide limit is only a message: a reset wouldn't lift it", () => {
-    expect(signInRefusal(429, "Too many attempts. Try again later.")).toEqual({
+    expect(signInRefusal(429, "Too many attempts. Try again in 15 minutes.")).toEqual({
       verify: false,
-      message: "Too many attempts. Try again later.",
+      message: "Too many attempts. Try again in 15 minutes.",
     });
   });
 });
