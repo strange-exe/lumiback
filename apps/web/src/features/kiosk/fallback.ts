@@ -3,7 +3,7 @@
  * can load it.
  */
 
-/** The website students can check out on without the app (also named beside the code). */
+/** The website students can check out or back in on without the app (also beside the code). */
 export const SITE = "lumiback.abhinesh.codes";
 
 type KioskViewKind = "starting" | "no-token" | "replaced" | "off" | "quiet" | "code" | "offline";
@@ -13,5 +13,5 @@ type KioskViewKind = "starting" | "no-token" | "replaced" | "off" | "quiet" | "c
  * in quiet hours the gate is closed on purpose). */
 export function studentFallback(kind: KioskViewKind): string | null {
   if (kind !== "offline" && kind !== "off") return null;
-  return `Can't scan right now? Check out in the Lumiback app or on ${SITE}.`;
+  return `Can't scan right now? Check out or back in on the Lumiback app or on ${SITE}.`;
 }

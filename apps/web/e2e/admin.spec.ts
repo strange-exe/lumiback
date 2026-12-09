@@ -208,7 +208,7 @@ test.describe("gate kiosk", () => {
     await expect(page.getByRole("heading", { name: /^Reconnecting/ })).toBeVisible();
     await expect(
       page.getByText(
-        "Can't scan right now? Check out in the Lumiback app or on lumiback.abhinesh.codes.",
+        "Can't scan right now? Check out or back in on the Lumiback app or on lumiback.abhinesh.codes.",
       ),
     ).toBeVisible();
     await expect(page.getByText(/Check the tablet's Wi-Fi/)).toBeVisible();
@@ -350,9 +350,9 @@ test.describe("as an admin", () => {
     await expect(
       kiosk.page.getByRole("heading", { name: "South Gate is switched off" }),
     ).toBeVisible();
-    // Students at the gate are told another way to check out.
+    // Students at the gate are told another way to check out or back in.
     await expect(
-      kiosk.page.getByText(/^Can't scan right now\? Check out in the Lumiback app/),
+      kiosk.page.getByText(/^Can't scan right now\? Check out or back in on the Lumiback app/),
     ).toBeVisible();
     await kiosk.page.context().close();
   });
