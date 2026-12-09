@@ -2,7 +2,8 @@ import "server-only";
 
 import { cache } from "react";
 
-import { callBackend } from "@/lib/backend";
+import { REGISTER_MAX } from "@/features/admin/lists";
+import { callBackend, streamBackend } from "@/lib/backend";
 import type {
   AdminOuting,
   AdminOverview,
@@ -33,11 +34,29 @@ interface RegisterFilters {
   q?: string;
 }
 
+/**
+ * One more than the register shows (REGISTER_MAX), so the page can tell the list was cut and
+ * say so (features/admin/lists.ts cutList).
+ */
 function registerQuery(filters: RegisterFilters): URLSearchParams {
-  const query = new URLSearchParams();
+  const query = new URLSearchParams({ limit: String(REGISTER_MAX + 1) });
   if (filters.hostel) query.set("hostel_id", filters.hostel);
   if (filters.q) query.set("q", filters.q);
   return query;
+}
+
+/** A page of a list, and the list's total across every page (null: the API didn't say). */
+export interface Counted<T> {
+  rows: T[];
+  total: number | null;
+}
+
+/** A list asked for with ?count=true: its rows, and the total from X-Total-Count. */
+async function callCounted<T>(path: string, token: string): Promise<Counted<T>> {
+  const response = await streamBackend(path, { token });
+  const header = response.headers.get("x-total-count");
+  const total = header !== null && /^\d{1,9}$/.test(header) ? Number(header) : null;
+  return { rows: (await response.json()) as T[], total };
 }
 
 /** The ids reaching here were checked as UUIDs by the page; encoding is belt and braces. */
@@ -66,7 +85,7 @@ export const adminApi = {
 
   lateToday(token: string, filters: RegisterFilters = {}): Promise<AdminOuting[]> {
     const search = registerQuery(filters).toString();
-    return callBackend<AdminOuting[]>(`/admin/late-today${search ? `?${search}` : ""}`, { token });
+    return callBackend<AdminOuting[]>(`/admin/late-today?${search}`, { token });
   },
 
   /** `q`: a student's name or roll number. `from`/`to`: IST days (YYYY-MM-DD), inclusive. */
@@ -137,13 +156,13 @@ export const adminApi = {
   users(
     token: string,
     filters: { q?: string; role?: Role; after?: string; limit?: number },
-  ): Promise<AdminUser[]> {
-    const query = new URLSearchParams();
+  ): Promise<Counted<AdminUser>> {
+    const query = new URLSearchParams({ count: "true" });
     if (filters.q) query.set("q", filters.q);
     if (filters.role) query.set("role", filters.role);
     if (filters.after) query.set("after", filters.after);
     if (filters.limit) query.set("limit", String(filters.limit));
-    return callBackend<AdminUser[]>(`/admin/users?${query.toString()}`, { token });
+    return callCounted<AdminUser>(`/admin/users?${query.toString()}`, token);
   },
 
   /**
@@ -163,16 +182,15 @@ export const adminApi = {
       after?: string;
       limit?: number;
     },
-  ): Promise<OfficeStudent[]> {
-    const query = new URLSearchParams();
+  ): Promise<Counted<OfficeStudent>> {
+    const query = new URLSearchParams({ count: "true" });
     if (filters.hostel) query.set("hostel_id", filters.hostel);
     if (filters.q) query.set("q", filters.q);
     if (filters.account) query.set("account", filters.account);
     if (filters.role) query.set("role", filters.role);
     if (filters.after) query.set("after", filters.after);
     if (filters.limit) query.set("limit", String(filters.limit));
-    const search = query.toString();
-    return callBackend<OfficeStudent[]>(`/admin/students${search ? `?${search}` : ""}`, { token });
+    return callCounted<OfficeStudent>(`/admin/students?${query.toString()}`, token);
   },
 
   /** A day's requests: today, or an earlier day (YYYY-MM-DD, already checked by the page). */
@@ -181,8 +199,32 @@ export const adminApi = {
     return callBackend<AdminRequest[]>(`/admin/requests${query}`, { token });
   },
 
-  escalations(token: string, state: "open" | "all" = "open"): Promise<Escalation[]> {
-    return callBackend<Escalation[]>(`/admin/escalations?state=${state}`, { token });
+  /**
+   * Newest first. `limit`: how many (the API's 100 when not given; a page asks one more than it
+   * shows). `before`/`before_id`: the created_at and id of the last one on the page before.
+   * `from`/`to`: IST days. `hostel`: one of the office's hostels (else a 404). Every value was
+   * checked by the page.
+   */
+  escalations(
+    token: string,
+    state: "open" | "all" = "open",
+    filters: {
+      before?: string;
+      before_id?: string;
+      from?: string;
+      to?: string;
+      hostel?: string;
+      limit?: number;
+    } = {},
+  ): Promise<Escalation[]> {
+    const query = new URLSearchParams({ state });
+    if (filters.before) query.set("before", filters.before);
+    if (filters.before && filters.before_id) query.set("before_id", filters.before_id);
+    if (filters.from) query.set("from", filters.from);
+    if (filters.to) query.set("to", filters.to);
+    if (filters.hostel) query.set("hostel_id", filters.hostel);
+    if (filters.limit) query.set("limit", String(filters.limit));
+    return callBackend<Escalation[]>(`/admin/escalations?${query.toString()}`, { token });
   },
 
   /** Students who pressed Help while out, newest first, in this office's hostels. */

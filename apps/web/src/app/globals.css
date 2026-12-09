@@ -953,3 +953,71 @@ body:has(input[data-bulk]:checked) main {
     transform: none;
   }
 }
+
+/* ---------- Print (2026-12-07) ----------
+   The register, a student's record and Reports go to meetings on paper: dark ink on white
+   whatever the theme or mode, no navigation, filters, forms or buttons, the LED board as plain
+   figures, tables that repeat their headers and rows that don't split across pages. The office
+   layout adds who printed it and when (PrintStamp). Last in the file: these tokens win over
+   every theme block above, light or dark. */
+@media print {
+  :root,
+  [data-theme] {
+    --page: #ffffff;
+    --surface: #ffffff;
+    --raised: #ffffff;
+    --ink: #000000;
+    --muted: #333333;
+    --line: #999999;
+    --link: #000000;
+    --accent-text: #000000;
+    --accent-soft: #ffffff;
+    --out-text: #000000;
+    --out-soft: #ffffff;
+    --board: #ffffff;
+    --on-board: #000000;
+    --board-muted: #333333;
+    --board-line: #000000;
+    --led: #000000;
+    --led-good: #000000;
+    --led-danger: #000000;
+    --led-ghost: transparent;
+    --shadow: none;
+    color-scheme: light;
+  }
+
+  /* The office's top bar only: a card's <header> holds its heading and status. */
+  .office-header,
+  nav,
+  form,
+  button,
+  dialog,
+  .people-bulk-bar,
+  .tour-hole {
+    display: none !important;
+  }
+
+  .led-board {
+    box-shadow: inset 0 0 0 1px var(--board-line);
+  }
+  .led-lit {
+    animation: none;
+    filter: none;
+  }
+  .led-colon {
+    animation: none;
+  }
+
+  /* Tables that are tables at every width; the register's is cards below md (A4 portrait). */
+  table:not(.block) thead {
+    display: table-header-group;
+  }
+  tr,
+  li,
+  article {
+    break-inside: avoid;
+  }
+  a {
+    text-decoration: none;
+  }
+}

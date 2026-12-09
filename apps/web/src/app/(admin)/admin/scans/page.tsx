@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { FormError } from "@/components/ui/Field";
 import { adminApi } from "@/features/admin/api";
+import { DateRangePresets } from "@/features/admin/components/DateRangePresets";
 import { ScanRow, SCAN_RESULTS } from "@/features/admin/components/ScanRow";
 import { istToday } from "@/features/admin/format";
 import { extrasFrom, filterHref, MAX_Q, pageHref, resolveFilters } from "@/lib/filters";
@@ -74,9 +75,13 @@ export default async function ScansPage({ searchParams }: PageProps): Promise<Re
         </p>
       </div>
 
+      <DateRangePresets path="/admin/scans" params={{ ...chosen, q }} from={from} to={to} />
+
       {/* Sent to /admin/filter, which remembers the gate, hostel and result (not the search or
-          dates) and opens this page with them. */}
+          dates) and opens this page with them. Keyed by the dates, so a quick range shows in
+          the inputs after a client-side navigation. */}
       <form
+        key={`${from ?? ""}/${to ?? ""}`}
         method="get"
         action="/admin/filter"
         role="search"

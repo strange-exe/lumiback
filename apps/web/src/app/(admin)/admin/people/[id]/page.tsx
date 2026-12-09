@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { adminApi } from "@/features/admin/api";
 import { Contact } from "@/features/admin/components/Contact";
+import { PrintButton } from "@/features/admin/components/PrintButton";
 import { ScanRow } from "@/features/admin/components/ScanRow";
 import { Via } from "@/features/admin/components/Via";
 import { formatHours, formatWhen } from "@/features/admin/format";
@@ -116,6 +117,10 @@ export default async function StudentRecordPage({
                 Account turned off
               </span>
             )}
+            {/* For a meeting: the print layout drops the office's controls (globals.css). */}
+            <span className="ml-auto">
+              <PrintButton label="Print record" />
+            </span>
           </div>
           <p className="text-muted">
             {[student.roll_no, student.hostel ?? "No hostel chosen", student.email]

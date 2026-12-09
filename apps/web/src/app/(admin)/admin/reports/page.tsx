@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 
 import { FormError } from "@/components/ui/Field";
 import { adminApi } from "@/features/admin/api";
+import { DateRangePresets } from "@/features/admin/components/DateRangePresets";
+import { PrintButton } from "@/features/admin/components/PrintButton";
 import { istToday } from "@/features/admin/format";
 import {
   barPercent,
@@ -55,15 +57,25 @@ export default async function ReportsPage({ searchParams }: PageProps): Promise<
     <div className="flex flex-col gap-8">
       <section aria-labelledby="reports-heading" className="flex flex-col gap-5">
         <div className="flex flex-col gap-1">
-          <h1 id="reports-heading" className="font-display text-title text-ink">
-            Reports
-          </h1>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 id="reports-heading" className="font-display text-title text-ink">
+              Reports
+            </h1>
+            {report && !isEmptyReport(report) ? <PrintButton /> : null}
+          </div>
           <p className="max-w-[65ch] text-muted">
             How trips went in your hostels between two dates (IST): how many, how many came back
             late, and what the office handled. Counts only, never names.
           </p>
         </div>
-        <RangeForm from={range.from} to={range.to} today={today} problem={problem} />
+        <DateRangePresets path="/admin/reports" params={{}} from={range.from} to={range.to} />
+        <RangeForm
+          key={`${range.from}/${range.to}`}
+          from={range.from}
+          to={range.to}
+          today={today}
+          problem={problem}
+        />
       </section>
 
       {report === null ? null : isEmptyReport(report) ? (

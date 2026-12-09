@@ -54,6 +54,8 @@ from app.services.staff import Staff, clear_lapsed_claims, warden_hostel_ids
 
 IST = timedelta(hours=5, minutes=30)
 MAX_EXPORT_DAYS = 92
+# The register's lists (who's out, late today): at most this many rows in one answer.
+REGISTER_MAX = 500
 # How far back the office can correct an outing (app/services/corrections.py).
 CORRECTABLE_FOR = timedelta(days=30)
 
@@ -280,9 +282,11 @@ async def open_outings(
     state: str,
     hostel_id: uuid.UUID | None = None,
     q: str | None = None,
+    limit: int = REGISTER_MAX,
 ) -> list[AdminOuting]:
     """Students currently out: `overdue`, `out` (not yet due) or `all`. Most urgent first.
-    `back`: outings that ended today (IST), latest first, for the office to correct."""
+    `back`: outings that ended today (IST), latest first, for the office to correct.
+    At most `limit` (a caller asking for REGISTER_MAX + 1 can tell the list was cut)."""
     now = datetime.now(UTC)
     query = (
         select(Outing, User, Gate.name, Hostel.name)
@@ -290,7 +294,7 @@ async def open_outings(
         .outerjoin(Gate, Gate.id == Outing.out_gate_id)
         .outerjoin(Hostel, Hostel.id == Outing.hostel_id)
         .where(staff.covers(Outing.hostel_id), *_register_filters(hostel_id, q))
-        .limit(500)
+        .limit(limit)
     )
     if state == "back":
         rows = await session.execute(
@@ -341,9 +345,11 @@ async def late_today(
     staff: Staff,
     hostel_id: uuid.UUID | None = None,
     q: str | None = None,
+    limit: int = REGISTER_MAX,
 ) -> list[AdminOuting]:
     """Everyone late today: back after their return time, or still out past it. Most late first.
-    "Today" is the IST day the return time fell on, so 8 PM latecomers are tonight's list."""
+    "Today" is the IST day the return time fell on, so 8 PM latecomers are tonight's list.
+    At most `limit`, ordered before the cut: whatever is left out is the least late."""
     now = datetime.now(UTC)
     rows = await session.execute(
         select(Outing, User, Gate.name, Hostel.name)
@@ -357,7 +363,9 @@ async def late_today(
             Outing.expected_return_at < now,
             or_(Outing.returned_at.is_(None), Outing.returned_at > Outing.expected_return_at),
         )
-        .limit(500)
+        # Most late first in SQL, before the cut: a cut drops the least late, never the most.
+        .order_by((func.coalesce(Outing.returned_at, now) - Outing.expected_return_at).desc())
+        .limit(limit)
     )
     late = [_register_row(o, u, g, h, now) for o, u, g, h in rows]
     return sorted(late, key=lambda r: r.late_minutes, reverse=True)
@@ -606,6 +614,18 @@ async def search_users(
     return await people(session, list(await session.scalars(query)))
 
 
+async def users_count(
+    session: AsyncSession, q: str | None, *, roles: Sequence[UserRole] = ()
+) -> int:
+    """How many people search_users() finds with these filters, across every page."""
+    query = select(func.count()).select_from(User)
+    if q:
+        query = query.where(_anyone_matching(q))
+    if roles:
+        query = query.where(User.role.in_(roles))
+    return await session.scalar(query) or 0
+
+
 async def person(session: AsyncSession, u: User) -> AdminUser:
     [one] = await people(session, [u])
     return one
@@ -668,17 +688,8 @@ async def students(
     (the caller passes it for admins only; wardens and head wardens see students only).
     By name, `limit` at a time; `after` is the last person of the page before (an unknown id,
     or someone this office doesn't look after, is an empty page, never the first one again)."""
-    # Who this office may list at all; the page cursor is resolved under the same clauses.
-    scope = [staff.covers(User.hostel_id)]  # imported students who haven't set up too
-    if not staff.user.is_admin:  # wardens and head wardens: students, not staff
-        scope.append(User.role == UserRole.STUDENT)
-    query = (
-        select(User, Hostel.name)
-        .outerjoin(Hostel, Hostel.id == User.hostel_id)
-        .where(*scope)
-        .order_by(User.name, User.id)
-        .limit(limit)
-    )
+    scope = _office_scope(staff)
+    query = _office_list(staff, hostel_id, q, account, roles).limit(limit)
     if after is not None:
         mark = (
             await session.execute(select(User.name, User.id).where(User.id == after, *scope))
@@ -686,6 +697,42 @@ async def students(
         if mark is None:
             return []  # unknown, or not on this office's list: no place to page on from
         query = query.where(tuple_(User.name, User.id) > tuple_(mark.name, mark.id))
+    rows = (await session.execute(query)).all()
+    now = datetime.now(UTC)
+    open_outings = {
+        o.student_id: o
+        for o in await session.scalars(
+            select(Outing).where(
+                Outing.returned_at.is_(None), Outing.student_id.in_([u.id for u, _ in rows])
+            )
+        )
+    }
+    return [_student_out(u, hostel, open_outings.get(u.id), now) for u, hostel in rows]
+
+
+def _office_scope(staff: Staff) -> list:
+    """Who this office may list at all; the page cursor is resolved under the same clauses."""
+    scope = [staff.covers(User.hostel_id)]  # imported students who haven't set up too
+    if not staff.user.is_admin:  # wardens and head wardens: students, not staff
+        scope.append(User.role == UserRole.STUDENT)
+    return scope
+
+
+def _office_list(
+    staff: Staff,
+    hostel_id: uuid.UUID | None,
+    q: str | None,
+    account: str | None,
+    roles: Sequence[UserRole] | None,
+):  # noqa: ANN202 - a SQL query
+    """The office list's people (with their hostel's name) by name: students() pages it,
+    students_count() counts it and students_csv() writes it out, so all three agree."""
+    query = (
+        select(User, Hostel.name)
+        .outerjoin(Hostel, Hostel.id == User.hostel_id)
+        .where(*_office_scope(staff))
+        .order_by(User.name, User.id)
+    )
     if staff.user.is_admin and roles:
         query = query.where(User.role.in_(roles))
     if hostel_id is not None:
@@ -698,17 +745,72 @@ async def students(
         query = query.where(User.email_verified_at.is_(None), User.deactivated_at.is_(None))
     elif account == "off":
         query = query.where(User.deactivated_at.is_not(None))
-    rows = (await session.execute(query)).all()
-    now = datetime.now(UTC)
-    open_outings = {
-        o.student_id: o
-        for o in await session.scalars(
-            select(Outing).where(
-                Outing.returned_at.is_(None), Outing.student_id.in_([u.id for u, _ in rows])
-            )
+    return query
+
+
+async def students_count(
+    session: AsyncSession,
+    staff: Staff,
+    hostel_id: uuid.UUID | None,
+    q: str | None,
+    account: str | None = None,
+    roles: Sequence[UserRole] | None = None,
+) -> int:
+    """How many people students() lists with these filters, across every page."""
+    listed = _office_list(staff, hostel_id, q, account, roles).order_by(None).subquery()
+    return await session.scalar(select(func.count()).select_from(listed)) or 0
+
+
+# The office list as a spreadsheet: well past any one campus's people, so never cut in practice,
+# yet bounded so one download can't hold the whole users table in memory.
+PEOPLE_CSV_MAX = 20_000
+PEOPLE_CSV_COLUMNS = ["Name", "Email", "Roll no.", "Role", "Hostel", "Account", "Phone"]
+ROLE_WORDS = {
+    UserRole.STUDENT: "Student",
+    UserRole.WARDEN: "Warden",
+    UserRole.HEAD_WARDEN: "Head warden",
+    UserRole.ADMIN: "Admin",
+    UserRole.DEVELOPER: "Developer",
+}
+ACCOUNT_WORDS = {
+    "active": "Active",
+    "invited": "Hasn't set up",
+    "reset": "Password reset sent",
+    "off": "Turned off",
+}
+
+
+async def students_csv(
+    session: AsyncSession,
+    staff: Staff,
+    hostel_id: uuid.UUID | None,
+    q: str | None,
+    account: str | None = None,
+    roles: Sequence[UserRole] | None = None,
+) -> str:
+    """The office list with these filters, by name, as CSV: the same people and the same
+    contact details the list shows this office (no emergency contacts)."""
+    rows = await session.execute(
+        _office_list(staff, hostel_id, q, account, roles).limit(PEOPLE_CSV_MAX)
+    )
+    buffer = io.StringIO()
+    buffer.write(CSV_BOM)
+    writer = csv.writer(buffer)
+    writer.writerow(PEOPLE_CSV_COLUMNS)
+    for u, hostel in rows:
+        # Spreadsheet formula injection: every cell someone typed is neutralised.
+        writer.writerow(
+            [
+                _safe(u.name),
+                _safe(u.email),
+                _safe(u.roll_no or ""),
+                ROLE_WORDS.get(u.role, u.role.value),
+                _safe(hostel or ""),
+                ACCOUNT_WORDS[account_state(u)],
+                _safe(u.phone or ""),
+            ]
         )
-    }
-    return [_student_out(u, hostel, open_outings.get(u.id), now) for u, hostel in rows]
+    return buffer.getvalue()
 
 
 def _student_out(u: User, hostel: str | None, open_: Outing | None, now: datetime) -> StudentOut:

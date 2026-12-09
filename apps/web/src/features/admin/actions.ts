@@ -502,6 +502,8 @@ export async function cancelInvite(_: FormState, form: FormData): Promise<FormSt
       hostel: text(form, "hostel"),
       role: text(form, "role"),
       after: text(form, "after"),
+      trail: text(form, "trail"),
+      page: text(form, "page"),
     }),
   );
 }
