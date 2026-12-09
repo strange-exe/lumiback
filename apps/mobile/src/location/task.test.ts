@@ -4,8 +4,11 @@ import {
   sendProblem,
   startSending,
   stopSending,
+  stopSendingSignedOut,
+  TICK_TIMEOUT_MS,
 } from "@/location/task";
 import { ApiError } from "@/lib/api";
+import { endingByChoice } from "@/lib/chosen-ending";
 import { setPrefs } from "@/lib/prefs";
 import { clearViewAs, setViewAs } from "@/lib/view-as";
 import { palettes } from "@/ui/theme";
@@ -39,6 +42,7 @@ jest.mock("@/notify/notify", () => ({
   notifyFollowRequest: jest.fn(),
   notifyShareEnded: jest.fn(),
   notifySendProblem: jest.fn(),
+  notifySignedOutSharing: jest.fn(),
 }));
 jest.mock("@/notify/push", () => ({ hasPushToken: jest.fn() }));
 
@@ -272,6 +276,143 @@ describe("the server refusing a fix (phone clock ahead)", () => {
     } finally {
       nowSpy.mockRestore();
     }
+  });
+});
+
+describe("a tick never waits long on the server", () => {
+  it("gives every request it makes a short deadline, so ticks can't pile up", async () => {
+    const { defineTask } = jest.requireMock("expo-task-manager");
+    const tick = defineTask.mock.calls[0][1];
+    const { api } = jest.requireMock("@/lib/api");
+    api.mockReset().mockResolvedValue({ status: "active", viewers: [] });
+    mockStore.set(
+      "lumiback.share",
+      JSON.stringify({ shares: [{ sessionId: "t1", endsAt: later() }] }),
+    );
+    const fix = { coords: { latitude: 30.27, longitude: 77.99, accuracy: 10 }, timestamp: 0 };
+    await tick({ data: { locations: [fix] }, error: null });
+    const paths = api.mock.calls.map(([path]: [string]) => path);
+    expect(paths).toEqual(["/sessions/t1/location", "/sessions/t1"]);
+    for (const [, options] of api.mock.calls as [string, { timeoutMs?: number }][]) {
+      expect(options.timeoutMs).toBe(TICK_TIMEOUT_MS);
+    }
+    expect(TICK_TIMEOUT_MS).toBeLessThanOrEqual(15_000);
+  });
+
+  function later(): string {
+    return new Date(Date.now() + 3_600_000).toISOString();
+  }
+});
+
+describe("the server ending the sign-in while the phone shares", () => {
+  const later = () => new Date(Date.now() + 3_600_000).toISOString();
+  const fix = { coords: { latitude: 30.27, longitude: 77.99, accuracy: 10 }, timestamp: 0 };
+
+  function refuse(): void {
+    const { api, ApiError } = jest.requireMock("@/lib/api");
+    api.mockReset().mockRejectedValue(Object.assign(new ApiError(), { status: 401 }));
+  }
+
+  it("stops sending and tells the student once why", async () => {
+    const { defineTask } = jest.requireMock("expo-task-manager");
+    const tick = defineTask.mock.calls[0][1];
+    const { notifySignedOutSharing } = jest.requireMock("@/notify/notify");
+    notifySignedOutSharing.mockClear();
+    mockHasStarted.mockResolvedValue(true);
+    mockStore.set(
+      "lumiback.share",
+      JSON.stringify({
+        shares: [
+          { sessionId: "u1", endsAt: later() },
+          { sessionId: "u2", endsAt: later() },
+        ],
+      }),
+    );
+    refuse();
+    await tick({ data: { locations: [fix] }, error: null });
+    expect(await sendingShareIds()).toEqual([]);
+    expect(mockStop).toHaveBeenCalledTimes(1);
+    expect(notifySignedOutSharing).toHaveBeenCalledTimes(1);
+  });
+
+  it("says it once when the open app and the service both stop for the refusal", async () => {
+    const { notifySignedOutSharing } = jest.requireMock("@/notify/notify");
+    notifySignedOutSharing.mockClear();
+    mockHasStarted.mockResolvedValue(true);
+    // Stopped for the refusal by the open app and by the service at once: one notice.
+    mockStore.set(
+      "lumiback.share",
+      JSON.stringify({ shares: [{ sessionId: "u3", endsAt: later() }] }),
+    );
+    await Promise.all([stopSendingSignedOut(), stopSendingSignedOut()]);
+    expect(notifySignedOutSharing).toHaveBeenCalledTimes(1);
+    await stopSendingSignedOut(); // nothing left to stop
+    expect(notifySignedOutSharing).toHaveBeenCalledTimes(1);
+  });
+
+  it("never tells anyone when the student stops or signs out themselves", async () => {
+    const { notifySignedOutSharing } = jest.requireMock("@/notify/notify");
+    notifySignedOutSharing.mockClear();
+    mockHasStarted.mockResolvedValue(true);
+    mockStore.set(
+      "lumiback.share",
+      JSON.stringify({ shares: [{ sessionId: "u4", endsAt: later() }] }),
+    );
+    await stopSending();
+    expect(notifySignedOutSharing).not.toHaveBeenCalled();
+  });
+
+  // Review 2026-12-07: a fix on its way while the student deletes the account gets a 401 once
+  // the account is gone, and was explained as "You were signed out" for an action they chose.
+  describe("while the student deletes the account", () => {
+    function deleting(): { done: (wentThrough: boolean) => Promise<unknown> } {
+      let finish!: (wentThrough: boolean) => void;
+      const ending = endingByChoice(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            finish = (wentThrough) => (wentThrough ? resolve() : reject(new Error("409")));
+          }),
+      ).catch((e: unknown) => e);
+      return {
+        done: async (wentThrough) => {
+          finish(wentThrough);
+          return ending;
+        },
+      };
+    }
+
+    it("a refusal stops sending at once, and tells nobody once the account is gone", async () => {
+      const { notifySignedOutSharing } = jest.requireMock("@/notify/notify");
+      notifySignedOutSharing.mockClear();
+      mockHasStarted.mockResolvedValue(true);
+      mockStore.set(
+        "lumiback.share",
+        JSON.stringify({ shares: [{ sessionId: "u5", endsAt: later() }] }),
+      );
+      const deletion = deleting();
+      const stopped = stopSendingSignedOut();
+      // Sending stops without waiting for the delete to answer.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(mockStop).toHaveBeenCalledTimes(1);
+      await deletion.done(true);
+      await stopped;
+      expect(notifySignedOutSharing).not.toHaveBeenCalled();
+    });
+
+    it("a refusal still explains itself when the delete didn't go through", async () => {
+      const { notifySignedOutSharing } = jest.requireMock("@/notify/notify");
+      notifySignedOutSharing.mockClear();
+      mockHasStarted.mockResolvedValue(true);
+      mockStore.set(
+        "lumiback.share",
+        JSON.stringify({ shares: [{ sessionId: "u6", endsAt: later() }] }),
+      );
+      const deletion = deleting();
+      const stopped = stopSendingSignedOut();
+      await deletion.done(false);
+      await stopped;
+      expect(notifySignedOutSharing).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 
 import { boardApi, studentBoardApi } from "@/features/board/api";
 import {
@@ -15,7 +14,7 @@ import {
 } from "@/features/board/board";
 import { tokenOrSignIn } from "@/features/admin/form";
 import { ApiError } from "@/lib/backend";
-import { accessToken, viewingAs } from "@/lib/session";
+import { accessToken, redirectToSignIn, viewingAs } from "@/lib/session";
 import type { BoardDraft, BoardReach, FormState } from "@/lib/types";
 
 type Action = "post" | "reach" | "draft" | "withdraw";
@@ -29,7 +28,7 @@ async function call<T>(
     return { ok: await run() };
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 401) redirect("/sign-in");
+      if (error.status === 401) return redirectToSignIn();
       return { error: boardError(error.status, error.detail, action) };
     }
     throw error;

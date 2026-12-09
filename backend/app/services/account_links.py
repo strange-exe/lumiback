@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.email import Mailer
 from app.email_templates import account_link_email
-from app.models import AccountLink, LinkPurpose, PasswordReset, User
+from app.models import AccountLink, LinkPurpose, User
 from app.security.breached import BREACHED, BreachChecker
 from app.security.passwords import hash_password_async, password_problem
 from app.services.password_reset import queue_changed_notice
@@ -190,7 +190,6 @@ async def finish(
     if user.email_verified_at is None:
         user.email_verified_at = now  # the link reached their inbox
     await session.execute(delete(AccountLink).where(AccountLink.user_id == user.id))
-    await session.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
     await sign_out_everywhere(session, user.id, now)
     # A first password is not a change: no notice.
     notice = None if first_password else await queue_changed_notice(session, user)

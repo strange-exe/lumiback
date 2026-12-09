@@ -4,8 +4,14 @@ import type { ReactNode } from "react";
 import { AuthShell } from "@/components/ui/AuthShell";
 import { JoinForm } from "@/features/watch/components/JoinForm";
 import { currentUser } from "@/lib/session";
+import { JOIN_OPEN_GRAPH } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Follow someone home" };
+/** The link students send to family: its preview reads as the invite (site.ts). */
+export const metadata: Metadata = {
+  title: "Follow someone home",
+  description: JOIN_OPEN_GRAPH.description,
+  openGraph: JOIN_OPEN_GRAPH,
+};
 
 export default async function JoinPage(): Promise<ReactNode> {
   const user = await currentUser();

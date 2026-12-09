@@ -10,6 +10,7 @@ import {
 import { visitorIp } from "@/lib/backend";
 import { visitorHeaders } from "@/lib/client-ip";
 import { BACKEND_URL, INTERNAL_API_SECRET } from "@/lib/config";
+import { signInPath } from "@/lib/safe-next";
 import { accessToken } from "@/lib/session";
 
 /**
@@ -20,7 +21,7 @@ import { accessToken } from "@/lib/session";
  */
 export async function GET(request: NextRequest): Promise<Response> {
   const token = await accessToken();
-  if (!token) return NextResponse.redirect(new URL("/sign-in", request.url), 303);
+  if (!token) return NextResponse.redirect(new URL(signInPath("/admin/reports"), request.url), 303);
   const from = request.nextUrl.searchParams.get("from") ?? "";
   const to = request.nextUrl.searchParams.get("to") ?? "";
   const back = (problem: ReportProblem) =>
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     return back(reportProblemFor(null)); // no answer at all (asleep, restarting, offline)
   }
   if (upstream.status === 401) {
-    return NextResponse.redirect(new URL("/sign-in", request.url), 303);
+    return NextResponse.redirect(new URL(signInPath("/admin/reports"), request.url), 303);
   }
   if (!upstream.ok) {
     await upstream.body?.cancel().catch(() => undefined);

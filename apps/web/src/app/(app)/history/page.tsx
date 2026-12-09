@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Lantern } from "@/components/illustrations/Lantern";
 import { outingsApi } from "@/features/outings/api";
 import { HistoryLedger } from "@/features/outings/components/HistoryLedger";
+import { historyPager } from "@/features/outings/history-pager";
 import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "History" };
@@ -37,6 +38,7 @@ export default async function HistoryPage({ searchParams }: PageProps): Promise<
 
   const onTime =
     summary.on_time_rate === null ? "None yet" : `${Math.round(summary.on_time_rate * 100)}%`;
+  const pager = historyPager(before, page.next_before);
 
   return (
     <section aria-labelledby="history-heading" className="flex flex-col gap-6">
@@ -57,13 +59,18 @@ export default async function HistoryPage({ searchParams }: PageProps): Promise<
       </dl>
       {/* Rendered per request: the server's clock decides what can still be asked about. */}
       <HistoryLedger items={page.items} nowIso={new Date().toISOString()} openId={fix} />
-      {page.next_before && (
-        <Link
-          href={`/history?before=${encodeURIComponent(page.next_before)}`}
-          className="self-center font-bold text-accent underline-offset-4 hover:underline"
-        >
-          Older outings
-        </Link>
+      {pager.length > 0 && (
+        <nav aria-label="More outings" className="flex flex-wrap justify-center gap-x-6">
+          {pager.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className="flex min-h-11 items-center font-bold text-accent underline-offset-4 hover:underline"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </nav>
       )}
     </section>
   );

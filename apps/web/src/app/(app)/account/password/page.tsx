@@ -3,11 +3,15 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { ChangePasswordForm } from "@/features/account/ChangePasswordForm";
+import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Change password" };
 
 /** Signed in only: the (app) layout sends anyone else to sign in. */
-export default function ChangePasswordPage(): ReactNode {
+export default async function ChangePasswordPage(): Promise<ReactNode> {
+  // Asked once per request (the layout's answer is reused): the account's email, for password
+  // managers and the Forgot link.
+  const { user } = await requireUser();
   return (
     <section aria-labelledby="change-password-heading" className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -24,7 +28,7 @@ export default function ChangePasswordPage(): ReactNode {
           Every other device signed in to your account is signed out. You stay signed in here.
         </p>
       </div>
-      <ChangePasswordForm />
+      <ChangePasswordForm email={user.email} />
     </section>
   );
 }

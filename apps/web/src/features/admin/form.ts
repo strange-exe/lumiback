@@ -1,16 +1,14 @@
 import "server-only";
 
-import { redirect } from "next/navigation";
-
 import { ApiError } from "@/lib/backend";
 import { isUuid, MISSING_ITEM } from "@/lib/ids";
-import { accessToken } from "@/lib/session";
+import { accessToken, redirectToSignIn } from "@/lib/session";
 import type { FormState } from "@/lib/types";
 
 /** Every action re-checks the session; the backend re-checks the admin role. */
 export async function tokenOrSignIn(): Promise<string> {
   const token = await accessToken();
-  if (!token) redirect("/sign-in");
+  if (!token) return redirectToSignIn();
   return token;
 }
 
@@ -43,7 +41,7 @@ export async function attempt<T>(
     return { ok: await call() };
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 401) redirect("/sign-in");
+      if (error.status === 401) return redirectToSignIn();
       return { error: { error: error.detail, fields } };
     }
     throw error;
