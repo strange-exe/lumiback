@@ -186,10 +186,10 @@ async def edit(
         # someone at the office taking the account over). Queued with the change: a failed
         # send is retried, never blocking it. No user_id: it goes to the old address, not
         # to the account's address at send time. An address that never proved it is the
-        # student's (an unused invite) is most likely the typo being corrected: a stranger's
-        # inbox, which hears nothing about the student.
-        if target.email_verified:
-            now = datetime.now(UTC)
+        # student's (an unused invite, or an earlier change the office is now correcting) is
+        # most likely a typo: a stranger's inbox, which hears nothing about the student.
+        now = datetime.now(UTC)
+        if target.email_confirmed:
             notice = await outbox.enqueue(
                 session,
                 key=f"email-changed:{target.id}:{now.timestamp()}",
@@ -200,6 +200,7 @@ async def edit(
                 ),
             )
         target.email = changes.email
+        target.email_changed_at = now
         # A set-password link went to the old address, and whoever reads that inbox could
         # still use it: it dies with it.
         await session.execute(delete(AccountLink).where(AccountLink.user_id == target.id))

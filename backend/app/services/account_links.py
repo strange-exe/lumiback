@@ -187,8 +187,8 @@ async def finish(
         await session.rollback()
         raise LinkFailed
     user.password_hash = new_hash
-    if user.email_verified_at is None:
-        user.email_verified_at = now  # the link reached their inbox
+    if not user.email_confirmed:
+        user.email_verified_at = now  # the link reached their inbox, at this address
     await session.execute(delete(AccountLink).where(AccountLink.user_id == user.id))
     await sign_out_everywhere(session, user.id, now)
     # A first password is not a change: no notice.
