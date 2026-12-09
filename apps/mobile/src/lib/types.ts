@@ -632,6 +632,13 @@ export interface GateCreated {
   kiosk_token: string;
 }
 
+/** A one-time code typed on the gate's tablet to pair it (only its hash is stored). */
+export interface KioskPairingCode {
+  gate_name: string;
+  code: string;
+  expires_at: string;
+}
+
 export interface Person {
   id: string;
   name: string;

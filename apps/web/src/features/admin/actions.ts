@@ -24,6 +24,7 @@ import type {
   AdminUser,
   FormState,
   GateCreated,
+  KioskPairingCode,
   OfficeStudent,
   PasswordLinkSent,
   StudentImportResult,
@@ -33,6 +34,8 @@ import type {
 /** Gate forms also hand back a kiosk token, the one time it exists in plain text. */
 export interface GateFormState extends FormState {
   kiosk?: { gate: string; token: string } | null;
+  /** A pairing code for the gate's tablet, shown once (only its hash is stored). */
+  pairing?: { gate: string; code: string; expiresAt: string } | null;
 }
 
 // ---------- gates ----------
@@ -126,6 +129,23 @@ export async function newKioskLink(_: GateFormState, form: FormData): Promise<Ga
   );
   if ("error" in result) return result.error;
   return { error: null, kiosk: { gate: result.ok.gate.name, token: result.ok.kiosk_token } };
+}
+
+/** A short one-time code to type on the gate's tablet, instead of signing in or sending a link. */
+export async function newPairingCode(_: GateFormState, form: FormData): Promise<GateFormState> {
+  const token = await tokenOrSignIn();
+  const id = text(form, "gate_id");
+  const result = await attempt(() =>
+    callBackend<KioskPairingCode>(`/admin/gates/${pathId(id)}/pairing-code`, {
+      method: "POST",
+      token,
+    }),
+  );
+  if ("error" in result) return result.error;
+  return {
+    error: null,
+    pairing: { gate: result.ok.gate_name, code: result.ok.code, expiresAt: result.ok.expires_at },
+  };
 }
 
 // ---------- settings & people ----------

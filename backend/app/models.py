@@ -732,6 +732,33 @@ class Gate(Base):
     kiosk_seen_at: Mapped[datetime | None]
 
 
+class KioskPairing(Base):
+    """A one-time code that pairs a gate's tablet: an admin makes it on Admin, Gates, and it is
+    typed on the tablet's /kiosk page, which then gets the gate's kiosk token. No admin signs in
+    on the tablet and no link goes through a messenger.
+
+    One live code per gate (a newer one replaces it). Only HMAC(CODE_PEPPER, "kiosk-pair:" code)
+    is stored. Deleted when used, with its gate, with the admin who made it, and by the sweep
+    once expired (security/gate_codes.py PAIRING_TTL).
+    """
+
+    __tablename__ = "kiosk_pairings"
+    __table_args__ = (
+        hash_len_check("code_hash"),
+        CheckConstraint("expires_at > created_at", name="expires_after_create"),
+    )
+
+    gate_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("gates.id", ondelete="CASCADE"), primary_key=True
+    )
+    code_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    created_at: Mapped[datetime] = created_at()
+
+
 class GateScan(Base):
     """Every scan attempt, accepted or not. Stores the distance from the gate, never the
     phone's coordinates (data minimisation: admins need "was at the gate", not a location)."""
