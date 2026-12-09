@@ -3,6 +3,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { api, ApiError } from "@/lib/api";
+import { fieldErrors, looksLikeEmail, type FieldErrors } from "@/lib/form-errors";
 import type { HostelChoice, Profile } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { haptic } from "@/ui/haptics";
@@ -136,10 +137,15 @@ export default function OutingDetails(): ReactNode {
   );
 }
 
-/** A first check for a typo; the server validates the address properly. */
-function looksLikeEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-}
+/** The contacts body's field names (contacts.* and emergency_email), mapped to the form's. */
+const CONTACT_FIELDS = {
+  phone: "phone",
+  emergency_name: "name",
+  emergency_relation: "relation",
+  emergency_phone: "emergency",
+  emergency_email: "email",
+} as const;
+type ContactField = (typeof CONTACT_FIELDS)[keyof typeof CONTACT_FIELDS];
 
 function ContactsForm({
   initial,
@@ -155,17 +161,27 @@ function ContactsForm({
   const [email, setEmail] = useState(initial.emergency_email ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [problems, setProblems] = useState<FieldErrors<ContactField>>({});
   const [saved, setSaved] = useState(false);
+
+  /** Typing in a field is fixing it: its error goes until the next save (as on sign-up). */
+  const change =
+    (field: ContactField, set: (text: string) => void) =>
+    (text: string): void => {
+      set(text);
+      setProblems((p) => (p[field] ? { ...p, [field]: undefined } : p));
+    };
 
   const save = async (): Promise<void> => {
     setBusy(true);
     setError(null);
+    setProblems({});
     setSaved(false);
     const typedEmail = email.trim();
     if (typedEmail && !looksLikeEmail(typedEmail)) {
       setBusy(false);
       haptic.warning();
-      setError("Enter their full email address, like name@gmail.com.");
+      setProblems({ email: "Enter their full email address, like name@gmail.com." });
       return;
     }
     try {
@@ -187,13 +203,10 @@ function ContactsForm({
       await onSaved();
     } catch (e) {
       haptic.warning();
-      setError(
-        e instanceof ApiError && e.status === 422
-          ? "Check the details: a 10-digit mobile, or add the country code (+)."
-          : e instanceof ApiError
-            ? e.detail
-            : "Couldn't save. Try again.",
-      );
+      // A 422 names the field that's wrong (a phone, a blank name or relation): show it there.
+      const { fields, form } = fieldErrors(e, CONTACT_FIELDS);
+      setProblems(fields);
+      setError(e instanceof ApiError ? form : "Couldn't save. Try again.");
     } finally {
       setBusy(false);
     }
@@ -210,31 +223,41 @@ function ContactsForm({
       <Field
         label="Your phone number"
         value={phone}
-        onChangeText={setPhone}
+        onChangeText={change("phone", setPhone)}
+        error={problems.phone}
         keyboardType="phone-pad"
         autoComplete="tel"
         placeholder="98765 43210"
         maxLength={24}
       />
-      <Field label="Emergency contact's name" value={name} onChangeText={setName} maxLength={80} />
+      <Field
+        label="Emergency contact's name"
+        value={name}
+        onChangeText={change("name", setName)}
+        error={problems.name}
+        maxLength={80}
+      />
       <Field
         label="Relation"
         value={relation}
-        onChangeText={setRelation}
+        onChangeText={change("relation", setRelation)}
+        error={problems.relation}
         placeholder="Mother"
         maxLength={40}
       />
       <Field
         label="Their phone number"
         value={emergency}
-        onChangeText={setEmergency}
+        onChangeText={change("emergency", setEmergency)}
+        error={problems.emergency}
         keyboardType="phone-pad"
         maxLength={24}
       />
       <Field
         label="Their email (optional)"
         value={email}
-        onChangeText={setEmail}
+        onChangeText={change("email", setEmail)}
+        error={problems.email}
         keyboardType="email-address"
         autoCapitalize="none"
         autoCorrect={false}

@@ -8,6 +8,8 @@ declare module "react-test-renderer" {
     props: Record<string, unknown>;
     children: (ReactTestInstance | string)[];
     parent: ReactTestInstance | null;
+    /** A class component's instance (what a ref to it points at); null for function components. */
+    instance: unknown;
     findAllByType(type: ElementType): ReactTestInstance[];
     /** `deep: false` stops at the outermost match instead of also returning its descendants. */
     findAll(

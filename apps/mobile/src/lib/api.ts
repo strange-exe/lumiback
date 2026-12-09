@@ -19,11 +19,21 @@ export interface Problem {
   [key: string]: unknown;
 }
 
+/** One entry of a FastAPI validation error (a 422): which input (`loc`) and what's wrong. */
+export interface Issue {
+  loc: (string | number)[];
+  msg: string;
+  type?: string;
+  ctx?: Record<string, unknown>;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly detail: string,
     readonly problem: Problem | null = null,
+    /** A 422's validation list, so a form can show each problem under its own field. */
+    readonly issues: Issue[] = [],
   ) {
     super(`${status}: ${detail}`);
   }
@@ -39,6 +49,20 @@ export function problemOf(payload: unknown): Problem | null {
   const { code, message } = detail as { code?: unknown; message?: unknown };
   if (typeof code !== "string" || typeof message !== "string") return null;
   return { ...(detail as Record<string, unknown>), code, message };
+}
+
+/** The validation list of a 422 body (entries without a `loc` list and a `msg` are skipped). */
+export function issuesOf(payload: unknown): Issue[] {
+  if (!payload || typeof payload !== "object" || !("detail" in payload)) return [];
+  const detail = (payload as { detail: unknown }).detail;
+  if (!Array.isArray(detail)) return [];
+  return detail.filter(
+    (d): d is Issue =>
+      !!d &&
+      typeof d === "object" &&
+      Array.isArray((d as { loc?: unknown }).loc) &&
+      typeof (d as { msg?: unknown }).msg === "string",
+  );
 }
 
 /** Human-readable message from a FastAPI error body (string detail, `{code, message}`, or
@@ -160,7 +184,7 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
     // Read-only refusals ("Read-only while viewing as another role") reach the screen as
     // they are.
     if (viewAs && refusesViewAs(response.status, detail)) await clearViewAs(viewAs);
-    throw new ApiError(response.status, detail, problemOf(payload));
+    throw new ApiError(response.status, detail, problemOf(payload), issuesOf(payload));
   }
   return payload as T;
 }
