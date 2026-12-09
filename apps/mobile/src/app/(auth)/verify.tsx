@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { ApiError } from "@/lib/api";
@@ -9,6 +9,8 @@ import { firstParam } from "@/lib/route-param";
 import { verifyRefusal } from "@/lib/verify-refusal";
 import { Button, Field, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
 import { space } from "@/ui/theme";
+
+const ELLIPSIS = String.fromCodePoint(0x2026);
 
 export default function Verify(): ReactNode {
   const email = firstParam(useLocalSearchParams<{ email?: string | string[] }>().email);
@@ -57,7 +59,15 @@ export default function Verify(): ReactNode {
     else router.replace("/register");
   };
 
+  // Busy while a send is on its way: each tap would ask for another email, and a slow server
+  // would let a few taps use up the 3 codes per 15 minutes. The ref stops a second tap that
+  // lands before the busy button is drawn.
+  const [resending, setResending] = useState(false);
+  const sending = useRef(false);
   const again = async (): Promise<void> => {
+    if (sending.current) return;
+    sending.current = true;
+    setResending(true);
     setError(null);
     setStartAgain(false);
     try {
@@ -67,6 +77,8 @@ export default function Verify(): ReactNode {
       setError(e instanceof ApiError ? e.detail : "Something went wrong. Try again.");
     } finally {
       cooldown.start();
+      sending.current = false;
+      setResending(false);
     }
   };
 
@@ -115,6 +127,8 @@ export default function Verify(): ReactNode {
         <Button
           label="Send a new code"
           variant="quiet"
+          busy={resending}
+          busyLabel={`Sending${ELLIPSIS}`}
           disabled={cooldown.wait > 0}
           onPress={() => void again()}
         />
