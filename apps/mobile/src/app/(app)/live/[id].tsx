@@ -14,7 +14,7 @@ import { useNow } from "@/lib/use-now";
 import { mockState, type Positions } from "@/location/mock";
 import { DotBackground } from "@/ui/backdrop";
 import { haptic } from "@/ui/haptics";
-import { Button, Card, Heading, T } from "@/ui/kit";
+import { Button, Card, Heading, LoadingCard, T } from "@/ui/kit";
 import { LedBoard } from "@/ui/led";
 import { LiveMap } from "@/ui/LiveMap";
 import { MockNotice } from "@/ui/MockNotice";
@@ -116,7 +116,7 @@ export default function Watch(): ReactNode {
         contentContainerStyle={{ padding: layout.gutter, paddingBottom: clearance, gap: space(5) }}
       >
         {shown.kind === "loading" ? (
-          <T tone="muted">Opening…</T>
+          <LoadingCard map />
         ) : shown.kind === "pending" ? (
           <>
             <Heading

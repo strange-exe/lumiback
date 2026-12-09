@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 
+import { isOwnSubmit } from "@/components/ui/submit-pending";
+
 type Variant = "primary" | "secondary" | "quiet" | "danger";
 
 const STYLES: Record<Variant, string> = {
@@ -20,6 +22,11 @@ interface SubmitButtonProps {
   name?: string;
   value?: string;
   className?: string;
+  /**
+   * This button's own action, when its form holds more than one: it then says it is busy only
+   * while that action runs. Give every button in such a form its own.
+   */
+  formAction?: (data: FormData) => void;
 }
 
 /** A form's submit button that announces progress and prevents double submits. */
@@ -30,13 +37,16 @@ export function SubmitButton({
   name,
   value,
   className = "",
+  formAction,
 }: SubmitButtonProps): ReactNode {
-  const { pending } = useFormStatus();
+  const status = useFormStatus();
+  const pending = isOwnSubmit(status, formAction);
   return (
     <button
       type="submit"
       name={name}
       value={value}
+      formAction={formAction}
       aria-disabled={pending}
       onClick={(event) => {
         if (pending) event.preventDefault();

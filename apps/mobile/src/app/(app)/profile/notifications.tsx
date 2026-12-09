@@ -71,13 +71,14 @@ export default function NotificationSettings(): ReactNode {
             key={t.key}
             title={t.title}
             detail={t.detail}
-            accessibilityLabel={t.title}
+            // One focus stop that reads "title, detail, switch, on/off" (the Switch is hidden).
+            accessibilityRole="switch"
+            selected={prefs[t.key]}
             onPress={() => toggle(t.key, !prefs[t.key])}
             trailing={
               <Switch
                 value={prefs[t.key]}
                 onValueChange={(v) => toggle(t.key, v)}
-                accessibilityLabel={t.title}
                 trackColor={{ true: c.accent, false: c.line }}
                 thumbColor={c.surface}
               />

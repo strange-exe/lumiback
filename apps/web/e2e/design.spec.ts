@@ -81,7 +81,7 @@ const SCREENS: Screen[] = [
   {
     name: "verify",
     auth: false,
-    prepare: async (page) => void (await page.goto("/verify?email=new.student%40geu.ac.in")),
+    prepare: async (page) => void (await page.goto("/verify")),
     primary: (page) => page.getByRole("button", { name: "Verify email" }),
   },
   {

@@ -1,8 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { SignOutButton } from "@/features/auth/components/SignOutButton";
 import { ViewAsBanner } from "@/features/developer/components/ViewAsBanner";
+import { StudentNavLink } from "@/features/nav/components/StudentNavLink";
 import type { TargetId } from "@/features/tour/steps";
 import { Tour } from "@/features/tour/Tour";
 import { CURRENT } from "@/lib/changelog";
@@ -14,6 +16,9 @@ const NAV: readonly { href: string; label: string; tour?: TargetId }[] = [
   { href: "/history", label: "History", tour: "nav-history" },
   { href: "/share", label: "Share", tour: "nav-share" },
 ];
+
+/** A student's own pages: never in search results (signed out, they only redirect anyway). */
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function AppLayout({ children }: { children: ReactNode }): Promise<ReactNode> {
   const { user, viewingAs } = await requireUser();
@@ -34,14 +39,14 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
                 ? [{ href: "/admin", label: ROLE_LABEL[user.role] }]
                 : []),
             ].map((item) => (
-              <Link
+              <StudentNavLink
                 key={item.href}
                 href={item.href}
-                data-tour={item.tour}
+                tour={item.tour}
                 className="flex min-h-11 items-center rounded-control px-3 font-bold text-ink hover:bg-accent-soft"
               >
                 {item.label}
-              </Link>
+              </StudentNavLink>
             ))}
           </nav>
         </header>
@@ -53,14 +58,14 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
               { href: "/account", label: "Account", tour: "nav-account" },
               { href: "/privacy", label: "Privacy" },
             ].map((item) => (
-              <Link
+              <StudentNavLink
                 key={item.href}
                 href={item.href}
-                data-tour={item.tour}
+                tour={item.tour}
                 className="flex min-h-11 items-center rounded-control px-3 font-bold text-accent hover:bg-accent-soft"
               >
                 {item.label}
-              </Link>
+              </StudentNavLink>
             ))}
             <SignOutButton className="min-h-11 rounded-control px-3 font-bold text-accent hover:bg-accent-soft" />
           </div>

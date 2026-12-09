@@ -86,12 +86,12 @@ afterEach(async () => {
 describe("Profile > Appearance", () => {
   it("lists the colour themes first, Gate glass chosen, then light or dark", async () => {
     const root = await render();
-    // The names alone: the chosen one is announced once, by its checked state.
+    // Each name with its description, never "chosen": that's announced once, by the checked state.
     expect(labels(root)).toEqual([
-      "Gate glass",
-      "LED night",
-      "Dusk",
-      "Match phone",
+      "Gate glass, Calm paper and dark ink, teal when you're out",
+      "LED night, Graphite and signal orange, like a station's LED board",
+      "Dusk, Soft paper with orchid and indigo",
+      "Match phone, Follows Android's dark theme setting",
       "Light",
       "Dark",
     ]);
@@ -112,7 +112,10 @@ describe("Profile > Appearance", () => {
       "Colour theme",
       "Light or dark",
     ]);
-    const inGroup = groups.map((g) => radios(g).map((n) => n.props.accessibilityLabel as string));
+    // The names (each label starts with its row's title, then its description).
+    const inGroup = groups.map((g) =>
+      radios(g).map((n) => (n.props.accessibilityLabel as string).split(", ")[0]),
+    );
     expect(inGroup).toEqual([
       ["Gate glass", "LED night", "Dusk"],
       ["Match phone", "Light", "Dark"],
