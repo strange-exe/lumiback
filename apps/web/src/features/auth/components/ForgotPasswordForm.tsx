@@ -5,8 +5,10 @@ import { useActionState, useEffect, useRef, useState, type ReactNode } from "rea
 
 import { Field, FormError } from "@/components/ui/Field";
 import { SubmitButton } from "@/components/ui/SubmitButton";
+import { useFocusInvalid } from "@/components/ui/use-focus-invalid";
 import { requestPasswordReset, resendPasswordReset } from "@/features/auth/actions";
 import { linkSentText, takeResetEmail } from "@/features/auth/reset-request";
+import { formLevelError } from "@/lib/field-errors";
 import type { FormState } from "@/lib/types";
 
 const INITIAL: FormState = { error: null };
@@ -65,8 +67,9 @@ function RequestResetForm({
   action: (form: FormData) => void;
 }): ReactNode {
   const form = useRef<HTMLFormElement>(null);
+  useFocusInvalid(form, state.fieldErrors);
   useEffect(() => {
-    // From the sign-in lockout: the email it had, handed over in this tab (read once).
+    // From the sign-in lockout or Change password: the email, handed over in this tab (read once).
     const input = form.current?.elements.namedItem("email");
     const handed = takeResetEmail(window.sessionStorage);
     if (handed && input instanceof HTMLInputElement && !input.value) input.value = handed;
@@ -77,13 +80,14 @@ function RequestResetForm({
         label="University email"
         name="email"
         type="email"
-        autoComplete="email"
+        autoComplete="username"
         inputMode="email"
         placeholder="student_id@geu.ac.in"
         defaultValue={state.fields?.email}
+        error={state.fieldErrors?.email}
         required
       />
-      <FormError message={state.error} />
+      <FormError message={formLevelError(state, ["email"])} />
       <SubmitButton pendingLabel="Sending…">Send link</SubmitButton>
       <Link href="/sign-in" className={LINK}>
         Back to sign in

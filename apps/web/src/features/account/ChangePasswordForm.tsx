@@ -1,12 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { FormError } from "@/components/ui/Field";
+import { AccountUsername, FormError } from "@/components/ui/Field";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { changePasswordProblem, NEW_PASSWORD_HINT } from "@/features/account/password";
 import { changePassword } from "@/features/auth/actions";
+import { rememberResetEmail } from "@/features/auth/reset-request";
 import type { FormState } from "@/lib/types";
 
 const INITIAL: FormState = { error: null };
@@ -17,7 +19,7 @@ const INITIAL: FormState = { error: null };
  * checks again. On success this device stays signed in and the page says how many others were
  * signed out.
  */
-export function ChangePasswordForm(): ReactNode {
+export function ChangePasswordForm({ email }: { email: string }): ReactNode {
   const [state, action] = useActionState(changePassword, INITIAL);
   // A problem found before sending; cleared when the form is sent.
   const [early, setEarly] = useState<string | null>(null);
@@ -57,12 +59,22 @@ export function ChangePasswordForm(): ReactNode {
       className="flex flex-col gap-4"
       noValidate
     >
+      <AccountUsername email={email} />
       <PasswordField
         label="Current password"
         name="current_password"
         autoComplete="current-password"
         required
       />
+      {/* A reset by emailed link works while signed in too; it signs out every device. The
+          address goes to the reset page through this tab, not the URL. */}
+      <Link
+        href="/forgot-password"
+        onClick={() => rememberResetEmail(window.sessionStorage, email)}
+        className="-mt-2 flex min-h-11 items-center self-start text-sm font-bold text-accent underline-offset-4 hover:underline"
+      >
+        Forgot your current password?
+      </Link>
       <PasswordField
         label="New password"
         name="password"

@@ -9,6 +9,8 @@
  * would not match.
  */
 
+import { ApiError } from "../../lib/api-error.ts";
+
 export interface VerifyBody {
   email: string;
   code: string;
@@ -40,6 +42,21 @@ export function verifyErrorText(
   keptPassword: boolean,
 ): string | null {
   return keptPassword && code === "signup_password_mismatch" ? CHANGED_SINCE : error;
+}
+
+/**
+ * Once the code is right, sign in with the same email and password (as the app does), so the
+ * student lands on Today instead of typing the password again. Any refusal from the API (a busy
+ * free-tier server, a rate limit) gives null: the email is verified anyway, so the page says so
+ * and offers sign-in. Anything else is a bug and is thrown.
+ */
+export async function signInAfterVerify<T>(login: () => Promise<T>): Promise<T | null> {
+  try {
+    return await login();
+  } catch (error) {
+    if (error instanceof ApiError) return null;
+    throw error;
+  }
 }
 
 function text(form: FormData, key: string): string {

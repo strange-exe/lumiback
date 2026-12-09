@@ -1,6 +1,6 @@
 import "server-only";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 
@@ -15,6 +15,7 @@ import {
 } from "@/lib/cookies";
 import { FILTERS_COOKIE, parseFilters, type Remembered } from "@/lib/filters";
 import { whoIsSignedIn, type Found } from "@/lib/me";
+import { PATH_HEADER, signInPath } from "@/lib/safe-next";
 import { isAdminRole, type TokenPair, type User, type ViewRole } from "@/lib/types";
 import { canViewAs, VIEW_AS_COOKIE, viewingAsOf, viewRole, type EndTarget } from "@/lib/view-as";
 
@@ -93,13 +94,22 @@ export interface Session {
 }
 
 /**
+ * To sign in, then back to the page this request was for (proxy.ts names it; safe-next.ts checks
+ * it is a path on this site). Pages and Server Actions both use it: an action's request carries
+ * the path of the page it was sent from.
+ */
+export async function redirectToSignIn(): Promise<never> {
+  redirect(signInPath((await headers()).get(PATH_HEADER)));
+}
+
+/**
  * For protected pages: the student, or a redirect to sign in. A view the API no longer
  * honours is cleared first (view-as/end), landing on `home`.
  */
 export async function requireUser(home: EndTarget = "/home"): Promise<Session> {
   const token = await accessToken();
   const found = token ? await me(token) : null;
-  if (!found || !token) redirect("/sign-in");
+  if (!found || !token) return redirectToSignIn();
   if (found.stale) redirect(`/view-as/end?to=${encodeURIComponent(home)}`);
   const viewing = viewingAsOf(found.user);
   return {

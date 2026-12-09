@@ -11,13 +11,31 @@ export class ApiError extends Error {
   readonly detail: string;
   /** A structured detail's `code` (e.g. "login_locked"); null for a plain sentence. */
   readonly code: string | null;
+  /** The request-body field a validation error is about ("name", "roll_no"), else null. */
+  readonly field: string | null;
 
-  constructor(status: number, detail: string, code: string | null = null) {
+  constructor(
+    status: number,
+    detail: string,
+    code: string | null = null,
+    field: string | null = null,
+  ) {
     super(`${status}: ${detail}`);
     this.status = status;
     this.detail = detail;
     this.code = code;
+    this.field = field;
   }
+}
+
+/**
+ * The body field a FastAPI validation error is about: loc is ["body", field, ...]. The sign-up
+ * password rule is a whole-model check (loc [] or ["body"]) whose message starts "password ".
+ */
+function fieldOf(loc: unknown, message: string): string | null {
+  if (Array.isArray(loc) && loc[0] === "body" && typeof loc[1] === "string") return loc[1];
+  const whole = !Array.isArray(loc) || loc.length === 0 || (loc.length === 1 && loc[0] === "body");
+  return whole && message.startsWith("password ") ? "password" : null;
 }
 
 /**
@@ -37,9 +55,10 @@ export function errorFrom(status: number, payload: unknown): ApiError {
     }
   }
   if (Array.isArray(detail) && detail.length > 0) {
-    const first = detail[0] as { msg?: unknown };
+    const first = (detail[0] ?? {}) as { msg?: unknown; loc?: unknown };
     if (typeof first.msg === "string") {
-      return new ApiError(status, first.msg.replace(/^Value error, /, ""));
+      const message = first.msg.replace(/^Value error, /, "");
+      return new ApiError(status, message, null, fieldOf(first.loc, message));
     }
   }
   // Every 429 the API sends carries its own sentence (above). One without it was sent by the

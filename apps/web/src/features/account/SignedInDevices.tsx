@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { Bone, Loading } from "@/components/ui/Skeleton";
 import { DeviceList, DevicesError } from "@/features/account/DeviceList";
 import { deviceRows } from "@/features/account/devices";
 import { ApiError, callBackend } from "@/lib/backend";
+import { redirectToSignIn } from "@/lib/session";
 import type { Device } from "@/lib/types";
 
 const HEADING = "devices-heading";
@@ -62,7 +62,7 @@ export async function SignedInDevices({ token }: { token: string }): Promise<Rea
   try {
     devices = await callBackend<Device[]>("/auth/devices", { token });
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) redirect("/sign-in");
+    if (error instanceof ApiError && error.status === 401) return redirectToSignIn();
     return (
       <Frame>
         <DevicesError />
