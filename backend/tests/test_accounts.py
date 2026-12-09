@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from app.push import MemoryPushSender
 from app.services import student_import
+from app.services.admin import fit_pair, person_label
 from tests.helpers import PASSWORD, befriend, login, make_admin, share_with, signup
 from tests.test_student_import import HEADER, NEW_PASSWORD, link_token, set_password, upload
 from tests.test_wardens import set_role, student, user_id
@@ -169,6 +170,32 @@ def test_a_warden_manages_their_own_hostels_students_only(client, db, admin, hos
     ) in audit_rows(db)
     email = edit(client, warden, anna_id, email="someone.else@geu.ac.in")
     assert email.status_code == 403 and "Only an admin" in email.json()["detail"]
+
+
+def test_an_edit_of_two_long_names_keeps_the_roll_number_change_in_the_log(
+    client, db, admin, warden, anna
+):
+    """The log's target is cut at 160 characters: names (up to 100 each) are shortened there,
+    so a roll number change made with them is never the part that gets cut."""
+    anna_id = user_id(client, admin, ANNA)
+    assert edit(client, warden, anna_id, name="A" * 100).status_code == 200
+    r = edit(client, warden, anna_id, name="B" * 100, roll_no="2510370099")
+    assert r.status_code == 200, r.text
+    target = audit_rows(db)[-1][1]
+    assert target.startswith(f"{ANNA}: name AAA")
+    assert target.endswith(", roll no - -> 2510370099")
+    assert len(target) <= 160
+
+
+def test_log_labels_shorten_only_the_name_and_only_as_much_as_needed():
+    # a short name keeps all of it; the long one gets the rest of the room
+    assert fit_pair("Ann", "B" * 30, 20) == ("Ann", "B" * 14 + "...")
+    assert fit_pair("A" * 30, "Bo", 20) == ("A" * 15 + "...", "Bo")
+    assert fit_pair("A" * 30, "B" * 30, 20) == ("A" * 7 + "...", "B" * 7 + "...")
+    assert fit_pair("Ann", "Bob", 20) == ("Ann", "Bob")
+    assert person_label("a@x.in", "Anna", "25") == "a@x.in (Anna, 25)"
+    assert person_label(None, "N" * 30, "2510370", 20) == "N" * 8 + "..., 2510370"
+    assert len(person_label("a@x.in", "N" * 100, "2510370", 40)) == 40
 
 
 def test_a_warden_gets_no_details_of_someone_moved_out_mid_request(

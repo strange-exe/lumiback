@@ -618,8 +618,12 @@ async def log_call(
         raise NOT_FOUND from None
     except escalations.Resolved:
         raise ALREADY_HANDLED from None
-    who = await audit_svc.escalation_target(session, escalation_id)
-    audit_svc.audit(session, staff.user, "escalation:call", f"{who}, {body.outcome}")
+    # The outcome (the entry's only new fact) leads; the student label fits in what is left.
+    head = f"{body.outcome}: "
+    who = await audit_svc.escalation_target(
+        session, escalation_id, audit_svc.AUDIT_TARGET_MAX - len(head)
+    )
+    audit_svc.audit(session, staff.user, "escalation:call", head + who)
     await session.commit()
     await session.refresh(call)
     return EscalationCallOut(

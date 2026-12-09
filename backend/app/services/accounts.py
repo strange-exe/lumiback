@@ -44,7 +44,13 @@ from app.models import (
 )
 from app.services import account_links, outbox
 from app.services import sessions as shares
-from app.services.admin import DEVELOPER_LOCKED, account_state, audit
+from app.services.admin import (
+    AUDIT_TARGET_MAX,
+    DEVELOPER_LOCKED,
+    account_state,
+    audit,
+    fit_pair,
+)
 from app.services.refresh_tokens import sign_out_everywhere
 from app.services.staff import Staff, clear_lapsed_claims
 from app.services.verification import email_allowed
@@ -148,6 +154,18 @@ class Changes:
     phone_sent: bool = False
 
 
+def _edit_log(email: str, names: tuple[str, str] | None, changed: list[str]) -> str:
+    """The account:edit target, "<email>: name A -> B, roll no - -> 2510370, phone". The names
+    (up to 100 characters each) give way so the other changes fit in the log's 160."""
+    rest = ", ".join(changed)
+    if names is None:
+        return f"{email}: {rest}"
+    tail = f", {rest}" if rest else ""
+    fixed = len(f"{email}: name  -> {tail}")
+    before, after = fit_pair(*names, AUDIT_TARGET_MAX - fixed)
+    return f"{email}: name {before} -> {after}{tail}"
+
+
 async def edit(
     session: AsyncSession, staff: Staff, user_id: uuid.UUID, changes: Changes, settings: Settings
 ) -> tuple[User, tuple[LinkPurpose, str] | None]:
@@ -155,11 +173,12 @@ async def edit(
     email changed)."""
     target = await _target(session, staff, user_id)
     changed: list[str] = []
+    names: tuple[str, str] | None = None  # (before, after): logged first, shortened to fit
     link: tuple[LinkPurpose, str] | None = None
     # The log keeps the value before ("-": none) for the name and roll number; a phone number
     # stays out of it (only that it changed).
     if changes.name is not None and changes.name != target.name:
-        changed.append(f"name {target.name} -> {changes.name}")
+        names = (target.name, changes.name)
         target.name = changes.name
     if changes.roll_no_sent and changes.roll_no != target.roll_no:
         changed.append(f"roll no {target.roll_no or '-'} -> {changes.roll_no or '-'}")
@@ -200,8 +219,8 @@ async def edit(
         await session.execute(
             delete(PendingRegistration).where(PendingRegistration.email == changes.email.lower())
         )
-    if changed:
-        audit(session, staff.user, "account:edit", f"{target.email}: {', '.join(changed)}")
+    if names is not None or changed:
+        audit(session, staff.user, "account:edit", _edit_log(target.email, names, changed))
     try:
         await session.commit()
     except IntegrityError:  # the same address taken at the same moment

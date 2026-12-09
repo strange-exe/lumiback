@@ -75,8 +75,30 @@ def ist_midnight(now: datetime) -> datetime:
     return (datetime.combine(local.date(), time()) - IST).replace(tzinfo=UTC)
 
 
+AUDIT_TARGET_MAX = 160  # admin_audit.target's length: longer targets are cut there
+
+
 def audit(session: AsyncSession, actor: User, action: str, target: str) -> None:
-    session.add(AdminAudit(actor_id=actor.id, action=action, target=target[:160]))
+    session.add(AdminAudit(actor_id=actor.id, action=action, target=target[:AUDIT_TARGET_MAX]))
+
+
+def shorten(value: str, room: int) -> str:
+    """`value` in at most `room` characters (never under 4): cut, ending in "..."."""
+    room = max(room, 4)
+    return value if len(value) <= room else value[: room - 3] + "..."
+
+
+def fit_pair(a: str, b: str, room: int) -> tuple[str, str]:
+    """Two free-text values (a name before and after) shortened to share `room` characters:
+    a short one keeps its length and the other gets the rest."""
+    if len(a) + len(b) <= room:
+        return a, b
+    half = room // 2
+    if len(a) <= half:
+        return a, shorten(b, room - len(a))
+    if len(b) <= half:
+        return shorten(a, room - len(b)), b
+    return shorten(a, half), shorten(b, room - half)
 
 
 # The first word of every admin_audit action ("gate:create" -> "gate"): what the audit log
@@ -167,15 +189,25 @@ def student_roll_no(o: Outing, u: User | None) -> str | None:
     return u.roll_no if u is not None else o.student_roll_no
 
 
-def person_label(email: str | None, name: str, roll_no: str | None) -> str:
+def person_label(
+    email: str | None, name: str, roll_no: str | None, room: int = AUDIT_TARGET_MAX
+) -> str:
     """A student as an audit target: "anna@geu.ac.in (Anna, 2510370)". The email leads, as in
-    every other student action, so the audit search finds them by email, name or roll number."""
-    who = ", ".join(part for part in (name, roll_no) if part)
-    return f"{email} ({who})" if email else who
+    every other student action, so the audit search finds them by email, name or roll number.
+    A long name is shortened so the whole label fits in `room` characters."""
+
+    def label(n: str) -> str:
+        who = ", ".join(part for part in (n, roll_no) if part)
+        return f"{email} ({who})" if email else who
+
+    return label(shorten(name, len(name) - (len(label(name)) - room)))
 
 
-async def escalation_target(session: AsyncSession, escalation_id: uuid.UUID) -> str:
-    """The student an escalation is about (their id if it can't be found any more)."""
+async def escalation_target(
+    session: AsyncSession, escalation_id: uuid.UUID, room: int = AUDIT_TARGET_MAX
+) -> str:
+    """The student an escalation is about (their id if it can't be found any more), in at most
+    `room` characters (person_label)."""
     row = (
         await session.execute(
             select(Outing, User)
@@ -187,7 +219,7 @@ async def escalation_target(session: AsyncSession, escalation_id: uuid.UUID) -> 
     if row is None:
         return str(escalation_id)
     o, u = row
-    return person_label(u.email if u else None, student_name(o, u), student_roll_no(o, u))
+    return person_label(u.email if u else None, student_name(o, u), student_roll_no(o, u), room)
 
 
 async def help_target(session: AsyncSession, help_id: uuid.UUID) -> str:

@@ -620,10 +620,37 @@ def test_a_logged_call_is_listed_and_claims_it(client, db, push, office, anna):
     assert client.post(f"/admin/escalations/{e_id}/claim", headers=office["A"]).status_code == 409
     anna_is = "anna@geu.ac.in (Anna, 2510370)"
     assert audit(db, "escalation:call") == [
-        (f"{anna_is}, reached_contact",),
-        (f"{anna_is}, no_answer",),
+        (f"reached_contact: {anna_is}",),
+        (f"no_answer: {anna_is}",),
     ]
     assert audit(db, "escalation:resolve") == [(anna_is,)]
+
+
+def test_a_logged_call_keeps_its_outcome_in_the_log_with_a_long_name(
+    client, db, push, office, anna
+):
+    """The log's target is cut at 160 characters: the outcome (the entry's only new fact)
+    comes first, and a long name is shortened, so the email and roll number stay too."""
+    e_id = escalate(client, db, push, anna)
+    email = "a" * 26 + "@geu.ac.in"  # 17 + 36 + 2 + 100 + 10 = 165: the name must give way
+    db.execute(
+        text(
+            "UPDATE users SET name = :n, roll_no = '2510370', email = :e"
+            " WHERE email = 'anna@geu.ac.in'"
+        ),
+        {"n": "N" * 100, "e": email},
+    )
+    db.commit()
+    r = client.post(
+        f"/admin/escalations/{e_id}/calls",
+        json={"outcome": "reached_contact"},
+        headers=office["A"],
+    )
+    assert r.status_code == 201, r.text
+    [(target,)] = audit(db, "escalation:call")
+    assert target.startswith(f"reached_contact: {email} (NNN")
+    assert target.endswith(", 2510370)")
+    assert len(target) <= 160
 
 
 def test_follow_up_is_read_only_while_viewing_as(client, db, push, office, anna):
