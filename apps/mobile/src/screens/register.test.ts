@@ -137,7 +137,9 @@ describe("sign-up form", () => {
   });
 
   it("keeps a refusal that belongs to no field (taken, too many tries) above the button", async () => {
-    mockRegister.mockRejectedValue(new ApiError(429, "Too many attempts. Try again in 15 minutes."));
+    mockRegister.mockRejectedValue(
+      new ApiError(429, "Too many attempts. Try again in 15 minutes."),
+    );
     const tree = await render();
     await type(tree, "Full name", "Riya Sharma");
     await type(tree, "University email", "riya@geu.ac.in");
