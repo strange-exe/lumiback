@@ -72,7 +72,11 @@ const SCREENS: Screen[] = [
     auth: false,
     prepare: async (page) => {
       await page.goto("/forgot-password");
-      await page.getByLabel("University email").fill("new.student@geu.ac.in");
+      // An address of its own each time: one address may ask 3 times in 15 minutes, and this
+      // screen runs at 4 sizes and themes. No account needs to exist; the answer is the same.
+      await page
+        .getByLabel("University email")
+        .fill(`reset.${crypto.randomUUID().slice(0, 8)}@geu.ac.in`);
       await page.getByRole("button", { name: "Send link" }).click();
       await expect(page.getByRole("textbox")).toHaveCount(0);
     },

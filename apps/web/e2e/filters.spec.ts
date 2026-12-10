@@ -143,7 +143,8 @@ test.describe("as an admin", () => {
       .click();
     await expect(page).toHaveURL(/\/admin\/people\?role=warden$/);
     await expect(current(page, "Role")).toHaveText("Wardens");
-    await expect(page.getByText(/^(\d+ (person|people) shown\.|No one shown\.)$/)).toBeVisible();
+    // The range line (lists.ts peopleRange): "Showing 1-12 of 12." or "No one shown."
+    await expect(page.getByText(/^(Showing \d+(-\d+)?( of \d+)?\.|No one shown\.)$/)).toBeVisible();
     const people = page.getByRole("list", { name: "People" }).getByRole("listitem");
     await expect(people.first()).toBeVisible();
     for (const row of await people.all()) await expect(row).toContainText("Warden");

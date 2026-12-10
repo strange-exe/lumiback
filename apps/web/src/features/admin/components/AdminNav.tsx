@@ -163,21 +163,23 @@ export function AdminNav({
                 prefetch={false}
                 data-tour={section.tour}
                 aria-current={current ? "page" : undefined}
+                // Named in full, as "Escalations, 2 waiting": the flex layout would otherwise
+                // put a stray space before the comma in the name read out.
+                aria-label={waiting ? `${section.label}, ${waiting} waiting` : undefined}
                 className={`flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-bold transition sm:px-3.5 ${
                   current ? "bg-ink text-page" : "text-muted hover:bg-accent-soft hover:text-ink"
                 }`}
               >
                 {section.label}
-                {/* The number is the signal (never colour alone); heard as "Escalations, 2 waiting". */}
+                {/* The number is the signal (never colour alone); heard through aria-label. */}
                 {waiting ? (
                   <span
+                    aria-hidden="true"
                     className={`rounded-full px-1.5 text-xs leading-5 tabular-nums ${
                       current ? "bg-page text-ink" : "bg-accent-soft text-accent"
                     }`}
                   >
-                    <span className="sr-only">, </span>
                     {waiting}
-                    <span className="sr-only"> waiting</span>
                   </span>
                 ) : null}
               </Link>
