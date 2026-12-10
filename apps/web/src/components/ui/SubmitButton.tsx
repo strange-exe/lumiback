@@ -43,7 +43,11 @@ export function SubmitButton({
   formAction,
 }: SubmitButtonProps): ReactNode {
   const status = useFormStatus();
-  const pending = isOwnSubmit(status, formAction);
+  const pending = isOwnSubmit(
+    status,
+    formAction,
+    name !== undefined && value !== undefined ? { name, value } : undefined,
+  );
   return (
     <button
       type="submit"

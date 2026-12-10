@@ -11,6 +11,15 @@
 
 import { ApiError } from "../../lib/api-error.ts";
 
+/**
+ * The verify form's buttons share one action, told apart by this field: with two actions in
+ * one form, a page without scripts got the resend's answer filed under the other and never
+ * showed it (React keeps one $ACTION_KEY per submitted form).
+ */
+export const INTENT = "intent";
+export const RESEND = "resend";
+export const VERIFY = "verify";
+
 export interface VerifyBody {
   email: string;
   code: string;

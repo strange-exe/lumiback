@@ -299,6 +299,8 @@ export interface FormState {
   registered?: string | null;
   /** The code was right but signing straight in was refused for now: sign in to continue. */
   verified?: string | null;
+  /** Verify only: this answer is to "Send a new code", not to the code itself. */
+  resent?: boolean;
   /** Sign-in only: the address is waiting for its code (kept here, never in the URL). */
   unverified?: string | null;
   /**

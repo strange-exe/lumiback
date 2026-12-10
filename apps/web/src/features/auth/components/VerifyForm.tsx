@@ -1,17 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useRef, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Field, FormError } from "@/components/ui/Field";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { useFocusInvalid } from "@/components/ui/use-focus-invalid";
-import { resendCode, verifyEmail } from "@/features/auth/actions";
+import { verifyEmail, verifyOrResend } from "@/features/auth/actions";
 import { forgetWhenDone, handEmail, takeEmail } from "@/features/auth/email-handoff";
 import { cooldownText } from "@/features/auth/resend-cooldown";
 import { useResendCooldown } from "@/features/auth/use-resend-cooldown";
-import { SIGN_UP_AGAIN_CODES, verifyErrorText } from "@/features/auth/verify-request";
+import {
+  INTENT,
+  RESEND,
+  SIGN_UP_AGAIN_CODES,
+  VERIFY,
+  verifyErrorText,
+} from "@/features/auth/verify-request";
 import { formLevelError } from "@/lib/field-errors";
 import type { FormState } from "@/lib/types";
 
@@ -48,9 +54,12 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
   // is the form's own, so the standalone page also works before (or without) its scripts.
   // The step after sign-up handed its address to this tab for a reload (RegisterForm); once the
   // email is verified that copy is forgotten, so it doesn't outlive the sign-up.
+  // One action for both buttons (verify-request.ts INTENT): "Send a new code" goes through it
+  // with intent=resend, so its answer also shows on a page without scripts.
   const [state, action] = useActionState<FormState, FormData>(
     password
       ? (previous, form) => {
+          if (form.get(INTENT) === RESEND) return verifyOrResend(previous, form);
           form.set("password", password);
           return forgetWhenDone(
             () => verifyEmail(previous, form),
@@ -58,16 +67,15 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
             () => takeEmail(window.sessionStorage, "verify"),
           );
         }
-      : verifyEmail,
+      : verifyOrResend,
     INITIAL,
   );
   const form = useRef<HTMLFormElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
-  // "Send a new code" is a second button in the same form, with the Server Action as its own
-  // formAction: it sends the email field above it, also before (or without) the page's scripts.
-  const [resent, resend] = useActionState<FormState, FormData>(resendCode, INITIAL);
+  // The latest answer to "Send a new code" (each one a new object, which restarts the wait).
+  const resent = useLastResend(state);
   const wait = useResendCooldown(resent, INITIAL);
-  useFocusInvalid(form, state.fieldErrors);
+  useFocusInvalid(form, state.resent ? undefined : state.fieldErrors);
   useEffect(() => {
     if (email) return;
     const handed = takeEmail(window.sessionStorage, "verify");
@@ -79,11 +87,13 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
   if (state.verified) return <VerifiedPanel email={state.verified} />;
 
   const keptPassword = Boolean(password);
-  const startAgain = state.code != null && SIGN_UP_AGAIN_CODES.has(state.code);
-  const invalid = state.fieldErrors;
+  // A resend's answer is shown by its own button; the code's errors stay with the code.
+  const checked = state.resent ? INITIAL : state;
+  const startAgain = checked.code != null && SIGN_UP_AGAIN_CODES.has(checked.code);
+  const invalid = checked.fieldErrors;
   // The step after sign-up hides its email, and shows no password field when it kept one.
   const fields = [...(email ? [] : ["email"]), "code", ...(keptPassword ? [] : ["password"])];
-  const shown = verifyErrorText(formLevelError(state, fields), state.code, keptPassword);
+  const shown = verifyErrorText(formLevelError(checked, fields), checked.code, keptPassword);
   return (
     <div className="flex flex-col gap-6">
       <form ref={form} action={action} className="flex flex-col gap-4" noValidate>
@@ -139,12 +149,13 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
             </Link>
           ))}
         {/* First in the form, so Enter in a field verifies rather than resends. */}
-        <SubmitButton formAction={action} pendingLabel="Checking…">
+        <SubmitButton name={INTENT} value={VERIFY} pendingLabel="Checking…">
           Verify email
         </SubmitButton>
         <div className="mt-2 flex flex-col items-center gap-1">
           <SubmitButton
-            formAction={resend}
+            name={INTENT}
+            value={RESEND}
             variant="quiet"
             blocked={wait > 0}
             pendingLabel="Sending…"
@@ -163,6 +174,14 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
       </form>
     </div>
   );
+}
+
+/** The latest answer to "Send a new code", kept while later answers are about the code. */
+function useLastResend(state: FormState): FormState {
+  const [last, setLast] = useState<FormState>(INITIAL);
+  // Adjusting state while rendering (react.dev, "storing information from previous renders").
+  if (state.resent && state !== last) setLast(state);
+  return state.resent ? state : last;
 }
 
 /**

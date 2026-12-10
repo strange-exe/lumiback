@@ -9,7 +9,7 @@ import { changePasswordProblem, passwordChangedNotice } from "@/features/account
 import { isLinkToken } from "@/features/auth/link-token";
 import { LINK_RESENT, linkSent, resetRequest } from "@/features/auth/reset-request";
 import { endTabShare } from "@/features/auth/sign-out-share";
-import { signInAfterVerify, verifyRequest } from "@/features/auth/verify-request";
+import { INTENT, RESEND, signInAfterVerify, verifyRequest } from "@/features/auth/verify-request";
 import { ApiError, callBackend, visitorIp } from "@/lib/backend";
 import { fieldErrorState } from "@/lib/field-errors";
 import { safeNext } from "@/lib/safe-next";
@@ -140,6 +140,14 @@ export async function resendCode(_: FormState, form: FormData): Promise<FormStat
     return failure(error);
   }
   return { error: null, notice: "If that account needs it, a new code is on its way." };
+}
+
+/** The verify form's one action: "Send a new code" sends intent=resend (verify-request.ts). */
+export async function verifyOrResend(previous: FormState, form: FormData): Promise<FormState> {
+  if (form.get(INTENT) !== RESEND) return verifyEmail(previous, form);
+  // The address stays in its field (React resets a form once its action finishes).
+  const fields = { email: text(form, "email") };
+  return { ...(await resendCode(previous, form)), fields, resent: true };
 }
 
 export async function signOut(): Promise<void> {
