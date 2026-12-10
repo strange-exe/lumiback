@@ -107,6 +107,9 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
     let loading = false;
     let stopped = false;
     let last: KioskCode | null = null;
+    // A loop that stops (a new pairing, leaving the page, or React's development re-run of the
+    // effect) cancels its request in flight: an answer nobody reads would otherwise stay open.
+    const cancel = new AbortController();
 
     const later = (ms: number): void => {
       window.clearTimeout(timer);
@@ -147,8 +150,10 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
         response = await fetch(`${apiUrl}/kiosk/qr`, {
           headers: { "X-Kiosk-Token": token },
           cache: "no-store",
+          signal: cancel.signal,
         });
       } catch {
+        if (stopped) return; // cancelled with the loop, not offline
         offline();
         return;
       }
@@ -212,7 +217,11 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
 
     // With a kiosk link, load() calls the API at once, which wakes it. Without one the page
     // never calls it, so one cheap request wakes a sleeping API for the admin setting it up.
-    if (!token) void fetch(`${apiUrl}/health`, { cache: "no-store" }).catch(() => undefined);
+    if (!token) {
+      void fetch(`${apiUrl}/health`, { cache: "no-store", signal: cancel.signal })
+        .then((r) => r.body?.cancel())
+        .catch(() => undefined);
+    }
     void load();
     const wake = (): void => {
       // Only a loop that is waiting: none (no link, replaced) has no timer, and one mid-request
@@ -226,6 +235,7 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
     document.addEventListener("visibilitychange", wake);
     return () => {
       stopped = true;
+      cancel.abort();
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
     };
