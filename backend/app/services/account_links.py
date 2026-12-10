@@ -74,17 +74,22 @@ async def issue(
     purpose: LinkPurpose,
     pepper: str,
     created_by: uuid.UUID | None,
+    *,
+    token: str | None = None,
+    sent_at: datetime | None = None,
 ) -> str:
     """Saves a new link for this account (replacing any older one) and returns its token.
-    The caller commits, then emails it."""
-    token = secrets.token_urlsafe(32)
+    The caller commits, then emails it; or emails it first (email_link) and passes its token
+    and when it went (Forgot password: a link replaces the one the student holds only once its
+    own email is out, audit run-20)."""
+    token = token or new_token()
     now = datetime.now(UTC)
     values = {
         "purpose": purpose,
         "token_hash": _hash(pepper, token),
         "expires_at": now + TTL[purpose],
         "created_by": created_by,
-        "sent_at": None,
+        "sent_at": sent_at,
         "created_at": now,
     }
     await session.execute(
@@ -93,6 +98,23 @@ async def issue(
         .on_conflict_do_update(index_elements=["user_id"], set_=values)
     )
     return token
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+async def email_link(
+    mailer: Mailer, *, to: str, name: str, purpose: LinkPurpose, token: str, web_url: str
+) -> None:
+    """Emails a link. Raises EmailNotSent."""
+    try:
+        await mailer.send(
+            account_link_email(to=to, name=name, kind=purpose.value, link=url(web_url, token))
+        )
+    except Exception as e:
+        logger.exception("could not send a set-password link")
+        raise EmailNotSent from e
 
 
 async def send(
@@ -108,13 +130,7 @@ async def send(
     pepper: str,
 ) -> None:
     """Emails a saved link and records when it went (only if it is still the live link)."""
-    try:
-        await mailer.send(
-            account_link_email(to=to, name=name, kind=purpose.value, link=url(web_url, token))
-        )
-    except Exception as e:
-        logger.exception("could not send a set-password link")
-        raise EmailNotSent from e
+    await email_link(mailer, to=to, name=name, purpose=purpose, token=token, web_url=web_url)
     await session.execute(
         update(AccountLink)
         .where(AccountLink.user_id == user_id, AccountLink.token_hash == _hash(pepper, token))

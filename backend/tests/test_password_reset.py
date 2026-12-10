@@ -145,6 +145,66 @@ def test_a_link_never_goes_to_an_address_the_account_just_left(client, db, monke
     assert db.execute(text("SELECT count(*) FROM account_links")).scalar_one() == 0
 
 
+def test_a_refused_email_leaves_the_emailed_link_working(client, monkeypatch):
+    """Audit run-20: the email budget used to be counted only after the new link was saved, so
+    a request that lost the last budget slot to another one (sent at the same moment) was
+    refused with its link never emailed, yet it had replaced the link the student held."""
+    from app.api import auth as auth_api
+    from app.security.rate_limit import Limit
+
+    # Two: the sign-up code, then the first link.
+    monkeypatch.setattr(auth_api, "EMAILS_PER_INBOX", Limit(max_hits=2, window_seconds=86400))
+    signup(client, "riya@example.com", "Riya")
+    assert forgot(client, "riya@example.com").status_code == 202
+    held = reset_token(client, "riya@example.com")
+
+    async def passes(*_args):  # as if the slot went to a request at the same moment
+        return None
+
+    monkeypatch.setattr(auth_api, "_check_email_budgets", passes)
+    assert forgot(client, "riya@example.com").status_code == 429
+    assert reset(client, held).status_code == 200
+
+
+def test_a_failed_send_leaves_the_emailed_link_working(client, monkeypatch):
+    """The mail provider failing (503) must not cost the student the link they already have."""
+    signup(client, "riya@example.com", "Riya")
+    assert forgot(client, "riya@example.com").status_code == 202
+    held = reset_token(client, "riya@example.com")
+    mailer = client.app.state.mailer
+
+    async def down(_email):
+        raise OSError("provider down")
+
+    monkeypatch.setattr(mailer, "send", down)
+    assert forgot(client, "riya@example.com").status_code == 503
+    monkeypatch.undo()
+    assert reset(client, held).status_code == 200
+
+
+def test_a_link_emailed_while_the_address_changed_is_never_saved(client, db, monkeypatch):
+    """The link is saved only after its email went out, and only if the account still has
+    that address: an admin's change while the email was on its way wins."""
+    signup(client, "riya@example.com", "Riya")
+    assert forgot(client, "riya@example.com").status_code == 202
+    held = reset_token(client, "riya@example.com")
+    mailer = client.app.state.mailer
+    real_send = mailer.send
+
+    async def change_lands_meanwhile(email):
+        await real_send(email)
+        db.execute(text("UPDATE users SET email = 'riya.new@example.com'"))
+        db.commit()
+
+    monkeypatch.setattr(mailer, "send", change_lands_meanwhile)
+    assert forgot(client, "riya@example.com").status_code == 202
+    monkeypatch.undo()
+    late = reset_token(client, "riya@example.com")
+    assert late != held
+    assert reset(client, late).status_code == 404  # emailed, never saved
+    assert reset(client, held).status_code == 200
+
+
 def test_forgot_keeps_an_admin_resets_link_kind_for_an_account_with_no_password(client, db):
     """After an admin reset the old password no longer works. A Forgot request (anyone's) then
     replaces the office's link with one that still says so and lasts as long, not a 1-hour

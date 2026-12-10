@@ -496,35 +496,53 @@ async def forgot_password(
     if user is None or user.email != email or user.deactivated_at is not None:
         await session.commit()
         return Response(status_code=status.HTTP_202_ACCEPTED)
-    # An imported student who lost (or let expire) their set-up email gets a fresh invite. An
-    # account an admin reset has no password, and its new link says so and lasts as long as
-    # the office's (which it replaces: it reaches the same inbox). Everyone else gets a
-    # forgot link: their password keeps working until it is used.
-    if user.email_verified_at is None:
-        purpose = LinkPurpose.INVITE
-    elif not account_links.has_password(user):
-        purpose = LinkPurpose.RESET
-    else:
-        purpose = LinkPurpose.FORGOT
+    purpose = _forgot_purpose(user)
     uid, name = user.id, user.name
-    pepper = settings.code_pepper.get_secret_value()
-    token = await account_links.issue(session, uid, purpose, pepper, created_by=None)
-    await session.commit()
+    await session.commit()  # no lock held while the email goes out
+    # Emailed first, saved after: the new link replaces the one the student may hold only once
+    # its own email is out (audit run-20). A request refused for a spent budget, or whose email
+    # fails, leaves the account's link as it was, whatever other requests do meanwhile.
     try:
-        await account_links.send(
-            session,
-            _CountedMailer(mailer, limiter, settings, ip),
-            user_id=uid,
-            to=email,
-            name=name,
-            purpose=purpose,
-            token=token,
-            web_url=settings.web_url,
-            pepper=pepper,
+        hits = await limiter.hit_all(_email_budgets(settings, email, ip))
+    except RateLimited as e:
+        raise _budget_refusal(e) from None
+    token = account_links.new_token()
+    try:
+        await account_links.email_link(
+            mailer, to=email, name=name, purpose=purpose, token=token, web_url=settings.web_url
         )
-    except account_links.EmailNotSent as e:
-        raise _not_sent(e) from None
+    except account_links.EmailNotSent:
+        await limiter.undo(hits)
+        raise EMAIL_NOT_SENT from None
+    # Saved under the lock, and only if the account is still the one emailed: an admin who
+    # changed the address, turned the account off or reset it meanwhile wins (that link went
+    # out after this one; this one, never saved, just doesn't work).
+    await refresh_tokens.lock_user(session, uid)
+    now_user = await session.get(User, uid, populate_existing=True)
+    if (
+        now_user is not None
+        and now_user.email == email
+        and now_user.deactivated_at is None
+        and _forgot_purpose(now_user) is purpose
+    ):
+        pepper = settings.code_pepper.get_secret_value()
+        await account_links.issue(
+            session, uid, purpose, pepper, created_by=None, token=token, sent_at=datetime.now(UTC)
+        )
+    await session.commit()
     return Response(status_code=status.HTTP_202_ACCEPTED)
+
+
+def _forgot_purpose(user: User) -> LinkPurpose:
+    """An imported student who lost (or let expire) their set-up email gets a fresh invite. An
+    account an admin reset has no password, and its new link says so and lasts as long as the
+    office's (which it replaces: it reaches the same inbox). Everyone else gets a forgot link:
+    their password keeps working until it is used."""
+    if user.email_verified_at is None:
+        return LinkPurpose.INVITE
+    if not account_links.has_password(user):
+        return LinkPurpose.RESET
+    return LinkPurpose.FORGOT
 
 
 @router.post("/password-link")
