@@ -557,6 +557,50 @@ def test_one_account_cannot_renew_without_bound_across_sign_ins(client, clock):
     assert _renewed(client, sign_ins[3])
 
 
+RETRIES_PER_TOKEN = 15  # app.api.auth.RETRIES_PER_TOKEN: per RETRY_WINDOW
+
+
+def test_retries_of_one_lost_answer_are_bounded(client, db):
+    """Each retry writes a token row like a renewal does (audit run-20), so retrying one
+    retired token over and over is bounded, from any IP."""
+    register(client, "a@example.com")
+    first = login(client, "a@example.com")["refresh_token"]
+    _renewed(client, first)  # the rotation, its answer lost
+    for i in range(RETRIES_PER_TOKEN):
+        assert _refresh(client, first, from_ip(client, f"198.51.100.{40 + i}")).status_code == 200
+    r = _refresh(client, first, from_ip(client, "198.51.100.90"))
+    assert r.status_code == 429
+    rows = db.execute(text("SELECT count(*) FROM refresh_tokens")).scalar_one()
+    assert rows == RETRIES_PER_TOKEN + 2  # the sign-in's token, the rotation, one per retry
+
+
+def test_a_retry_still_works_when_the_sign_ins_renewals_are_used_up(client):
+    """Review 2026-12-10: a retry refused until its window closes turns into reuse and signs
+    the phone out (ending a safe-return share), so retries never wait on the renewal limits."""
+    register(client, "a@example.com")
+    token = login(client, "a@example.com")["refresh_token"]
+    for _ in range(RENEWALS_PER_SIGN_IN - 1):
+        token = _renewed(client, token)
+    _renewed(client, token)  # the sign-in's last renewal this hour: its answer lost
+    retry = _refresh(client, token)
+    assert retry.status_code == 200, retry.text
+    kept = retry.json()
+    assert client.get("/auth/me", headers=auth_header(kept)).status_code == 200
+
+
+def test_a_dead_token_is_not_counted_against_its_owner(client):
+    """A token signed out (or retired long ago) is counted per IP only: replaying it can't use
+    up the student's own renewals and sign their phone out."""
+    register(client, "a@example.com")
+    old = login(client, "a@example.com")["refresh_token"]
+    assert client.post("/auth/logout", json={"refresh_token": old}).status_code == 204
+    phone = login(client, "a@example.com")["refresh_token"]
+    for i in range(RENEWALS_PER_USER + 5):
+        r = _refresh(client, old, from_ip(client, f"198.51.101.{i}"))
+        assert r.status_code == 401, (i, r.text)
+    assert _renewed(client, phone)
+
+
 def test_refused_refresh_tokens_are_limited_per_ip_but_live_ones_still_renew(client, clock):
     register(client, "a@example.com")
     live = login(client, "a@example.com")["refresh_token"]

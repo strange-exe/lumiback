@@ -45,7 +45,12 @@ from app.schemas import (
 from app.security.breached import BREACHED
 from app.security.passwords import hash_password_async, needs_rehash, verify_password_async
 from app.security.rate_limit import Limit, RateLimited, RateLimiter
-from app.security.tokens import ACCESS_TTL, InvalidToken, create_access_token
+from app.security.tokens import (
+    ACCESS_TTL,
+    InvalidToken,
+    create_access_token,
+    hash_refresh_token,
+)
 from app.services import (
     account_links,
     accounts,
@@ -126,7 +131,12 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 #   for one changes nothing until it is used; a newer one replaces it (one per account).
 # - Refresh: a live sign-in's renewal is counted per sign-in and per account, never per IP (a
 #   campus NAT carries every student's renewals), which bounds the token rows each account can
-#   write (each renewal writes one, kept 37 days). Tokens that aren't live are counted per IP.
+#   write (each renewal writes one, kept 37 days). A token retired in the last RETRY_WINDOW
+#   while its sign-in is on may be a retry after a lost answer, which writes a row too (audit
+#   run-20): counted per token (RETRIES_PER_TOKEN), not against the renewal limits, since a
+#   retry refused until its window closes turns into reuse and signs the phone out (review
+#   2026-12-10). Rows stay bounded: at most RETRIES_PER_TOKEN per renewal. Any other token
+#   that isn't live is counted per IP, so replaying a dead one can't use up its owner's limits.
 #   No per-IP ceiling on live renewals: the app reads a refused renewal as being offline, so a
 #   ceiling must sit above what a campus NAT's devices send (2,000 students renewing about 4
 #   times an hour each: 8,000 an hour), and N accounts renew at most 60 x N times an hour
@@ -162,6 +172,11 @@ LOGIN_TRIES_PER_EMAIL = Limit(max_hits=20, window_seconds=900)
 REFUSED_REFRESH_PER_IP = Limit(max_hits=60, window_seconds=60)
 RENEW_PER_SIGN_IN = Limit(max_hits=20, window_seconds=3600)  # an app renews about 4 an hour
 RENEW_PER_USER = Limit(max_hits=60, window_seconds=3600)  # across all of one's sign-ins
+# Retries of one retired token (a lost answer, then the retry's answer lost too, ...). The app
+# retries at most once per 15-second tick, so a 3-minute window sees about 12 at worst.
+RETRIES_PER_TOKEN = Limit(
+    max_hits=15, window_seconds=int(refresh_tokens.RETRY_WINDOW.total_seconds())
+)
 VERIFY_FAILURES_PER_IP = Limit(max_hits=200, window_seconds=3600)
 # Verifies past a code's open tries that send a password: each runs Argon2 (owner decision D3).
 VERIFY_CONTESTED_PER_IP = Limit(max_hits=20, window_seconds=3600)
@@ -670,17 +685,20 @@ async def refresh(
     limiter: LimiterDep,
 ) -> TokenOut:
     # Counted before rotating, so a refused renewal leaves the token unspent. See the notes on
-    # the limits above: live sign-ins per sign-in and per account, anything else per IP.
-    live = await refresh_tokens.live_sign_in(session, body.refresh_token)
+    # the limits above: renewals per sign-in and per account, a maybe-retry per token, anything
+    # else per IP.
+    renewing = await refresh_tokens.renewing_sign_in(session, body.refresh_token)
     try:
-        if live is None:
+        if renewing is None:
             await limiter.hit("refresh:ip", client_ip(request), REFUSED_REFRESH_PER_IP)
+        elif renewing.retry:
+            token_key = hash_refresh_token(body.refresh_token).hex()
+            await limiter.hit("refresh:retry", token_key, RETRIES_PER_TOKEN)
         else:
-            user_id, family_id = live
             await limiter.hit_all(
                 [
-                    ("refresh:sign-in", str(family_id), RENEW_PER_SIGN_IN),
-                    ("refresh:user", str(user_id), RENEW_PER_USER),
+                    ("refresh:sign-in", str(renewing.family_id), RENEW_PER_SIGN_IN),
+                    ("refresh:user", str(renewing.user_id), RENEW_PER_USER),
                 ]
             )
     except RateLimited as e:

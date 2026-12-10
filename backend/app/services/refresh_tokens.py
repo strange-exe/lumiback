@@ -30,8 +30,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Select, delete, or_, select, update
+from sqlalchemy import Select, and_, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models import PushToken, RefreshToken, User
 from app.security.tokens import REFRESH_TTL, InvalidToken, hash_refresh_token, new_refresh_token
@@ -78,20 +79,48 @@ async def issue(
     return plaintext
 
 
-async def live_sign_in(session: AsyncSession, token: str) -> tuple[uuid.UUID, uuid.UUID] | None:
-    """(user id, family id) if the token is live now, else None. Read only, and ends its read
-    so no transaction stays open while the caller waits on rate limits; rotate() decides."""
+@dataclass(frozen=True)
+class Renewal:
+    """What a refresh with a token would renew, for counting it (see the refresh endpoint)."""
+
+    user_id: uuid.UUID
+    family_id: uuid.UUID
+    retry: bool  # retired within RETRY_WINDOW: maybe a retry after a lost answer
+
+
+async def renewing_sign_in(session: AsyncSession, token: str) -> Renewal | None:
+    """The sign-in a refresh with this token would renew: the token is live, or was retired
+    within RETRY_WINDOW while its sign-in is still on (maybe a retry, which writes a token row
+    just like a renewal, audit run-20). None for anything else (unknown, signed out, long
+    retired, expired). Read only, and ends its read so no transaction stays open while the
+    caller waits on rate limits; rotate() decides."""
+    now = datetime.now(UTC)
+    presented = aliased(RefreshToken)
+    family_on = (
+        select(RefreshToken.id)
+        .where(
+            RefreshToken.family_id == presented.family_id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > now,
+        )
+        .exists()
+    )
     found = (
         await session.execute(
-            select(RefreshToken.user_id, RefreshToken.family_id).where(
-                RefreshToken.token_hash == hash_refresh_token(token),
-                RefreshToken.revoked_at.is_(None),
-                RefreshToken.expires_at > datetime.now(UTC),
+            select(presented.user_id, presented.family_id, presented.revoked_at).where(
+                presented.token_hash == hash_refresh_token(token),
+                presented.expires_at > now,
+                or_(
+                    presented.revoked_at.is_(None),
+                    and_(presented.revoked_at >= now - RETRY_WINDOW, family_on),
+                ),
             )
         )
     ).first()
     await session.rollback()
-    return None if found is None else (found.user_id, found.family_id)
+    if found is None:
+        return None
+    return Renewal(found.user_id, found.family_id, retry=found.revoked_at is not None)
 
 
 async def rotate(session: AsyncSession, token: str) -> Rotated:
