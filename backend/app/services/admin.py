@@ -48,6 +48,8 @@ from app.schemas import (
     StudentOut,
 )
 from app.services.account_links import has_password
+from app.services.audit_trail import AUDIT_TARGET_MAX, audit, shorten
+from app.services.audit_trail import fit_pair as fit_pair  # re-exported (accounts.py, tests)
 from app.services.gates import campus_settings, kiosk_health, quiet_hours
 from app.services.outings import rules_in_use, status_of
 from app.services.rules import ist_date
@@ -77,32 +79,6 @@ class DeveloperLocked(Exception):
 def ist_midnight(now: datetime) -> datetime:
     local = now.astimezone(UTC) + IST
     return (datetime.combine(local.date(), time()) - IST).replace(tzinfo=UTC)
-
-
-AUDIT_TARGET_MAX = 160  # admin_audit.target's length: longer targets are cut there
-
-
-def audit(session: AsyncSession, actor: User, action: str, target: str) -> None:
-    session.add(AdminAudit(actor_id=actor.id, action=action, target=target[:AUDIT_TARGET_MAX]))
-
-
-def shorten(value: str, room: int) -> str:
-    """`value` in at most `room` characters (never under 4): cut, ending in "..."."""
-    room = max(room, 4)
-    return value if len(value) <= room else value[: room - 3] + "..."
-
-
-def fit_pair(a: str, b: str, room: int) -> tuple[str, str]:
-    """Two free-text values (a name before and after) shortened to share `room` characters:
-    a short one keeps its length and the other gets the rest."""
-    if len(a) + len(b) <= room:
-        return a, b
-    half = room // 2
-    if len(a) <= half:
-        return a, shorten(b, room - len(a))
-    if len(b) <= half:
-        return shorten(a, room - len(b)), b
-    return shorten(a, half), shorten(b, room - half)
 
 
 # The first word of every admin_audit action ("gate:create" -> "gate"): what the audit log

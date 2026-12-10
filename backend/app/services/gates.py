@@ -43,7 +43,7 @@ from app.security.gate_codes import (
     parse_qr,
 )
 from app.services import outings, rules
-from app.services.admin import audit
+from app.services.audit_trail import audit
 from app.services.safe_return import Back
 
 EARTH_RADIUS_M = 6_371_000
