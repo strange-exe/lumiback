@@ -215,6 +215,58 @@ test.describe("gate kiosk", () => {
     await context.close();
   });
 
+  test("turned away (429), it says so instead of keeping a code that has expired", async ({
+    browser,
+  }) => {
+    // Audit run-20: a 429 kept the last code on screen, looking live, after the server had
+    // stopped taking it. It now counts as offline: a code only while it still works.
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const page = await context.newPage();
+    await page.route("**/kiosk/qr", (route) =>
+      route.fulfill({ status: 429, json: { detail: "Too many requests" } }),
+    );
+    await page.goto(`/kiosk#k=${KIOSK_TOKEN}`);
+    await expect(page.getByRole("heading", { name: /^Reconnecting/ })).toBeVisible();
+    await expect(page.getByRole("img", { name: /^Gate code/ })).toHaveCount(0);
+    await context.close();
+  });
+
+  test("a code kept up while offline goes the moment it expires, not at the next try", async ({
+    browser,
+  }) => {
+    // Review 2026-12-10: the code was only checked when a try failed, so with tries 15 s apart
+    // it could stay up for up to 15 s after the server stopped taking it.
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const page = await context.newPage();
+    await page.clock.install();
+    let turnAway = false;
+    await page.route("**/kiosk/qr", async (route) => {
+      if (turnAway) return route.fulfill({ status: 429, json: { detail: "Too many requests" } });
+      const response = await route.fetch();
+      const code = (await response.json()) as Record<string, unknown>;
+      turnAway = true; // every later try is turned away
+      // Rolls over in 1 s, so the tablet may keep it up for 41 s (STILL_VALID_FOR_MS).
+      const refreshAt = new Date(Date.now() + 1_000).toISOString();
+      await route.fulfill({ response, json: { ...code, refresh_at: refreshAt } });
+    });
+    const refused = () => page.waitForResponse((r) => r.url().endsWith("/kiosk/qr"));
+    await page.goto(`/kiosk#k=${KIOSK_TOKEN}`);
+    const code = page.getByRole("img", { name: "Gate code for North Gate" });
+    await expect(code).toBeVisible();
+    // Tries at about 2 s, 17 s and 32 s are turned away while the code still works...
+    for (const ms of [2_500, 15_000, 15_000]) {
+      const answer = refused();
+      await page.clock.runFor(ms);
+      await answer;
+    }
+    await expect(code).toBeVisible();
+    // ...and at 42 s, before the next try at 47 s, it has expired: offline, no code.
+    await page.clock.runFor(10_000);
+    await expect(page.getByRole("heading", { name: /^Reconnecting/ })).toBeVisible();
+    await expect(code).toHaveCount(0);
+    await context.close();
+  });
+
   test("without a kiosk link it explains how to set up", async ({ browser }) => {
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const page = await context.newPage();

@@ -282,6 +282,28 @@ def test_kiosk_needs_its_own_token(client, db, admin, gate):
     assert gate["kiosk_token"].encode() not in bytes(stored)  # only the hash is kept
 
 
+KIOSK_POLLS = 120  # app.api.gates.KIOSK_PER_IP: a minute
+
+
+def test_callers_without_a_kiosk_token_cant_use_up_the_tablets_polls(client, gate):
+    """Audit run-20: the per-IP limit was counted before the token was checked, so anyone on
+    the tablet's network (one campus NAT) could spend its allowance and leave the gate showing
+    an expired code. Unknown callers are limited on their own; the tablet, per gate."""
+    for _ in range(KIOSK_POLLS):
+        assert client.get("/kiosk/qr").status_code == 401
+    assert client.get("/kiosk/qr").status_code == 429
+    assert client.get("/kiosk/qr", headers={"X-Kiosk-Token": "nope"}).status_code == 429
+    r = client.get("/kiosk/qr", headers={"X-Kiosk-Token": gate["kiosk_token"]})
+    assert r.status_code == 200
+
+
+def test_a_kiosk_hammering_its_own_endpoint_is_still_limited(client, gate):
+    for _ in range(KIOSK_POLLS):
+        client.get("/kiosk/qr", headers={"X-Kiosk-Token": gate["kiosk_token"]})
+    r = client.get("/kiosk/qr", headers={"X-Kiosk-Token": gate["kiosk_token"]})
+    assert r.status_code == 429
+
+
 def test_rotating_the_kiosk_token_retires_the_old_one(client, admin, gate):
     r = client.post(f"/admin/gates/{gate['gate']['id']}/kiosk-token", headers=admin)
     assert r.status_code == 200

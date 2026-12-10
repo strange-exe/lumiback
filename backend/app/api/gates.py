@@ -42,7 +42,8 @@ from app.services import outings, rules
 router = APIRouter(tags=["gates"])
 
 SCANS_PER_USER = Limit(max_hits=30, window_seconds=600)
-# A kiosk refreshes every few seconds; this only stops someone hammering the endpoint.
+# A kiosk refreshes every few seconds; this only stops someone hammering the endpoint. Counted
+# per gate for a known kiosk and per IP for anyone else (kiosk_qr).
 KIOSK_PER_IP = Limit(max_hits=120, window_seconds=60)
 # Pairing codes are 40 bits (32^8, about 1.1e12) and live for 10 minutes; setting up a tablet
 # takes one or two tries. The per-address limit is the real defence. The limit for everywhere
@@ -171,10 +172,15 @@ async def kiosk_qr(
     written at most once a minute. In quiet hours the answer is a 423 with `quiet` and
     `opens_at`: the kiosk shows when it opens and asks nothing more until then. An older kiosk
     page reads only `detail` and checks back every 30 seconds."""
-    await enforce(limiter, "kiosk:ip", client_ip(request), KIOSK_PER_IP)
+    # A known kiosk is counted per gate, anything else per IP: counting everyone per IP first
+    # let anyone on the tablet's network (one campus NAT) spend its polls and leave the gate
+    # showing an expired code (audit run-20). The token is looked up first (one indexed read
+    # of its hash), so a full IP count never turns the real tablet away.
     gate = await svc.gate_for_kiosk(session, x_kiosk_token) if x_kiosk_token else None
     if gate is None:
+        await enforce(limiter, "kiosk:ip", client_ip(request), KIOSK_PER_IP)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Unknown kiosk")
+    await enforce(limiter, "kiosk:gate", str(gate.id), KIOSK_PER_IP)
     now = datetime.now(UTC)
     quiet = svc.quiet_hours(await svc.campus_settings(session))
     name = gate.name

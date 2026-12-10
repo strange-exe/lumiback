@@ -120,14 +120,23 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
         void load();
       }, ms);
     };
-    const offline = (): void => {
-      const usable = last && Date.parse(last.refresh_at) + STILL_VALID_FOR_MS > Date.now();
-      setView(
-        usable && last
-          ? { kind: "code", code: last, offline: true, countdownMs: 0, nextAt: 0 }
-          : { kind: "offline" },
-      );
-      later(5_000);
+    // No fresh code (no network, a bad answer, or turned away): the last one stays up only
+    // while the server still takes it, marked offline, and gives way to the offline view the
+    // moment it expires, not at the next try (review 2026-12-10).
+    let expiry: number | undefined;
+    const offline = (retryMs = 5_000): void => {
+      window.clearTimeout(expiry);
+      const shown = last;
+      const left = shown ? Date.parse(shown.refresh_at) + STILL_VALID_FOR_MS - Date.now() : 0;
+      if (shown && left > 0) {
+        setView({ kind: "code", code: shown, offline: true, countdownMs: 0, nextAt: 0 });
+        expiry = window.setTimeout(() => {
+          if (!stopped && last === shown) setView({ kind: "offline" });
+        }, left);
+      } else {
+        setView({ kind: "offline" });
+      }
+      later(retryMs);
     };
 
     async function load(): Promise<void> {
@@ -158,6 +167,7 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
         return;
       }
       if (stopped) return;
+      window.clearTimeout(expiry); // an answer came: whatever it shows replaces the old code
       if (response.status === 401) {
         forgetToken();
         setView({ kind: "replaced" });
@@ -183,8 +193,8 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
         return;
       }
       if (!response.ok) {
-        if (response.status === 429) later(15_000);
-        else offline();
+        // A 429 waits longer, but keeps no code past its life either (audit run-20).
+        offline(response.status === 429 ? 15_000 : 5_000);
         return;
       }
       let code: KioskCode;
@@ -237,6 +247,7 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
       stopped = true;
       cancel.abort();
       window.clearTimeout(timer);
+      window.clearTimeout(expiry);
       document.removeEventListener("visibilitychange", wake);
     };
   }, [apiUrl, paired]);
