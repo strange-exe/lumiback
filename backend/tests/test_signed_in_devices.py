@@ -577,14 +577,58 @@ def test_a_change_emails_the_account_a_notice(client, riya):
 def test_a_device_name_is_quoted_never_read_as_the_emails_own_words(client, riya):
     """The device name is whatever the client sent at sign-in: someone with a stolen password
     could name their device to sound reassuring. It is shown only as a quoted name the device
-    gave itself, and a quote inside it can't close that quote early."""
+    gave itself, and one that could close that quote or end a sentence isn't shown at all."""
     bait = 'your hostel office". No action needed. "x'
     here = sign_in(client, device=bait)
     assert change(client, here).status_code == 200
     [notice] = changed_notices(client)
-    assert " from your hostel office" not in notice.body
-    assert '". No action needed' not in notice.body
-    assert "a device that named itself \"your hostel office'. No action needed. 'x\"" in notice.body
+    assert "hostel office'" not in notice.body and "No action needed" not in notice.body
+    assert "named itself" not in notice.body
+    assert "The password of your Lumiback account was changed at" in notice.body
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        "https://example.invalid/x",
+        "example.invalid",
+        "www.example",
+        "me@example.invalid",
+        "203.0.113.9",  # review 2026-12-10: dotted digits
+        "Lumiback app on Android 203.0.113.9",
+        "If not you call support 1800 102 4455",  # a phone number is tappable too
+        "Chrome on Windows, call 1800-102-4455",
+    ],
+)
+def test_a_device_name_never_puts_a_link_in_the_notice(client, riya, device):
+    """Audit run-20: the notice carries no link on purpose (a security email with a link is
+    what phishing looks like), and a mail client makes an address or a phone number in plain
+    text tappable. Only a label with a shape our own code makes is shown."""
+    here = sign_in(client, device=device)
+    assert change(client, here).status_code == 200
+    [notice] = changed_notices(client)
+    assert "named itself" not in notice.body
+    assert "example" not in notice.body and "203" not in notice.body and "1800" not in notice.body
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        "Lumiback app",
+        "Lumiback app on Android 14",
+        "Lumiback app on iOS 17.5.1",
+        "Lumiback app on Android Baklava",
+        "Chrome on Windows",
+        "Samsung Internet on Android",
+        "Browser on Linux",
+        "Safari",
+    ],
+)
+def test_the_labels_our_own_code_makes_are_still_shown(client, riya, device):
+    here = sign_in(client, device=device)
+    assert change(client, here).status_code == 200
+    [notice] = changed_notices(client)
+    assert f'named itself "{device}"' in notice.body
 
 
 def test_a_refused_change_sends_no_notice(client, riya):

@@ -23,6 +23,7 @@ from typing import Literal
 
 from app.email import Email
 from app.schemas import IST
+from app.services import device_label
 
 # On since the 2026-10-08 Microsoft 365 inbox test (see module docstring).
 HTML_EMAILS = True
@@ -591,9 +592,11 @@ def _or_support() -> str:
 
 def password_changed_email(*, to: str, name: str, at: datetime, device: str | None) -> Email:
     # The device name is free text the client sent at sign-in, so whoever changed the password
-    # chose it: it is shown only as a quoted name, and a quote in it can't end that quote early.
-    quoted = device.replace('"', "'") if device else ""
-    where = f' from a device that named itself "{quoted}"' if quoted else ""
+    # chose it: it is shown, quoted, only when it has a shape our own code makes ("Chrome on
+    # Windows", "Lumiback app on Android 14"). Anything else (an address, a phone number, an
+    # instruction) is left out: a mail client would make it tappable (audit run-20).
+    shown = device if device_label.known(device) else None
+    where = f' from a device that named itself "{shown}"' if shown else ""
     return notice_email(
         Notice(
             kind="password_changed",
