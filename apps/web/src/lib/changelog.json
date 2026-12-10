@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.26.0",
+    "date": "2026-12-10",
+    "kind": "feature",
+    "title": "Safety alerts, and clearer sign-up",
+    "summary": "Safety messages get their own notification setting, you can answer a late check from it, and sign-up is clearer.",
+    "points": [
+      "Late checks, escalations and help messages arrive under a new Safety alerts notification setting. Today tells you if notifications are off and helps you turn them back on.",
+      "A late check has On my way and I'm safe buttons, so you can answer from the notification.",
+      "Sign-up shows each problem under the field it belongs to, and TalkBack reads settings and switches as one item.",
+      "If the server signs you out (a password change, or a sign-out from another device), the sign-in screen tells you why.",
+      "A slow connection no longer freezes the app: a request that takes too long gives up and tries again later."
+    ]
+  },
+  {
     "version": "1.25.3",
     "date": "2026-12-04",
     "kind": "fix",
