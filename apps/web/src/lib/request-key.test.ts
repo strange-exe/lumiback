@@ -9,7 +9,8 @@ import {
   requestKeyFrom,
 } from "./request-key.ts";
 
-const KEY = "4b0f6c1e-9a7d-4c2b-8e3f-1a2b3c4d5e6f";
+// A made-up request key (a version 4 UUID shape), plainly not a secret.
+const KEY = "11111111-1111-4111-8111-111111111111";
 
 function form(value?: string): FormData {
   const data = new FormData();
