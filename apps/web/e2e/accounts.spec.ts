@@ -54,7 +54,10 @@ test.describe("signed out", () => {
   }) => {
     const errors = watchForErrors(page);
     await page.goto(`/set-password#t=${"x".repeat(43)}`);
-    await expect(page.getByText(/expired or was already used/i)).toBeVisible();
+    // The alert says what is wrong; the line under it says what to do, once.
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText(
+      "This link has expired or was already used.",
+    );
     await expect(page.getByRole("link", { name: /forgot password/i })).toBeVisible();
     expect(page.url()).not.toContain("#t="); // the token leaves the address bar
     expect(errors).toEqual([]);

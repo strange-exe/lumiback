@@ -326,8 +326,10 @@ export async function lookUpPasswordLink(token: string): Promise<LinkLookup> {
     return { info: { name: info.name, email: info.email, invite: info.invite } };
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 422) return { error: LINK_GONE, gone: true }; // malformed token
-      return { error: error.detail, gone: error.status === 404 };
+      // Malformed, expired or used: the page's own line already says what to do next, so the
+      // alert says only what is wrong (the API's sentence adds "Use Forgot password").
+      if (error.status === 422 || error.status === 404) return { error: LINK_GONE, gone: true };
+      return { error: error.detail, gone: false };
     }
     throw error;
   }
