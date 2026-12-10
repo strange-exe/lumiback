@@ -47,6 +47,7 @@ from app.schemas import (
     StaleKiosk,
     StudentOut,
 )
+from app.services import rules
 from app.services.account_links import has_password
 from app.services.audit_trail import AUDIT_TARGET_MAX, audit, shorten
 from app.services.audit_trail import fit_pair as fit_pair  # re-exported (accounts.py, tests)
@@ -235,7 +236,9 @@ async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
     if staff.user.is_admin:  # tablet health is for admins (as on Admin, Gates)
         quiet = quiet_hours(await campus_settings(session))
         stale = [
-            StaleKiosk(name=g.name, seen_at=g.kiosk_seen_at)
+            # On the campus clock, like every time the API sends: the database hands times back
+            # in its session's zone (UTC in production and CI), which would show as "Z".
+            StaleKiosk(name=g.name, seen_at=g.kiosk_seen_at.astimezone(rules.IST))
             for g in switched_on
             if g.kiosk_seen_at is not None and kiosk_health(g, quiet, now) == "stale"
         ]
