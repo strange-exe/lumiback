@@ -69,6 +69,12 @@ CHECK_OUTS = Limit(max_hits=20, window_seconds=3600)
 REQUESTS_MADE = Limit(max_hits=10, window_seconds=3600)
 
 NOT_OUT = HTTPException(status.HTTP_404_NOT_FOUND, detail="You are not on an outing")
+# Home leave ends only where someone sees the student back (owner, 2026-12-01).
+ON_LEAVE = HTTPException(
+    status.HTTP_409_CONFLICT,
+    detail="Home leave ends when you scan in at the gate, or when the hostel office records "
+    "your return.",
+)
 
 
 def refused(e: rules.Refused) -> HTTPException:
@@ -182,7 +188,8 @@ async def current(me: CurrentUser, session: SessionDep) -> OutingOut | None:
     outing = await svc.current(session, me.id)
     if outing is None:
         return None
-    out = (await _with_corrections(session, [svc.to_out(outing, datetime.now(UTC))]))[0]
+    now = datetime.now(UTC)
+    out = (await _with_corrections(session, [await svc.out_with_leave(session, outing, now)]))[0]
     out.office = await alerts.office_contact(session, outing)
     return out
 
@@ -311,6 +318,9 @@ async def mark_return(
     tasks: BackgroundTasks,
     sender: OutboxDep,
 ) -> OutingOut:
+    open_ = await svc.current(session, me.id)
+    if open_ is not None and open_.home_leave_id is not None:
+        raise ON_LEAVE  # checked before anything changes
     returned = await svc.mark_return(
         session, me.id, pepper=settings.code_pepper.get_secret_value(), web_url=sender.web_url
     )
@@ -429,4 +439,4 @@ async def late_reply(body: LateReplyIn, me: CurrentUser, session: SessionDep) ->
         raise HTTPException(
             status.HTTP_409_CONFLICT, detail="That alert was for an earlier outing."
         ) from None
-    return svc.to_out(outing, datetime.now(UTC))
+    return await svc.out_with_leave(session, outing, datetime.now(UTC))

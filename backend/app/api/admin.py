@@ -164,12 +164,14 @@ async def open_outings(
     staff: StaffUser,
     session: SessionDep,
     limiter: LimiterDep,
-    state: Literal["all", "out", "overdue", "back"] = "all",
+    state: Literal["all", "out", "overdue", "back", "leave"] = "all",
     hostel_id: uuid.UUID | None = None,
     q: Search = None,
     limit: RegisterLimit = svc.REGISTER_MAX,
 ) -> list[AdminOuting]:
-    """`hostel_id`: one of the office's hostels (the outing's hostel). `q`: name or roll no."""
+    """`hostel_id`: one of the office's hostels (the outing's hostel). `q`: name or roll no.
+    `state`: out (not yet due; home leave is `leave`), overdue (home leave too), back (ended
+    today), leave (away on home leave) or all."""
     await searching(limiter, staff.user, "outings")
     return await svc.open_outings(
         session, staff, state, own_hostel(staff, hostel_id), q, limit=limit

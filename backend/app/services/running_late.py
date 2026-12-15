@@ -7,7 +7,8 @@ an optional short reason. Rules:
 - until the late "are you OK?" alert is due (30 min past the due time, by the clock, even if
   the sweep hasn't sent it yet): after that the alert and the escalation are running, and the
   student answers them instead;
-- only to a time still ahead (being 20 min late, "15 more" is already past).
+- only to a time still ahead (being 20 min late, "15 more" is already past);
+- never on home leave: its end day moves only by the hostel office (services/home_leave.py).
 
 The due time itself moves (outings.expected_return_at), with the time before it kept
 (original_return_at), so everything that reads the due time, the late alert, the escalation,
@@ -33,6 +34,7 @@ from app.services.rules import LATE_ALERT_AFTER
 ALREADY = "You've already told the hostel office you're running late on this outing."
 ALERT_GONE = "The late alert has already gone out. Answer it, or call the hostel office."
 PASSED = "That time has already passed. Choose a longer time."
+ON_LEAVE = "Running late isn't available on home leave. Call the hostel office."
 
 
 class NotOut(Exception):
@@ -66,6 +68,8 @@ async def tell(
     if outing is None:
         raise NotOut
     now = datetime.now(UTC)
+    if outing.home_leave_id is not None:  # its end day moves only by the hostel office
+        raise Refused(ON_LEAVE)
     if outing.running_late_at is not None:
         raise Refused(ALREADY)
     if (

@@ -54,6 +54,7 @@ from app.services.account_links import has_password
 from app.services.audit_trail import AUDIT_TARGET_MAX, audit, shorten
 from app.services.audit_trail import fit_pair as fit_pair  # re-exported (accounts.py, tests)
 from app.services.gates import campus_settings, kiosk_health, leave_enabled, quiet_hours
+from app.services.home_leave import brief as home_leave_brief
 from app.services.outings import rules_in_use, status_of
 from app.services.rules import ist_date
 from app.services.staff import Staff, clear_lapsed_claims, warden_hostel_ids
@@ -223,8 +224,13 @@ async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
     # Outings count for the hostel the student was in when they went out.
     mine_out = staff.covers(Outing.hostel_id)
     open_ = Outing.returned_at.is_(None)
+    on_leave = Outing.home_leave_id.is_not(None)
+    not_due = Outing.expected_return_at >= now
     outings = select(func.count()).select_from(Outing)
-    out_now = await session.scalar(outings.where(mine_out, open_, Outing.expected_return_at >= now))
+    # Away on home leave isn't "out now" (on_leave counts it), but late back from it is
+    # overdue like any late return: a safety case.
+    out_now = await session.scalar(outings.where(mine_out, open_, not_due, ~on_leave))
+    away = await session.scalar(outings.where(mine_out, open_, not_due, on_leave))
     overdue = await session.scalar(outings.where(mine_out, open_, Outing.expected_return_at < now))
     scans = select(func.count()).select_from(GateScan).join(User, User.id == GateScan.user_id)
     accepted = await session.scalar(
@@ -309,6 +315,7 @@ async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
             )
         )
         or 0,
+        on_leave=away or 0,
     )
 
 
@@ -342,36 +349,46 @@ async def open_outings(
     q: str | None = None,
     limit: int = REGISTER_MAX,
 ) -> list[AdminOuting]:
-    """Students currently out: `overdue`, `out` (not yet due) or `all`. Most urgent first.
+    """Students currently out: `overdue`, `out` (not yet due, home leave aside), `leave` (away
+    on home leave, overdue or not) or `all`. Most urgent first.
     `back`: outings that ended today (IST), latest first, for the office to correct.
     At most `limit` (a caller asking for REGISTER_MAX + 1 can tell the list was cut)."""
     now = datetime.now(UTC)
     query = (
-        select(Outing, User, Gate.name, Hostel.name)
+        select(Outing, User, Gate.name, Hostel.name, HomeLeave)
         .outerjoin(User, User.id == Outing.student_id)  # a deleted account's record too
         .outerjoin(Gate, Gate.id == Outing.out_gate_id)
         .outerjoin(Hostel, Hostel.id == Outing.hostel_id)
+        .outerjoin(HomeLeave, HomeLeave.id == Outing.home_leave_id)
         .where(staff.covers(Outing.hostel_id), *_register_filters(hostel_id, q))
         .limit(limit)
     )
     if state == "back":
-        rows = await session.execute(
-            query.where(Outing.returned_at >= ist_midnight(now)).order_by(Outing.returned_at.desc())
+        query = query.where(Outing.returned_at >= ist_midnight(now)).order_by(
+            Outing.returned_at.desc()
         )
-        return [_register_row(o, u, gate_name, hostel, now) for o, u, gate_name, hostel in rows]
-    query = query.where(Outing.returned_at.is_(None)).order_by(Outing.expected_return_at)
+    else:
+        query = query.where(Outing.returned_at.is_(None)).order_by(Outing.expected_return_at)
     if state == "overdue":
         query = query.where(Outing.expected_return_at < now)
     elif state == "out":
-        query = query.where(Outing.expected_return_at >= now)
+        query = query.where(Outing.expected_return_at >= now, Outing.home_leave_id.is_(None))
+    elif state == "leave":
+        query = query.where(Outing.home_leave_id.is_not(None))
     rows = await session.execute(query)
-    return [_register_row(o, u, gate_name, hostel, now) for o, u, gate_name, hostel in rows]
+    return [_register_row(o, u, g, h, now, leave) for o, u, g, h, leave in rows]
 
 
 def _register_row(
-    o: Outing, u: User | None, gate_name: str | None, hostel: str | None, now: datetime
+    o: Outing,
+    u: User | None,
+    gate_name: str | None,
+    hostel: str | None,
+    now: datetime,
+    leave: HomeLeave | None = None,
 ) -> AdminOuting:
-    """`u` is None for a deleted account's outing: no id or email, the name and roll no. kept."""
+    """`u` is None for a deleted account's outing: no id or email, the name and roll no. kept.
+    `leave`: the home leave the outing is, if any."""
     end = o.returned_at or now
     return AdminOuting(
         id=o.id,
@@ -395,6 +412,7 @@ def _register_row(
         running_late_minutes=o.running_late_minutes,
         running_late_reason=o.running_late_reason,
         running_late_at=o.running_late_at,
+        home_leave=home_leave_brief(leave) if leave is not None else None,
     )
 
 
@@ -410,10 +428,11 @@ async def late_today(
     At most `limit`, ordered before the cut: whatever is left out is the least late."""
     now = datetime.now(UTC)
     rows = await session.execute(
-        select(Outing, User, Gate.name, Hostel.name)
+        select(Outing, User, Gate.name, Hostel.name, HomeLeave)
         .outerjoin(User, User.id == Outing.student_id)  # a deleted account's record too
         .outerjoin(Gate, Gate.id == Outing.out_gate_id)
         .outerjoin(Hostel, Hostel.id == Outing.hostel_id)
+        .outerjoin(HomeLeave, HomeLeave.id == Outing.home_leave_id)
         .where(
             staff.covers(Outing.hostel_id),
             *_register_filters(hostel_id, q),
@@ -425,7 +444,7 @@ async def late_today(
         .order_by((func.coalesce(Outing.returned_at, now) - Outing.expected_return_at).desc())
         .limit(limit)
     )
-    late = [_register_row(o, u, g, h, now) for o, u, g, h in rows]
+    late = [_register_row(o, u, g, h, now, leave) for o, u, g, h, leave in rows]
     return sorted(late, key=lambda r: r.late_minutes, reverse=True)
 
 
@@ -979,7 +998,7 @@ async def move_student(
             raise MoveRefused(
                 409,
                 "They're out or have an outing request for today. Move them once they're back "
-                "and today's request is settled.",
+                "and today's request or their home leave is settled.",
             )
         student.hostel_id = hostel_id
         audit(session, staff.user, "student:move", f"{student.email} -> {hostel.name}")

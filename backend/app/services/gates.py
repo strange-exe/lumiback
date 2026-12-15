@@ -23,6 +23,7 @@ from app.models import (
     CampusSettings,
     Gate,
     GateScan,
+    HomeLeave,
     InVia,
     KioskPairing,
     Outing,
@@ -42,7 +43,7 @@ from app.security.gate_codes import (
     normalize_pairing_code,
     parse_qr,
 )
-from app.services import outings, rules
+from app.services import home_leave, outings, rules
 from app.services.audit_trail import audit
 from app.services.safe_return import Back
 
@@ -74,6 +75,15 @@ class StaleOuting(Exception):
     def __init__(self, left_at: datetime) -> None:
         super().__init__("stale outing")
         self.left_at = left_at
+
+
+class LeaveOrTrip(Exception):
+    """A tap-out on one of an approved home leave's days: ask whether it's the leave or a
+    short trip (owner, 2026-12-15) before anything is written, as for StaleOuting."""
+
+    def __init__(self, leave: HomeLeave) -> None:
+        super().__init__("leave or trip")
+        self.leave = leave
 
 
 @dataclass(frozen=True)
@@ -287,22 +297,35 @@ async def scan(
     if last is not None and now - last < REPLAY_WINDOW:
         raise AlreadyScanned  # nothing recorded: the earlier scan already did the work
 
+    # Left on an earlier day and never tapped in: probably back long ago. Counting this scan
+    # as the return would mark them in while they walk out. A home leave lasts days, so its
+    # outing is never stale: a scan is simply the return.
+    stale = (
+        open_outing is not None
+        and open_outing.home_leave_id is None
+        and outing_is_stale(open_outing.left_at, open_outing.expected_return_at, now)
+    )
+    if stale and body.intent is None:
+        raise StaleOuting(open_outing.left_at)  # ask (nothing recorded)
+    going_out = open_outing is None or (stale and body.intent == "out")
+
+    leave = None
+    if going_out and await leave_enabled(session):
+        student = await session.get(User, user_id)
+        assert student is not None  # the caller is signed in as this user
+        leave = await home_leave.startable(session, student, now)
+        if leave is not None and body.purpose is None:
+            raise LeaveOrTrip(leave)  # ask home leave or short trip (nothing recorded)
+
     back = None
-    if open_outing is not None and outing_is_stale(
-        open_outing.left_at, open_outing.expected_return_at, now
-    ):
-        # Left on an earlier day and never tapped in: probably back long ago. Counting this
-        # scan as the return would mark them in while they walk out. Ask (nothing recorded).
-        if body.intent is None:
-            raise StaleOuting(open_outing.left_at)
-        if body.intent == "out":
-            closed = await outings.mark_return(
-                session, user_id, pepper=pepper, commit=False, via=InVia.UNRECORDED
-            )
-            if closed is None:  # closed by a simultaneous request; treat as a double scan
-                raise AlreadyScanned
-            back = closed.back
-            direction = ScanDirection.OUT
+    if stale and body.intent == "out":
+        closed = await outings.mark_return(
+            session, user_id, pepper=pepper, commit=False, via=InVia.UNRECORDED
+        )
+        if closed is None:  # closed by a simultaneous request; treat as a double scan
+            raise AlreadyScanned
+        back = closed.back
+        direction = ScanDirection.OUT
 
     told: list[int] = []
     if direction is ScanDirection.IN:
@@ -316,14 +339,19 @@ async def scan(
         student = await session.get(User, user_id)
         assert student is not None  # the caller is signed in as this user
         try:
-            outing = await outings.check_out(
-                session,
-                student,
-                OutingCreateIn(destination=body.destination),
-                gate_id=gate.id,
-                commit=False,
-                safe_return_pepper=pepper if start_safe_return else None,
-            )
+            if leave is not None and body.purpose == "leave":
+                # Home leave: due back on its end day; the day's rules and safe return don't
+                # apply (home_leave.start).
+                outing = await home_leave.start(session, student, leave.id, now, gate_id=gate.id)
+            else:  # an ordinary outing, a short trip on a leave day included
+                outing = await outings.check_out(
+                    session,
+                    student,
+                    OutingCreateIn(destination=body.destination),
+                    gate_id=gate.id,
+                    commit=False,
+                    safe_return_pepper=pepper if start_safe_return else None,
+                )
         except rules.Refused as e:  # at the gate, but not allowed out now: worth a log entry
             # The rules refuse before check_out writes anything, but an earlier day's outing
             # closed above (going out again) must stay open: undo that, keep only the log.

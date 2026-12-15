@@ -24,7 +24,7 @@ from app.api.outings import (
     safe_return_slot,
     safe_return_started,
 )
-from app.models import Hostel, ScanDirection
+from app.models import HomeLeave, Hostel, ScanDirection
 from app.schemas import (
     CampusOut,
     GateScanIn,
@@ -37,7 +37,7 @@ from app.schemas import (
 from app.security.gate_codes import gate_code, qr_payload, window_at, window_ends_at
 from app.security.rate_limit import Limit, RateLimited
 from app.services import gates as svc
-from app.services import outings, rules
+from app.services import home_leave, outings, rules
 
 router = APIRouter(tags=["gates"])
 
@@ -132,6 +132,15 @@ async def scan(
                 "message": f"{never_closed} Are you coming back in, or going out now?",
             },
         ) from None
+    except svc.LeaveOrTrip as e:
+        await release_unused(limiter, slot, None)
+        raise leave_or_trip(e.leave, body.ask_if_leave) from None
+    except (home_leave.NotStartable, home_leave.NotFound):
+        # The leave was cancelled or started by a simultaneous request after the question.
+        await release_unused(limiter, slot, None)
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, detail="Your home leave can't start now. Check Today."
+        ) from None
     except svc.AlreadyScanned:
         await release_unused(limiter, slot, None)
         raise HTTPException(
@@ -156,7 +165,31 @@ async def scan(
     return GateScanOut(
         direction=outcome.direction.value,
         gate=outcome.gate.name,
-        outing=outings.to_out(outcome.outing, datetime.now(UTC)),
+        outing=await outings.out_with_leave(session, outcome.outing, datetime.now(UTC)),
+    )
+
+
+def leave_or_trip(leave: HomeLeave, ask: bool) -> HTTPException:
+    """The 409 that asks "home leave or short trip?" (the app or page resends the scan with
+    `purpose`), or, for an older app that can't ask (no `ask_if_leave`), a plain message."""
+    if not ask:  # an older app shows `detail` as text
+        return HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="You have home leave booked today. Update Lumiback to choose home leave or a "
+            "short trip, or tap I've left for home in the app.",
+        )
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        detail={
+            "code": "leave_or_trip",
+            "leave": {
+                "id": str(leave.id),
+                "start_day": leave.start_day.isoformat(),
+                "end_day": leave.end_day.isoformat(),
+            },
+            "message": f"You have home leave booked until {home_leave.day_text(leave.end_day)}. "
+            "Are you leaving for home, or going on a short trip?",
+        },
     )
 
 

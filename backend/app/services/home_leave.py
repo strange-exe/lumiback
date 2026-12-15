@@ -8,19 +8,24 @@ Everything here is behind campus_settings.leave_enabled (api/deps.LeaveOn).
 
 "Today" is the campus (IST) date. Booking, cancelling and deciding take `now` so tests can set
 the clock. Nothing here commits: the routes audit, queue alerts and commit together.
+
+A leave starts on one of its days (from the start day up to the day before the end day) by a
+gate tap-out the student says is home leave (services/gates.py asks "home leave or short
+trip?"), or by "I've left for home" in the app; the day's outing rules don't apply. It ends
+only when its outing does (outings.mark_return: a gate tap-in or the hostel office).
 """
 
 import uuid
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import HomeLeave, LeaveStatus, Outing, User, UserRole, WardenHostel
-from app.schemas import LeaveIn
-from app.services import outbox, rules
+from app.models import HomeLeave, LeaveStatus, Outing, User, UserRole, Via, WardenHostel
+from app.schemas import LeaveBrief, LeaveIn
+from app.services import outbox, outings, rules
 from app.services.staff import Staff
 
 MAX_NIGHTS = 15
@@ -60,6 +65,15 @@ class NotOpen(Exception):
 
 class DatesPassed(Exception):
     """An approval after the leave's start day: it could no longer start as booked."""
+
+
+class NotStartable(Exception):
+    """Not approved, already started or closed, or today isn't one of its days; `message` is
+    written for the student (a 409)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
 
 
 def day_text(day: date) -> str:
@@ -139,6 +153,107 @@ async def started(session: AsyncSession, leave_id: uuid.UUID) -> bool:
             select(select(Outing.id).where(Outing.home_leave_id == leave_id).exists())
         )
     )
+
+
+def brief(leave: HomeLeave) -> LeaveBrief:
+    return LeaveBrief(id=leave.id, start_day=leave.start_day, end_day=leave.end_day)
+
+
+async def briefs(session: AsyncSession, outing_list: list[Outing]) -> dict[uuid.UUID, LeaveBrief]:
+    """The leaves these outings are, by outing id (outings that aren't a leave are left out)."""
+    ids = {o.home_leave_id for o in outing_list if o.home_leave_id is not None}
+    if not ids:
+        return {}
+    found = {
+        leave.id: brief(leave)
+        for leave in await session.scalars(select(HomeLeave).where(HomeLeave.id.in_(ids)))
+    }
+    return {
+        o.id: found[o.home_leave_id]
+        for o in outing_list
+        if o.home_leave_id is not None and o.home_leave_id in found
+    }
+
+
+# ---------- starting and ending ----------
+
+
+def _in_window(leave: HomeLeave, today: date) -> bool:
+    """A leave starts on one of its days: from the start day up to the day before it ends."""
+    return leave.start_day <= today < leave.end_day
+
+
+async def startable(session: AsyncSession, student: User, now: datetime) -> HomeLeave | None:
+    """The student's approved leave that could start now: not started, and today is one of
+    its days. A pure read (the gate asks about it before anything is written)."""
+    today = rules.ist_date(now)
+    return await session.scalar(
+        select(HomeLeave).where(
+            HomeLeave.student_id == student.id,
+            HomeLeave.status == LeaveStatus.APPROVED,
+            HomeLeave.closed_at.is_(None),
+            HomeLeave.start_day <= today,
+            HomeLeave.end_day > today,
+            ~select(Outing.id).where(Outing.home_leave_id == HomeLeave.id).exists(),
+        )
+    )
+
+
+async def start(
+    session: AsyncSession,
+    student: User,
+    leave_id: uuid.UUID,
+    now: datetime,
+    *,
+    gate_id: uuid.UUID | None = None,
+) -> Outing:
+    """Starts the student's approved leave: an open outing due back on its end day (flushed,
+    not committed). `gate_id`: tapped out at that gate (otherwise "I've left for home" in the
+    app). The day's outing rules and forms don't apply, and safe return never starts.
+
+    NotFound: not theirs. NotStartable: not approved, closed, started, or not one of its days.
+    outings.AlreadyOut (after a rollback): they're already out, or a simultaneous start won."""
+    leave = await session.get(HomeLeave, leave_id, with_for_update=True)
+    if leave is None or leave.student_id != student.id:
+        raise NotFound
+    if leave.status is not LeaveStatus.APPROVED or leave.closed_at is not None:
+        raise NotStartable("This leave isn't approved, or it has closed.")
+    if await started(session, leave.id):
+        raise NotStartable("This leave has already started.")
+    today = rules.ist_date(now)
+    if today < leave.start_day:
+        raise NotStartable(f"This leave starts on {day_text(leave.start_day)}.")
+    if not _in_window(leave, today):
+        raise NotStartable("This leave's days have passed.")
+    outing = Outing(
+        student_id=student.id,
+        home_leave_id=leave.id,
+        destination=leave.destination,
+        purpose="Home leave",
+        expected_return_at=await due(session, student, leave.end_day),
+        out_via=Via.GATE if gate_id else Via.SELF,
+        out_gate_id=gate_id,
+        hostel_id=leave.hostel_id,  # the office that approved it follows it
+    )
+    session.add(outing)
+    try:
+        await session.flush()
+    except IntegrityError:
+        await session.rollback()
+        raise outings.AlreadyOut from None
+    await session.refresh(outing)  # load left_at set by the database
+    return outing
+
+
+async def close_with_outing(session: AsyncSession, leave_id: uuid.UUID) -> None:
+    """The leave's outing ended (outings.mark_return, in its transaction): the leave is over,
+    and its alerts still queued are given up."""
+    await session.execute(
+        update(HomeLeave)
+        .where(HomeLeave.id == leave_id, HomeLeave.closed_at.is_(None))
+        .values(closed_at=func.now())
+    )
+    await outbox.cancel(session, alert_keys(leave_id))
 
 
 # ---------- the student ----------

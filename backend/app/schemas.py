@@ -477,8 +477,11 @@ class OutingOut(BaseModel):
     running_late_minutes: Literal[15, 30, 60] | None = None
     running_late_reason: str | None = None
     running_late_at: datetime | None = None
-    # What the student may choose now ([] once used, after the late alert, or once back).
+    # What the student may choose now ([] once used, after the late alert, once back, or on
+    # home leave).
     running_late_choices: list[int] = []
+    # This outing is a home leave (services/home_leave.py): due back on its end day.
+    home_leave: "LeaveBrief | None" = None
 
     @field_serializer(
         "left_at", "expected_return_at", "returned_at", "original_return_at", "running_late_at"
@@ -670,6 +673,14 @@ class LeaveOut(BaseModel):
         return value.astimezone(IST).isoformat() if value else None
 
 
+class LeaveBrief(BaseModel):
+    """The home leave an outing is (on the outing, the register and a gate scan's answer)."""
+
+    id: uuid.UUID
+    start_day: date
+    end_day: date
+
+
 class LeaveListOut(BaseModel):
     open: LeaveOut | None  # waiting, booked or under way (one at a time)
     past: list[LeaveOut]  # the last few closed ones, newest first
@@ -704,6 +715,12 @@ class GateScanIn(Input):
     intent: Literal["in", "out"] | None = None
     # Sent by apps that can show that question (1.10.0+). Older apps get a plain message.
     ask_if_stale: bool = False
+    # The answer to "home leave or short trip?", asked on a tap-out during an approved leave's
+    # days: start the leave, or go on an ordinary outing (the leave stays booked). Ignored
+    # with no leave to start, and when tapping in.
+    purpose: Literal["leave", "trip"] | None = None
+    # Sent by apps and pages that can show that question. Older ones get a plain message.
+    ask_if_leave: bool = False
 
 
 class GateScanOut(BaseModel):
@@ -898,6 +915,7 @@ class AdminOuting(BaseModel):
     running_late_minutes: int | None = None
     running_late_reason: str | None = None
     running_late_at: datetime | None = None
+    home_leave: LeaveBrief | None = None  # this outing is the student's home leave
 
     @field_serializer(
         "left_at", "expected_return_at", "returned_at", "original_return_at", "running_late_at"
@@ -1384,6 +1402,7 @@ class EscalationOut(BaseModel):
     handed_over_at: datetime | None = None
     realerts: int = 0
     calls: list["EscalationCallOut"] = []
+    home_leave: bool = False  # late back from home leave, not from an outing
 
     @field_serializer(
         "created_at",

@@ -15,9 +15,18 @@ from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import InVia, Outing, OutingRequest, RequestStatus, ShareSession, User, Via
-from app.schemas import OutingCreateIn, OutingOut, OutingPage, OutingSummary
-from app.services import followers, requests, rules, safe_return
+from app.models import (
+    HomeLeave,
+    InVia,
+    Outing,
+    OutingRequest,
+    RequestStatus,
+    ShareSession,
+    User,
+    Via,
+)
+from app.schemas import LeaveBrief, OutingCreateIn, OutingOut, OutingPage, OutingSummary
+from app.services import followers, home_leave, requests, rules, safe_return
 
 MIN_AHEAD = rules.MIN_AHEAD
 
@@ -36,7 +45,8 @@ def _minutes(delta: timedelta) -> int:
     return max(0, int(delta.total_seconds() // 60))
 
 
-def to_out(outing: Outing, now: datetime) -> OutingOut:
+def to_out(outing: Outing, now: datetime, leave: LeaveBrief | None = None) -> OutingOut:
+    """`leave`: the home leave this outing is (home_leave.briefs, or out_with_leave)."""
     end = outing.returned_at or now
     return OutingOut(
         id=outing.id,
@@ -59,7 +69,14 @@ def to_out(outing: Outing, now: datetime) -> OutingOut:
         running_late_reason=outing.running_late_reason,
         running_late_at=outing.running_late_at,
         running_late_choices=running_late_choices(outing, now),
+        home_leave=leave,
     )
+
+
+async def out_with_leave(session: AsyncSession, outing: Outing, now: datetime) -> OutingOut:
+    """to_out, with the home leave the outing is (if it is one)."""
+    found = await home_leave.briefs(session, [outing])
+    return to_out(outing, now, found.get(outing.id))
 
 
 # Running late (services/running_late.py): how much later a student may say they'll be.
@@ -70,9 +87,11 @@ def running_late_choices(outing: Outing, now: datetime) -> list[int]:
     """What the student may choose now: nothing once back, once used (once per outing), or
     once the late alert is due (by the clock, not only once the sweep has sent it: a sweep
     that is behind must not let the due time move after the alert's moment); and only a move
-    that still lands in the future."""
+    that still lands in the future. Never on home leave: its end day moves only by the
+    hostel office."""
     if (
-        outing.returned_at is not None
+        outing.home_leave_id is not None
+        or outing.returned_at is not None
         or outing.running_late_at is not None
         or outing.overdue_notified_at is not None
         or now >= outing.expected_return_at + rules.LATE_ALERT_AFTER
@@ -171,10 +190,14 @@ async def current(session: AsyncSession, student_id: uuid.UUID) -> Outing | None
 
 
 async def rules_in_use(session: AsyncSession, user: User) -> bool:
-    """Out now, or a live request today (waiting, or approved and not yet used): the hostel's
-    rules (return time, maximum, the office that approved it) already apply, so moving hostels
-    would change them midway. A used approval is spent once its outing is over."""
+    """Out now, or a live request today (waiting, or approved and not yet used), or home leave
+    waiting, booked or under way: the hostel's rules (return time, maximum, the office that
+    approved it) already apply, so moving hostels would change them midway. A used approval
+    is spent once its outing is over."""
     if await current(session, user.id) is not None:
+        return True
+    open_leave = exists().where(HomeLeave.student_id == user.id, HomeLeave.closed_at.is_(None))
+    if await session.scalar(select(open_leave)):
         return True
     used = exists().where(Outing.request_id == OutingRequest.id)
     return bool(
@@ -268,6 +291,8 @@ async def mark_return(
                 contact=returned.safe_return_email,
             )
     back = await safe_return.finish(session, returned, pepper)
+    if returned.home_leave_id is not None:  # back from home leave: the leave is over too
+        await home_leave.close_with_outing(session, returned.home_leave_id)
     if commit:
         await session.commit()
     return Returned(returned, back, told)
@@ -284,8 +309,9 @@ async def history(
     )
     now = datetime.now(UTC)
     page = rows[:limit]
+    leaves = await home_leave.briefs(session, page)
     return OutingPage(
-        items=[to_out(o, now) for o in page],
+        items=[to_out(o, now, leaves.get(o.id)) for o in page],
         next_before=page[-1].left_at if len(rows) > limit else None,
     )
 

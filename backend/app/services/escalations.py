@@ -364,6 +364,7 @@ async def _out(
                 .order_by(EscalationCall.at)
             )
         ],
+        home_leave=o.home_leave_id is not None,
     )
 
 

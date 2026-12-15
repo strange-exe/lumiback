@@ -26,9 +26,16 @@ from app.api.deps import (
 )
 from app.models import HomeLeave, Hostel, LeaveStatus, Outing, User
 from app.push import DAY, PushMessage
-from app.schemas import AdminLeaveOut, LeaveDecisionIn, LeaveIn, LeaveListOut, LeaveOut
+from app.schemas import (
+    AdminLeaveOut,
+    LeaveDecisionIn,
+    LeaveIn,
+    LeaveListOut,
+    LeaveOut,
+    OutingOut,
+)
 from app.security.rate_limit import Limit
-from app.services import alerts, idempotency, staff
+from app.services import alerts, idempotency, outings, staff
 from app.services import home_leave as svc
 from app.services.admin import person_label, student_name
 from app.services.audit_trail import AUDIT_TARGET_MAX, audit
@@ -38,6 +45,8 @@ office = APIRouter(prefix="/admin/leave", tags=["home leave"], dependencies=[Lea
 
 # Each booking pushes the hostel's wardens: a few an hour is plenty (one open leave at a time).
 LEAVE_ASKS = Limit(max_hits=10, window_seconds=3600)
+# "I've left for home": one start per leave, so a few tries an hour is plenty.
+LEAVE_STARTS = Limit(max_hits=10, window_seconds=3600)
 LEAVE_ROUTE = "leave:book"  # services/idempotency.py
 CALLED_PARENT = ", called parent"  # added to a decision's audit target
 
@@ -155,6 +164,31 @@ async def cancel_leave(leave_id: uuid.UUID, me: CurrentUser, session: SessionDep
             status.HTTP_409_CONFLICT, detail="This leave has already started or closed."
         ) from None
     await session.commit()
+
+
+@router.post("/{leave_id}/start", status_code=status.HTTP_201_CREATED)
+async def start_leave(
+    leave_id: uuid.UUID, me: CurrentUser, session: SessionDep, limiter: LimiterDep
+) -> OutingOut:
+    """ "I've left for home": starts an approved leave on one of its days without a gate scan
+    (an ordinary outing due back on the end day). Never starts safe return."""
+    await _student_only(session, me)
+    await enforce(limiter, "leave-start:user", str(me.id), LEAVE_STARTS)
+    now = datetime.now(UTC)
+    try:
+        outing = await svc.start(session, me, leave_id, now)
+    except svc.NotFound:
+        raise NOT_FOUND from None
+    except svc.NotStartable as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=e.message) from None
+    except outings.AlreadyOut:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="You're on an outing. Scan in at the gate first, then start your leave.",
+        ) from None
+    await session.commit()
+    await session.refresh(outing)
+    return await outings.out_with_leave(session, outing, now)
 
 
 # ---------- the hostel office ----------
