@@ -232,6 +232,7 @@ def test_quiet_hours_round_trip_and_are_audited(client, db, admin):
         "request_backup_minutes": 30,
         "escalation_realert_minutes": 15,
         "escalation_takeover_minutes": 30,
+        "leave_enabled": False,  # home leave, unchanged here
     }
     saved = client.put("/admin/settings", json=on, headers=admin).json()
     assert saved == {"curfew": "21:30", **on, **timings}

@@ -449,6 +449,7 @@ def _settings_out(row: CampusSettings) -> CampusSettingsIO:
         request_backup_minutes=row.request_backup_minutes,
         escalation_realert_minutes=row.escalation_realert_minutes,
         escalation_takeover_minutes=row.escalation_takeover_minutes,
+        leave_enabled=row.leave_enabled,
     )
 
 
@@ -493,6 +494,9 @@ async def put_settings(
         if value is not None and value != getattr(row, field):
             setattr(row, field, value)
             changed.append(f"{label} {value} min")
+    if body.leave_enabled is not None and body.leave_enabled != row.leave_enabled:
+        row.leave_enabled = body.leave_enabled
+        changed.append(f"home leave {'on' if body.leave_enabled else 'off'}")
     if changed:
         what += ", " + ", ".join(changed)
     row.updated_at = datetime.now(UTC)

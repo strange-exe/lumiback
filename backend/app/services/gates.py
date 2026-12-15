@@ -214,6 +214,13 @@ async def campus_settings(session: AsyncSession) -> CampusSettings:
     return row
 
 
+async def leave_enabled(session: AsyncSession) -> bool:
+    """Whether home leave is switched on. A pure read (campus_settings may insert), so it also
+    works in a developer's read-only view as."""
+    row = await session.get(CampusSettings, 1)
+    return row is not None and row.leave_enabled
+
+
 async def _record(
     session: AsyncSession,
     user_id: uuid.UUID,

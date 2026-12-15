@@ -63,12 +63,14 @@ PAIR_REFUSED = HTTPException(
 async def campus(me: CurrentUser, session: SessionDep) -> CampusOut:
     """Today's outing rules for this student (their hostel's rule set, or the campus default)."""
     now = datetime.now(UTC)
+    leave = await svc.leave_enabled(session)
     try:
         w = await rules.today_window(session, me, now)
     except rules.Refused:  # rules not set up: nobody can go out, so there's no return time
-        return CampusOut()
+        return CampusOut(leave_enabled=leave)
     hostel = await session.get(Hostel, me.hostel_id) if me.hostel_id else None
     return CampusOut(
+        leave_enabled=leave,
         curfew=w.return_by.astimezone(rules.IST).strftime("%H:%M"),
         curfew_at=w.return_by,
         today=TodayRulesOut(

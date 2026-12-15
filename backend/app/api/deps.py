@@ -22,7 +22,7 @@ from app.security.breached import BreachChecker
 from app.security.codes import hash_guest_token
 from app.security.rate_limit import Limit, RateLimited, RateLimiter
 from app.security.tokens import InvalidToken, decode_access_token
-from app.services import leaving, outbox, refresh_tokens
+from app.services import gates, leaving, outbox, refresh_tokens
 from app.services.authz import Principal
 from app.services.staff import Staff, staff_of
 
@@ -345,6 +345,16 @@ async def get_rules_editor(user: CurrentUser) -> User:
 
 
 RulesUser = Annotated[User, Depends(get_rules_editor)]
+
+
+async def leave_on(session: SessionDep) -> None:
+    """Home leave routes exist only while an admin has switched leave on (Settings): 404 until
+    then, as if they didn't. A pure read, so view as still reads them."""
+    if not await gates.leave_enabled(session):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+
+LeaveOn = Depends(leave_on)
 
 GUEST_TOKEN_HEADER = "X-Guest-Token"  # noqa: S105 - header name, not a secret
 

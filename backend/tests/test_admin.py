@@ -116,6 +116,9 @@ def test_overview_and_who_is_out(client, db, admin, riya):
         "open_escalations": 0,
         "corrections": 0,
         "open_help": 0,
+        "leave_enabled": False,  # home leave ships switched off
+        "pending_leave": 0,
+        "on_leave": 0,
         "stale_kiosks": [],  # the gate's tablet just gave out a code
     }
 
@@ -346,6 +349,7 @@ def test_settings_round_trip(client, db, admin):
         "request_backup_minutes": 30,
         "escalation_realert_minutes": 15,
         "escalation_takeover_minutes": 30,
+        "leave_enabled": False,  # home leave: tested in test_home_leave.py
     }
     assert client.get("/admin/settings", headers=admin).json() == {
         "curfew": "21:30",

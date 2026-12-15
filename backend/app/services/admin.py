@@ -51,7 +51,7 @@ from app.services import rules
 from app.services.account_links import has_password
 from app.services.audit_trail import AUDIT_TARGET_MAX, audit, shorten
 from app.services.audit_trail import fit_pair as fit_pair  # re-exported (accounts.py, tests)
-from app.services.gates import campus_settings, kiosk_health, quiet_hours
+from app.services.gates import campus_settings, kiosk_health, leave_enabled, quiet_hours
 from app.services.outings import rules_in_use, status_of
 from app.services.rules import ist_date
 from app.services.staff import Staff, clear_lapsed_claims, warden_hostel_ids
@@ -94,6 +94,7 @@ AUDIT_AREAS = (
     "holiday",
     "hostel",
     "invite",
+    "leave",
     "notice",
     "outing",
     "password",
@@ -296,6 +297,7 @@ async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
             )
         )
         or 0,
+        leave_enabled=await leave_enabled(session),
     )
 
 

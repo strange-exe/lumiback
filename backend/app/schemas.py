@@ -691,6 +691,8 @@ class CampusOut(BaseModel):
     curfew: str | None = None  # "20:00", IST
     curfew_at: datetime | None = None
     today: TodayRulesOut | None = None
+    # Home leave is switched on (campus_settings.leave_enabled). Older apps ignore it.
+    leave_enabled: bool = False
 
     @field_serializer("curfew_at")
     def _in_ist(self, value: datetime | None) -> str | None:
@@ -786,6 +788,8 @@ class CampusSettingsIO(Input):
     request_backup_minutes: int | None = Field(default=None, ge=5, le=240)
     escalation_realert_minutes: int | None = Field(default=None, ge=5, le=240)
     escalation_takeover_minutes: int | None = Field(default=None, ge=5, le=240)
+    # Multi-day home leave (always answered; a PUT that leaves it out keeps it).
+    leave_enabled: bool | None = None
 
     @model_validator(mode="after")
     def _quiet_pair(self) -> "CampusSettingsIO":
@@ -813,6 +817,11 @@ class AdminOverview(BaseModel):
     open_escalations: int = 0  # late students who didn't answer, not yet handled
     corrections: int = 0  # students' correction asks plus unrecorded returns to fix
     open_help: int = 0  # students who pressed Help, not yet handled
+    # Home leave: switched on (the office's Leave section shows), requests waiting for a
+    # decision, and students away on leave and not yet due.
+    leave_enabled: bool = False
+    pending_leave: int = 0
+    on_leave: int = 0
     # Admins only (empty for wardens, like kiosk health on Gates): gates not taking scans now.
     stale_kiosks: list[StaleKiosk] = []
 

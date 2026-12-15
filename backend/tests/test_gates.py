@@ -152,7 +152,7 @@ def test_campus_without_rules_shows_no_return_time(client, db, riya):
     r = client.get("/campus", headers=riya)
     assert r.status_code == 200, r.text
     # Not the old campus-wide curfew: nobody can go out until rules are set up.
-    assert r.json() == {"curfew": None, "curfew_at": None, "today": None}
+    assert r.json() == {"curfew": None, "curfew_at": None, "today": None, "leave_enabled": False}
 
 
 def test_campus_rules_need_a_signed_in_user(client):
