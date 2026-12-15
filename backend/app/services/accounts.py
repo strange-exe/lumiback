@@ -32,6 +32,7 @@ from app.models import (
     AccountLink,
     Escalation,
     HelpRequest,
+    HomeLeave,
     LinkPurpose,
     OutboxMode,
     Outing,
@@ -44,7 +45,7 @@ from app.models import (
     User,
     UserRole,
 )
-from app.services import account_links, outbox
+from app.services import account_links, home_leave, outbox
 from app.services import sessions as shares
 from app.services.admin import (
     AUDIT_TARGET_MAX,
@@ -308,9 +309,24 @@ async def detach_records(session: AsyncSession, user: User, now: datetime) -> No
     codes, gate scans (each accepted scan's gate and time are already on its outing), and the
     requests no outing used (the student's forms, with their family's phone numbers), and
     their (handled) Help requests. Help alerts still queued for those are given up and emptied
-    (they go to other people, so no cascade reaches them)."""
+    (they go to other people, so no cascade reaches them).
+
+    Home leave: a leave an outing used stays as long as its outing (student_id goes NULL with
+    the account); the others (waiting, booked, or closed unused) go now, and their alerts
+    still queued for the office (reminders name the student) are given up."""
     helps = await session.scalars(select(HelpRequest.id).where(HelpRequest.student_id == user.id))
     await outbox.cancel(session, [f"help:{h}:" for h in helps])
+    leave_used = select(Outing.id).where(Outing.home_leave_id == HomeLeave.id).exists()
+    unused_leaves = list(
+        await session.scalars(
+            select(HomeLeave.id).where(HomeLeave.student_id == user.id, ~leave_used)
+        )
+    )
+    if unused_leaves:
+        await outbox.cancel(
+            session, [key for i in unused_leaves for key in home_leave.alert_keys(i)]
+        )
+        await session.execute(delete(HomeLeave).where(HomeLeave.id.in_(unused_leaves)))
     used = select(Outing.request_id).where(
         Outing.student_id == user.id, Outing.request_id.is_not(None)
     )

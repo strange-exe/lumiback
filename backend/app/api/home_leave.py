@@ -197,10 +197,11 @@ async def start_leave(
 # ---------- the hostel office ----------
 
 
-async def _admin_out(
+async def leave_rows(
     session: AsyncSession, rows: list[tuple[HomeLeave, User | None, Outing | None]], now: datetime
 ) -> list[AdminLeaveOut]:
-    """Rows for the office, with hostel and decider names read once for the page."""
+    """Rows for the office (the Leave page and a student's record, api/records.py), with
+    hostel and decider names read once for the page."""
     hostel_ids = {leave.hostel_id for leave, _, _ in rows if leave.hostel_id}
     hostels = (
         dict(
@@ -277,7 +278,7 @@ async def list_leave(
     """One view of the office's leaves: waiting (oldest first), booked, away (overdue first)
     or past (newest first)."""
     rows = await svc.queue(session, staff_, view)
-    return await _admin_out(session, rows, datetime.now(UTC))
+    return await leave_rows(session, rows, datetime.now(UTC))
 
 
 @office.post("/{leave_id}/decision")
@@ -321,7 +322,7 @@ async def decide_leave(
     ids = await alerts.leave_decided(session, leave, student, sender.web_url)
     await session.commit()
     sender.send_now(ids)
-    return (await _admin_out(session, [await svc.one(session, leave.id)], now))[0]
+    return (await leave_rows(session, [await svc.one(session, leave.id)], now))[0]
 
 
 @office.post("/{leave_id}/end-day")
@@ -358,4 +359,4 @@ async def change_leave_end(
         )
         await session.commit()
         sender.send_now(ids)
-    return (await _admin_out(session, [await svc.one(session, leave_id)], now))[0]
+    return (await leave_rows(session, [await svc.one(session, leave_id)], now))[0]

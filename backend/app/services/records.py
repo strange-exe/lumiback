@@ -1,12 +1,13 @@
 """One student's record for the hostel office: their outings (each with its corrections and
-late follow-up), their weekend/holiday requests and their gate scans, newest first, a page at a
-time.
+late follow-up), their weekend/holiday requests, their home leaves and their gate scans, newest
+first, a page at a time.
 
 Scoped exactly like the office's other reads: the student must be one the staff member looks
 after (a warden: a student living in one of their hostels; else 404, as if they didn't exist).
 Outings then count for the hostel they happened in (Outing.hostel_id), as on the register, so a
-warden doesn't see trips a student made from another hostel before moving in. Requests and
-scans follow the student, as on the Requests and Scans pages.
+warden doesn't see trips a student made from another hostel before moving in, and home leaves
+for the hostel they were booked from, as on the Leave page. Requests and scans follow the
+student, as on the Requests and Scans pages.
 """
 
 import uuid
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import (
     Escalation,
     Gate,
+    HomeLeave,
     Hostel,
     Outing,
     OutingCorrection,
@@ -174,6 +176,39 @@ async def requests(
         scalars=True,
     )
     return page, (page[-1].created_at if more else None)
+
+
+async def leaves(
+    session: AsyncSession,
+    staff: Staff,
+    student: User,
+    *,
+    before: datetime | None,
+    limit: int,
+) -> tuple[list[tuple[HomeLeave, User | None, Outing | None]], datetime | None]:
+    """Their home leaves (with each one's outing once started), newest booked first; `before`
+    (a created_at) pages back, never splitting a tie. Like the office's Leave page, only those
+    booked from the viewer's hostels."""
+    base = (
+        select(HomeLeave, Outing)
+        .outerjoin(Outing, Outing.home_leave_id == HomeLeave.id)
+        .where(HomeLeave.student_id == student.id, staff.covers(HomeLeave.hostel_id))
+        .order_by(HomeLeave.created_at.desc(), HomeLeave.id.desc())
+    )
+    if before is not None:
+        base = base.where(HomeLeave.created_at < before)
+    rows = list(await session.execute(base.limit(limit + 1)))
+    page, more = await _whole_ties(
+        session,
+        base,
+        rows,
+        limit,
+        at=lambda row: row[0].created_at,
+        col=HomeLeave.created_at,
+        id_col=HomeLeave.id,
+        row_id=lambda row: row[0].id,
+    )
+    return [(leave, student, o) for leave, o in page], (page[-1][0].created_at if more else None)
 
 
 async def _whole_ties(session, base, rows, limit, *, at, col, id_col, row_id, scalars=False):

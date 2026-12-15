@@ -26,6 +26,7 @@ from app.models import (
     Escalation,
     GateScan,
     HelpRequest,
+    HomeLeave,
     IdempotentRequest,
     Location,
     Outing,
@@ -104,6 +105,7 @@ class SweepResult:
     deleted_requests: int = 0
     deleted_escalations: int = 0
     deleted_detached_outings: int = 0  # deleted accounts' outings past the retention period
+    deleted_leaves: int = 0  # home leaves no outing used past the period, or left by a purge
     deleted_audit: int = 0
     deleted_push_tokens: int = 0
     push_receipts: ReceiptCheck = ReceiptCheck()
@@ -300,8 +302,8 @@ async def sweep(
         reminded = await alerts.request_reminders(session, now, timings, web_url)
         leave = await _leave_upkeep(sessionmaker, session, now, timings, web_url)
         # One retention period (Admin > Settings) for the campus records: gate scans, who
-        # viewed a share, outing requests, and handled late escalations. Open escalations
-        # stay until an admin resolves them: deleting one would hide a late student.
+        # viewed a share, outing requests, home leaves, and handled late escalations. Open
+        # escalations stay until an admin resolves them: deleting one would hide a late student.
         retention = await session.scalar(select(CampusSettings.scan_retention_days))
         cutoff = now - timedelta(days=retention or DEFAULT_SCAN_RETENTION_DAYS)
         scans = await session.execute(delete(GateScan).where(GateScan.scanned_at < cutoff))
@@ -330,6 +332,15 @@ async def sweep(
         # shortens what it already had. (A live account's outings aren't purged at all.)
         detached = await session.execute(
             delete(Outing).where(Outing.student_id.is_(None), Outing.detached_at < cutoff)
+        )
+        # Home leave: one no outing used (declined, cancelled, expired) goes the same period
+        # after it closed; one an outing used lives as long as its outing, so a deleted
+        # account's goes right after its outing above (a live account's stays).
+        used = select(Outing.id).where(Outing.home_leave_id == HomeLeave.id).exists()
+        old_leaves = await session.execute(
+            delete(HomeLeave).where(
+                ~used, or_(HomeLeave.closed_at < cutoff, HomeLeave.student_id.is_(None))
+            )
         )
         audit = await session.execute(
             delete(AdminAudit).where(AdminAudit.at < now - KEEP_ADMIN_AUDIT)
@@ -403,6 +414,7 @@ async def sweep(
         deleted_requests=old_requests.rowcount,
         deleted_escalations=handled.rowcount,
         deleted_detached_outings=detached.rowcount,
+        deleted_leaves=old_leaves.rowcount,
         deleted_audit=audit.rowcount,
         deleted_push_tokens=stale_devices.rowcount,
         push_receipts=receipts,

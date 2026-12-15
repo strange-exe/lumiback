@@ -26,6 +26,7 @@ from app.models import (
     Gate,
     GateScan,
     HelpRequest,
+    HomeLeave,
     Hostel,
     Location,
     Outing,
@@ -162,6 +163,35 @@ async def export_user(session: AsyncSession, user: User) -> dict[str, Any]:
             select(OutingRequest)
             .where(OutingRequest.student_id == user.id)
             .order_by(OutingRequest.created_at)
+        )
+    ]
+    # Home leave: their bookings and what came of them, the office's note (the student was
+    # told it) and whether the decider called their parent; who decided or moved the end day
+    # stays with the office.
+    home_leaves = [
+        {
+            "id": leave.id,
+            "start_day": leave.start_day,
+            "end_day": leave.end_day,
+            "original_end_day": leave.original_end_day,
+            "destination": leave.destination,
+            "reason": leave.reason,
+            "hostel": hostel(leave.hostel_id),
+            "parent_knows_at": leave.parent_knows_at,
+            "status": leave.status.value,
+            "decided_at": leave.decided_at,
+            "note": leave.note,
+            "called_parent": leave.called_parent,
+            "end_changed_at": leave.end_changed_at,
+            "outing_id": outing_id,
+            "closed_at": leave.closed_at,
+            "created_at": leave.created_at,
+        }
+        for leave, outing_id in await session.execute(
+            select(HomeLeave, Outing.id)
+            .outerjoin(Outing, Outing.home_leave_id == HomeLeave.id)
+            .where(HomeLeave.student_id == user.id)
+            .order_by(HomeLeave.created_at)
         )
     ]
 
@@ -359,6 +389,7 @@ async def export_user(session: AsyncSession, user: User) -> dict[str, Any]:
         "contacts": contacts,
         "outings": outings,
         "outing_requests": requests,
+        "home_leaves": home_leaves,
         "help_requests": help_requests,
         "share_sessions": share_sessions,
         "shares_watched": watching,

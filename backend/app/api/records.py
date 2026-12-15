@@ -2,6 +2,7 @@
 look after the student (a warden: their hostels' students only; anyone else's is a 404)."""
 
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -9,8 +10,15 @@ from pydantic import AwareDatetime
 
 from app.api.admin_rules import _listing, _request_out
 from app.api.deps import SessionDep, StaffUser
+from app.api.home_leave import leave_rows
 from app.models import User
-from app.schemas import AdminScanPage, RecordOutingPage, RecordRequestPage, StudentRecordOut
+from app.schemas import (
+    AdminScanPage,
+    RecordLeavePage,
+    RecordOutingPage,
+    RecordRequestPage,
+    StudentRecordOut,
+)
 from app.services import admin as office
 from app.services import records
 
@@ -64,6 +72,23 @@ async def record_requests(
     return RecordRequestPage(
         items=[await _request_out(session, r, student, listing) for r in page],
         next_before=next_before,
+    )
+
+
+@router.get("/{student_id}/leave")
+async def record_leave(
+    student_id: uuid.UUID,
+    staff: StaffUser,
+    session: SessionDep,
+    before: AwareDatetime | None = None,
+    limit: Limit = 20,
+) -> RecordLeavePage:
+    """Their home leaves booked from the viewer's hostels, newest first. Not behind the leave
+    switch: a record of past leave stays readable after leave is switched off."""
+    student = await _student(session, staff, student_id)
+    page, next_before = await records.leaves(session, staff, student, before=before, limit=limit)
+    return RecordLeavePage(
+        items=await leave_rows(session, page, datetime.now(UTC)), next_before=next_before
     )
 
 
