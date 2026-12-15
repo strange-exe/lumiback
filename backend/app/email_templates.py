@@ -528,6 +528,65 @@ def leave_decision_email(
     )
 
 
+LEAVE_REASON = "you booked home leave in Lumiback"
+
+
+def leave_reminder_email(*, to: str, name: str, kind: str, when: str, web_url: str) -> Email:
+    """News of the student's own home leave from the sweep or the office. `kind`:
+    "expired" (never decided; `when` is the start day, "Fri 19 Dec"), "unused" (approved but
+    never started; `when` is the end day), "ends_today" (`when`: "9:30 PM"), "overdue"
+    (`when`: "Sun 21 Dec, 9:30 PM") or "moved" (the office changed the end day; `when`:
+    "9:30 PM, Tue 23 Dec"). Plain text (kinds not in HTML_NOTICES): not inbox-tested."""
+    tone, link = "neutral", "button"
+    if kind == "expired":
+        label, heading = "Expired", "Your home leave request expired"
+        paragraphs: tuple[str, ...] = (
+            f"It wasn't approved before {when}.",
+            "Book again in Lumiback if you still need to go.",
+        )
+    elif kind == "unused":
+        label, heading = "Closed", "Your home leave has closed"
+        paragraphs = (
+            f"It was approved, but it wasn't started before {when}.",
+            "Book again in Lumiback if you still need to go.",
+        )
+    elif kind == "ends_today":
+        label, heading = "Ends today", "Your home leave ends today"
+        paragraphs = (
+            f"Scan in at the gate by {when} IST.",
+            "If you'll be delayed, call the hostel office.",
+        )
+    elif kind == "overdue":
+        # Urgent, so no button (see late_alert_notice).
+        tone, link = "alert", "plain"
+        label, heading = "Overdue", "You're overdue from home leave"
+        paragraphs = (
+            f"You were due back {when} IST.",
+            "Scan in at the gate, or call the hostel office.",
+        )
+    elif kind == "moved":
+        label, heading = "Dates changed", "Your home leave dates changed"
+        paragraphs = (f"The hostel office moved your return to {when} IST.",)
+    else:
+        raise ValueError(kind)
+    return notice_email(
+        Notice(
+            kind=f"leave_{kind}",
+            to=to,
+            subject=f"Lumiback: {heading.lower()}",
+            greeting=f"Hi {_first(name)},",
+            label=label,
+            tone=tone,
+            heading=heading,
+            paragraphs=paragraphs,
+            action=("Open Lumiback", f"{web_url}/home"),
+            note=None,
+            reason=LEAVE_REASON,
+            link=link,
+        )
+    )
+
+
 def escalation_notice(*, to: str, count: int, web_url: str) -> Notice:
     """To the hostel office (admins, head wardens, the hostel's wardens). Names and numbers stay
     behind the sign-in: the email only points there."""
@@ -898,6 +957,65 @@ def request_waiting_email(*, to: str, backup: bool, minutes: int, web_url: str) 
                 ),
             ),
             action=("Open Requests", f"{web_url}/admin/requests"),
+            note=None,
+            reason=OFFICE_REASON,
+            link="text",
+        )
+    )
+
+
+def leave_waiting_email(*, to: str, backup: bool, waited: str, web_url: str) -> Email:
+    """A pending home leave request: a reminder to the hostel's office, or the backup notice.
+    `waited`: "45 min" or "26 h"."""
+    if backup:
+        heading = "A home leave request needs a backup decision"
+        first = (
+            f"It has waited {waited}, or it starts soon, and its hostel's wardens haven't "
+            "decided it yet. As a head warden, you can approve or decline it."
+        )
+    else:
+        heading = "A home leave request is waiting"
+        first = (
+            f"A student has waited {waited} for the hostel office to approve or decline "
+            "their home leave."
+        )
+    return notice_email(
+        Notice(
+            kind="leave_waiting",
+            to=to,
+            subject=f"Lumiback: {heading.lower()}",
+            greeting="Hello,",
+            label="Waiting",
+            tone="neutral",
+            heading=heading,
+            paragraphs=(first,),
+            action=("Open Leave", f"{web_url}/admin/leave"),
+            note=None,
+            reason=OFFICE_REASON,
+            link="text",
+        )
+    )
+
+
+def leave_overdue_office_email(*, to: str, due: str, web_url: str) -> Email:
+    """A student on home leave is past their return time (the 9 AM daily reminder). No name:
+    who it is stays on the Leave page, behind the sign-in. `due`: "Sun 21 Dec, 9:30 PM"."""
+    return notice_email(
+        Notice(
+            kind="leave_overdue_office",
+            to=to,
+            subject="Lumiback: a student is overdue from home leave",
+            greeting="Hello,",
+            label="Overdue",
+            tone="alert",
+            heading="A student is overdue from home leave",
+            paragraphs=(
+                f"They were due back {due} IST and haven't scanned in at the gate.",
+                "Who it is and their emergency contact are on the Leave page. Record their "
+                "return there once they're back, or change the end date if the leave was "
+                "extended.",
+            ),
+            action=("Open Leave", f"{web_url}/admin/leave"),
             note=None,
             reason=OFFICE_REASON,
             link="text",

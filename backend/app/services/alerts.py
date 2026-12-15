@@ -3,12 +3,13 @@ transaction (services/outbox.py sends them once it commits).
 
 Sweep alerts (jobs/expiry.py): the late "are you OK?" alert, the escalation alert, the
 follow-ups of escalations nobody has claimed (re-alerts, then the hand-over to the head
-wardens), and reminders for outing requests left waiting (the hostel's wardens, then the head
-wardens as backup approvers).
+wardens), reminders for outing requests left waiting (the hostel's wardens, then the head
+wardens as backup approvers), and home leave's (leave_sweep: expiry, the same two-step
+approval reminders, and the 9 AM end-day and overdue reminders).
 
 Alerts a person causes: a student who is out asks the office to call them, says they're
 running late, or presses Help, the office sends a notice to its students who are out, and the
-office decides a student's home leave.
+office decides a student's home leave or moves its end day.
 Followers' notices are in services/followers.py.
 
 Pushes to the hostel office name the student (they open the app behind its sign-in); emails
@@ -19,9 +20,9 @@ email). Timings come from Admin > Settings (campus_settings).
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Select, and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.email import Email
@@ -34,6 +35,9 @@ from app.email_templates import (
     help_office_email,
     late_alert_email,
     leave_decision_email,
+    leave_overdue_office_email,
+    leave_reminder_email,
+    leave_waiting_email,
     office_notice_email,
     request_waiting_email,
     running_late_office_email,
@@ -53,7 +57,7 @@ from app.models import (
 from app.push import DAY, HOUR, LATE_CHECK, REMINDERS_CHANNEL, SAFETY_CHANNEL, PushMessage
 from app.schemas import OfficeContact
 from app.security.rate_limit import Limit, RateLimited, RateLimiter
-from app.services import escalations, home_leave, outbox
+from app.services import escalations, home_leave, outbox, rules
 from app.services import followers as follower_alerts
 from app.services.followers import followers
 from app.services.rules import IST, ist_date
@@ -61,6 +65,13 @@ from app.services.safe_return import canonical_address
 from app.services.staff import Staff, head_office, hostel_wardens, office_for
 
 MINUTE = timedelta(minutes=1)
+# A home leave request still waiting this long goes to the head wardens too (spec Q6: or the
+# day before it starts, whichever comes first). Fixed, not a setting.
+LEAVE_BACKUP_AFTER = timedelta(hours=24)
+# Home leave's daily reminders go between these campus times only: a server asleep at 9 AM
+# (Render's free plan) sends them when it wakes before noon, never at night.
+LEAVE_REMINDERS_FROM = time(9, 0)
+LEAVE_REMINDERS_UNTIL = time(12, 0)
 # The Android channel safety messages use ("Return reminders" on older apps: push.for_phone).
 URGENT = SAFETY_CHANNEL
 REQUESTS = "share-status"  # the app's "Sharing and requests" switch
@@ -161,7 +172,9 @@ async def late_alerts(session: AsyncSession, now: datetime, web_url: str) -> int
         )
         await outbox.enqueue(
             session,
-            key=f"late:{x.outing_id}",
+            # Once per due time: a home leave whose end day the office moved is alerted again
+            # if it is late again (services/home_leave.change_end re-arms it).
+            key=f"late:{x.outing_id}:{int(x.due.timestamp())}",
             kind="late_alert",
             mode=OutboxMode.PUSH_OR_EMAIL,
             user_id=student.id,
@@ -634,3 +647,338 @@ async def leave_decided(
         ),
     )
     return [found] if found is not None else []
+
+
+async def _to_leaver(
+    session: AsyncSession,
+    student: User,
+    leave_id: uuid.UUID,
+    *,
+    key: str,
+    kind: str,
+    title: str,
+    body: str,
+    email_kind: str,
+    when: str,
+    web_url: str,
+    channel: str = REQUESTS,
+    urgent: bool = False,
+    ttl: int = DAY,
+) -> int | None:
+    """News of their own home leave to the student: a push, or an email without the app. Each
+    replaces the last one about the same leave on the phone (its tag)."""
+    return await outbox.enqueue(
+        session,
+        key=key,
+        kind=kind,
+        mode=OutboxMode.PUSH_OR_EMAIL,
+        user_id=student.id,
+        push=PushMessage(
+            title=title,
+            body=body,
+            url="/today",
+            channel=channel,
+            urgent=urgent,
+            tag=f"leave:{leave_id}",
+            ttl=ttl,
+        ),
+        email=leave_reminder_email(
+            to=student.email, name=student.name, kind=email_kind, when=when, web_url=web_url
+        ),
+    )
+
+
+async def leave_end_changed(
+    session: AsyncSession, leave: HomeLeave, student: User, due: datetime, web_url: str
+) -> list[int]:
+    """The hostel office moved the leave's end day (home_leave.change_end): the student is
+    told the new return time."""
+    when = home_leave.due_text(due)
+    found = await _to_leaver(
+        session,
+        student,
+        leave.id,
+        # Each change its own message (the office may move it more than once).
+        key=f"leave-end:{leave.id}:{uuid.uuid4()}",
+        kind="leave_end_changed",
+        title="Leave dates changed",
+        body=f"The hostel office moved your return to {when}.",
+        email_kind="moved",
+        when=when,
+        web_url=web_url,
+    )
+    return [found] if found is not None else []
+
+
+def _waited(waited: timedelta) -> str:
+    """'45 min', or '26 h' from an hour on."""
+    if waited < timedelta(hours=1):
+        return f"{int(waited // MINUTE)} min"
+    return f"{int(waited // timedelta(hours=1))} h"
+
+
+def _overdue_text(due: datetime) -> str:
+    """'Sun 21 Dec, 9:30 PM' on the campus clock."""
+    return f"{home_leave.day_text(ist_date(due))}, {rules.clock(due)}"
+
+
+async def _expire_leaves(session: AsyncSession, now: datetime, web_url: str) -> int:
+    """Leaves that can no longer happen close as expired, and the student is told: one still
+    waiting once its start day has passed, and one approved but never started once its end
+    day has come (it starts only before the end day)."""
+    today = ist_date(now)
+    started = select(Outing.id).where(Outing.home_leave_id == HomeLeave.id).exists()
+    rows = (
+        await session.execute(
+            update(HomeLeave)
+            .where(
+                HomeLeave.closed_at.is_(None),
+                or_(
+                    and_(HomeLeave.status == LeaveStatus.PENDING, HomeLeave.start_day < today),
+                    and_(
+                        HomeLeave.status == LeaveStatus.APPROVED,
+                        HomeLeave.end_day <= today,
+                        ~started,
+                    ),
+                ),
+            )
+            .values(status=LeaveStatus.EXPIRED, closed_at=now)
+            .returning(
+                HomeLeave.id,
+                HomeLeave.student_id,
+                HomeLeave.decided_at,
+                HomeLeave.start_day,
+                HomeLeave.end_day,
+            )
+        )
+    ).all()
+    if not rows:
+        return 0
+    students = {
+        u.id: u
+        for u in await session.scalars(
+            select(User).where(User.id.in_([r.student_id for r in rows if r.student_id]))
+        )
+    }
+    for leave_id, student_id, decided_at, start_day, end_day in rows:
+        await outbox.cancel(session, home_leave.alert_keys(leave_id))  # reminders still queued
+        student = students.get(student_id) if student_id else None
+        if student is None:
+            continue
+        never_decided = decided_at is None
+        when = home_leave.day_text(start_day if never_decided else end_day)
+        await _to_leaver(
+            session,
+            student,
+            leave_id,
+            key=f"leave-expired:{leave_id}",
+            kind="leave_expired",
+            title="Leave request expired" if never_decided else "Home leave closed",
+            body=(
+                f"It wasn't approved before {when}. Book again if you still need to go."
+                if never_decided
+                else f"It wasn't started before {when}. Book again if you still need to go."
+            ),
+            email_kind="expired" if never_decided else "unused",
+            when=when,
+            web_url=web_url,
+        )
+    return len(rows)
+
+
+async def _leave_approval_reminders(
+    session: AsyncSession, now: datetime, t: Timings, web_url: str
+) -> int:
+    """Leaves still waiting, as request_reminders (without its today-only filter): after
+    `request_remind` the deciders (the leave's hostel's wardens, or the head wardens or admins
+    if it has none) are reminded once; after LEAVE_BACKUP_AFTER, or once it has waited
+    `request_backup` and starts tomorrow or sooner, the head wardens (the admins if there are
+    none) are told once, unless they were the deciders already. Returns how many leaves."""
+    starts_soon = ist_date(now) + timedelta(days=1)
+    backup_due = or_(
+        HomeLeave.created_at <= now - LEAVE_BACKUP_AFTER,
+        and_(
+            HomeLeave.start_day <= starts_soon,
+            HomeLeave.created_at <= now - t.request_backup,
+        ),
+    )
+    rows = (
+        await session.execute(
+            select(HomeLeave, User)
+            .join(User, User.id == HomeLeave.student_id)
+            .where(
+                HomeLeave.status == LeaveStatus.PENDING,
+                HomeLeave.closed_at.is_(None),
+                or_(
+                    and_(
+                        HomeLeave.reminded_at.is_(None),
+                        HomeLeave.created_at <= now - t.request_remind,
+                    ),
+                    and_(HomeLeave.backup_notified_at.is_(None), backup_due),
+                ),
+            )
+            .with_for_update(of=HomeLeave, skip_locked=True)
+        )
+    ).all()
+    for leave, student in rows:
+        deciders = await office_for(session, leave.hostel_id)
+        waited = _waited(now - leave.created_at)
+        if leave.reminded_at is None and leave.created_at <= now - t.request_remind:
+            leave.reminded_at = now
+            await _staff_alert(
+                session,
+                f"leave-remind:{leave.id}",
+                "leave_reminder",
+                deciders,
+                PushMessage(
+                    title="Leave request waiting",
+                    body=f"{student.name} is waiting for a decision on home leave.",
+                    url="/office/leave",
+                    channel=REQUESTS,
+                    tag=f"leave:{leave.id}",  # replaces the "new request" notice
+                    ttl=DAY,
+                ),
+                lambda to, waited=waited: leave_waiting_email(
+                    to=to, backup=False, waited=waited, web_url=web_url
+                ),
+            )
+        backup_now = leave.created_at <= now - LEAVE_BACKUP_AFTER or (
+            leave.start_day <= starts_soon and leave.created_at <= now - t.request_backup
+        )
+        if leave.backup_notified_at is None and backup_now:
+            leave.backup_notified_at = now
+            told = {u.id for u in deciders}
+            await _staff_alert(
+                session,
+                f"leave-backup:{leave.id}",
+                "leave_backup",
+                [u for u in await head_office(session) if u.id not in told],
+                PushMessage(
+                    title="Backup decision needed",
+                    body=(
+                        f"{student.name}'s home leave has waited {waited}. "
+                        "Approve or decline in Leave."
+                    ),
+                    url="/office/leave",
+                    channel=REQUESTS,
+                    tag=f"leave:{leave.id}",
+                    ttl=DAY,
+                ),
+                lambda to, waited=waited: leave_waiting_email(
+                    to=to, backup=True, waited=waited, web_url=web_url
+                ),
+            )
+    return len(rows)
+
+
+def _away_on_leave() -> Select[tuple[HomeLeave, Outing, User]]:
+    """Started leaves still out, with their outing and student."""
+    return (
+        select(HomeLeave, Outing, User)
+        .join(Outing, Outing.home_leave_id == HomeLeave.id)
+        .join(User, User.id == Outing.student_id)
+        .where(Outing.returned_at.is_(None))
+    )
+
+
+async def _leave_due_reminders(session: AsyncSession, now: datetime, web_url: str) -> int:
+    """The morning of the end day, to a student away and not yet due: once (due_reminded_at,
+    cleared when the office moves the end day). Returns how many."""
+    tomorrow = rules.at(ist_date(now) + timedelta(days=1), time(0))
+    rows = (
+        await session.execute(
+            _away_on_leave()
+            .where(
+                Outing.expected_return_at >= now,
+                Outing.expected_return_at < tomorrow,
+                HomeLeave.due_reminded_at.is_(None),
+            )
+            .with_for_update(of=HomeLeave, skip_locked=True)
+        )
+    ).all()
+    for leave, outing, student in rows:
+        leave.due_reminded_at = now
+        await _to_leaver(
+            session,
+            student,
+            leave.id,
+            key=f"leave-due:{leave.id}:{ist_date(now).isoformat()}",
+            kind="leave_due",
+            title="Home leave ends today",
+            body=(
+                f"Scan in at the gate by {rules.clock(outing.expected_return_at)}. "
+                "Delayed? Call the hostel office."
+            ),
+            email_kind="ends_today",
+            when=rules.clock(outing.expected_return_at),
+            web_url=web_url,
+            channel=REMINDERS_CHANNEL,
+        )
+    return len(rows)
+
+
+async def _leave_overdue_reminders(session: AsyncSession, now: datetime, web_url: str) -> int:
+    """Each morning a student is still away past the leave's return time: the student
+    (urgent) and the hostel office are reminded, once a day (the date in the keys) until
+    they're back. Returns how many students were reminded this time."""
+    today = ist_date(now).isoformat()
+    rows = (await session.execute(_away_on_leave().where(Outing.expected_return_at < now))).all()
+    reminded = 0
+    for leave, outing, student in rows:
+        when = _overdue_text(outing.expected_return_at)
+        found = await _to_leaver(
+            session,
+            student,
+            leave.id,
+            key=f"leave-overdue:{leave.id}:{today}",
+            kind="leave_overdue",
+            title="You're overdue from home leave",
+            body=f"You were due back {when}. Scan in at the gate or call the hostel office.",
+            email_kind="overdue",
+            when=when,
+            web_url=web_url,
+            channel=URGENT,
+            urgent=True,
+            ttl=HOUR,
+        )
+        if found is None:
+            continue  # this morning's went already
+        reminded += 1
+        await _staff_alert(
+            session,
+            f"leave-overdue-office:{leave.id}:{today}",
+            "leave_overdue_office",
+            await office_for(session, outing.hostel_id),
+            PushMessage(
+                title="Overdue from home leave",
+                body=f"{student.name} was due back {when} and hasn't scanned in.",
+                url="/office/leave",
+                channel=REQUESTS,
+                tag=f"leave:{leave.id}",
+                ttl=DAY,
+            ),
+            lambda to, when=when: leave_overdue_office_email(to=to, due=when, web_url=web_url),
+        )
+    return reminded
+
+
+def _reminder_hours(now: datetime) -> bool:
+    return LEAVE_REMINDERS_FROM <= now.astimezone(IST).time() < LEAVE_REMINDERS_UNTIL
+
+
+async def leave_sweep(
+    session: AsyncSession, now: datetime, t: Timings, web_url: str, *, enabled: bool
+) -> int:
+    """Home leave's part of the sweep, at `now` (a parameter, so tests can set 9 AM): expiry
+    (always), the approval reminders (only while leave is on: nobody can decide one while it's
+    off), and between 9 AM and noon the end-day and overdue reminders (always: a leave under
+    way still returns and escalates with leave off). Every step is a conditional update or a
+    SKIP LOCKED read with one-time outbox keys, so running it twice changes nothing. Returns
+    how many leaves were expired, reminded or chased."""
+    done = await _expire_leaves(session, now, web_url)
+    if enabled:
+        done += await _leave_approval_reminders(session, now, t, web_url)
+    if _reminder_hours(now):
+        done += await _leave_due_reminders(session, now, web_url)
+        done += await _leave_overdue_reminders(session, now, web_url)
+    return done

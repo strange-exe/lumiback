@@ -330,6 +330,10 @@ def test_view_as_reads_leave_but_cannot_book_or_decide(client, db, dev, riya):
     assert [x["name"] for x in queue] == ["Riya"]
     r = client.post(f"/admin/leave/{leave_id}/decision", json={"approve": True}, headers=warden)
     assert (r.status_code, r.json()["detail"]) == (403, READ_ONLY)
+    r = client.post(
+        f"/admin/leave/{leave_id}/end-day", json={"end_day": "2030-01-05"}, headers=warden
+    )
+    assert (r.status_code, r.json()["detail"]) == (403, READ_ONLY)
     assert db.execute(text("SELECT status FROM home_leaves")).scalar_one() == "pending"
     assert [a for a in audit(db) if a[0].startswith("leave")] == []
 

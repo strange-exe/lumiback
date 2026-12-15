@@ -109,6 +109,7 @@ class SweepResult:
     push_receipts: ReceiptCheck = ReceiptCheck()
     followed_up: int = 0  # unclaimed escalations re-alerted or handed to the head wardens
     reminded_requests: int = 0  # pending requests reminded or sent to a backup approver
+    leave_swept: int = 0  # home leaves expired, reminded or chased (alerts.leave_sweep)
     alerts: Delivery = Delivery()  # what the outbox sent this sweep
     deleted_alerts: int = 0
     deleted_help: int = 0
@@ -164,6 +165,28 @@ async def _error_upkeep(
         await error_reports.record_server(sessionmaker, e, "sweep: error report upkeep")
         return 0, None
     return old, digest
+
+
+async def _leave_upkeep(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    session: AsyncSession,
+    now: datetime,
+    timings: alerts.Timings,
+    web_url: str,
+) -> int:
+    """Home leave's expiry and reminders (alerts.leave_sweep), in a savepoint of its own: a
+    failure here is logged and undone alone, never taking the late alerts and escalations
+    (a late leave's included) down with it. Returns how many leaves it acted on."""
+    try:
+        async with session.begin_nested():
+            campus = await session.get(CampusSettings, 1)
+            return await alerts.leave_sweep(
+                session, now, timings, web_url, enabled=bool(campus and campus.leave_enabled)
+            )
+    except Exception as e:
+        logger.exception("home leave upkeep failed")  # tried again next sweep
+        await error_reports.record_server(sessionmaker, e, "sweep: home leave upkeep")
+        return 0
 
 
 async def sweep(
@@ -275,6 +298,7 @@ async def sweep(
         timings = await alerts.timings(session)
         followed_up = await alerts.escalation_follow_ups(session, now, timings, web_url)
         reminded = await alerts.request_reminders(session, now, timings, web_url)
+        leave = await _leave_upkeep(sessionmaker, session, now, timings, web_url)
         # One retention period (Admin > Settings) for the campus records: gate scans, who
         # viewed a share, outing requests, and handled late escalations. Open escalations
         # stay until an admin resolves them: deleting one would hide a late student.
@@ -368,6 +392,7 @@ async def sweep(
         escalated=len(opened),
         followed_up=followed_up,
         reminded_requests=reminded,
+        leave_swept=leave,
         alerts=delivered,
         deleted_alerts=old_alerts,
         deleted_help=old_help.rowcount,

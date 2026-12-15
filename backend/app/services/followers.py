@@ -166,7 +166,8 @@ async def late(
         session,
         student,
         _not_the_contact(await followers(session, student, now), outing),
-        key=f"follower-late:{outing.id}",
+        # Once per due time, as the student's own late alert (alerts.late_alerts).
+        key=f"follower-late:{outing.id}:{int(outing.expected_return_at.timestamp())}",
         kind="follower_late",
         title=f"{student.name}: return overdue",
         body=f"Due {due}. Lumiback has sent a check-in.",

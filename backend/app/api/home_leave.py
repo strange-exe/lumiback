@@ -2,8 +2,10 @@
 (/admin/leave). Every route exists only while an admin has switched leave on (deps.LeaveOn).
 
 The office sees only its own hostels' leaves (by the hostel the student booked from); another
-hostel's leave is a 404, as if it didn't exist. Reads are pure, so a developer's view as reads
-them; every change is refused there (deps._view_as).
+hostel's leave is a 404, as if it didn't exist. It decides waiting leaves and moves an
+approved leave's end day; a return is recorded as for any outing (an outing correction).
+Reads are pure, so a developer's view as reads them; every change is refused there
+(deps._view_as).
 """
 
 import uuid
@@ -29,6 +31,7 @@ from app.push import DAY, PushMessage
 from app.schemas import (
     AdminLeaveOut,
     LeaveDecisionIn,
+    LeaveEndIn,
     LeaveIn,
     LeaveListOut,
     LeaveOut,
@@ -319,3 +322,40 @@ async def decide_leave(
     await session.commit()
     sender.send_now(ids)
     return (await _admin_out(session, [await svc.one(session, leave.id)], now))[0]
+
+
+@office.post("/{leave_id}/end-day")
+async def change_leave_end(
+    leave_id: uuid.UUID,
+    body: LeaveEndIn,
+    staff_: StaffUser,
+    session: SessionDep,
+    sender: OutboxDep,
+) -> AdminLeaveOut:
+    """Moves an approved leave's end day (booked or away): once away, its return time moves
+    and the late alert runs from the new time. Audited, and the student is told. The same
+    end day again changes nothing."""
+    now = datetime.now(UTC)
+    try:
+        changed = await svc.change_end(session, staff_, leave_id, body.end_day, body.note, now)
+    except svc.NotFound:
+        raise NOT_FOUND from None
+    except svc.NotOpen:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, detail="This leave isn't approved, or it has ended."
+        ) from None
+    except svc.Refused as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=e.message) from None
+    if changed is not None:
+        student = changed.student
+        moved = f": {changed.was.isoformat()} -> {changed.leave.end_day.isoformat()}"
+        target = person_label(
+            student.email, student.name, student.roll_no, AUDIT_TARGET_MAX - len(moved)
+        )
+        audit(session, staff_.user, "leave:end-day", target + moved)
+        ids = await alerts.leave_end_changed(
+            session, changed.leave, student, changed.due, sender.web_url
+        )
+        await session.commit()
+        sender.send_now(ids)
+    return (await _admin_out(session, [await svc.one(session, leave_id)], now))[0]

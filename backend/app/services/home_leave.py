@@ -12,10 +12,13 @@ the clock. Nothing here commits: the routes audit, queue alerts and commit toget
 A leave starts on one of its days (from the start day up to the day before the end day) by a
 gate tap-out the student says is home leave (services/gates.py asks "home leave or short
 trip?"), or by "I've left for home" in the app; the day's outing rules don't apply. It ends
-only when its outing does (outings.mark_return: a gate tap-in or the hostel office).
+only when its outing does (outings.mark_return: a gate tap-in or the hostel office). The
+office may move an approved leave's end day (change_end), within the same 15 nights. The
+sweep expires leaves that can no longer happen and sends the reminders (alerts.leave_sweep).
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
@@ -23,7 +26,16 @@ from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import HomeLeave, LeaveStatus, Outing, User, UserRole, Via, WardenHostel
+from app.models import (
+    Escalation,
+    HomeLeave,
+    LeaveStatus,
+    Outing,
+    User,
+    UserRole,
+    Via,
+    WardenHostel,
+)
 from app.schemas import LeaveBrief, LeaveIn
 from app.services import outbox, outings, rules
 from app.services.staff import Staff
@@ -93,14 +105,20 @@ def nights_of(leave: HomeLeave) -> int:
     return (leave.end_day - leave.start_day).days
 
 
-def booking_refusal(start_day: date, end_day: date, now: datetime) -> str | None:
-    """Why these dates can't be booked today (the IST date of `now`), or None."""
-    today = rules.ist_date(now)
+def _nights_refusal(start_day: date, end_day: date) -> str | None:
     nights = (end_day - start_day).days
     if nights < 1:
         return "Home leave is at least 1 night: the return day must be after the start day."
     if nights > MAX_NIGHTS:
         return f"Home leave is at most {MAX_NIGHTS} nights."
+    return None
+
+
+def booking_refusal(start_day: date, end_day: date, now: datetime) -> str | None:
+    """Why these dates can't be booked today (the IST date of `now`), or None."""
+    today = rules.ist_date(now)
+    if problem := _nights_refusal(start_day, end_day):
+        return problem
     if start_day < today:
         return "The start day has already passed."
     if start_day > today + timedelta(days=MAX_AHEAD_DAYS):
@@ -140,6 +158,16 @@ def alert_keys(leave_id: uuid.UUID) -> list[str]:
         f"leave-decision:{leave_id}",
         f"leave-remind:{leave_id}",
         f"leave-backup:{leave_id}",
+        f"leave-due:{leave_id}",
+        f"leave-overdue:{leave_id}:",
+        f"leave-overdue-office:{leave_id}:",
+        f"leave-end:{leave_id}:",
+    ]
+
+
+def reminder_keys(leave_id: uuid.UUID) -> list[str]:
+    """The end-day and overdue reminders still queued: given up when the end day moves."""
+    return [
         f"leave-due:{leave_id}",
         f"leave-overdue:{leave_id}:",
         f"leave-overdue-office:{leave_id}:",
@@ -359,6 +387,110 @@ async def decide(
     if not approve:
         leave.closed_at = now
     return leave
+
+
+# Put on a late escalation the office's end-day change settles (Escalation.note's length).
+ESCALATION_SETTLED = "Leave end date changed by the office"
+ESCALATION_NOTE_MAX = 200
+
+
+@dataclass(frozen=True)
+class EndChanged:
+    leave: HomeLeave
+    student: User
+    was: date  # the end day before this change
+    due: datetime  # the new return time
+
+
+def end_refusal(leave: HomeLeave, end_day: date, away: bool, now: datetime) -> str | None:
+    """Why the office can't move this leave's end day to `end_day`, or None: the same 1 to 15
+    nights as a booking (spec Q4), and once away, not to a day already gone."""
+    if problem := _nights_refusal(leave.start_day, end_day):
+        return problem
+    if away and end_day < rules.ist_date(now):
+        return "The return day has already passed."
+    return None
+
+
+async def _outing_locked(session: AsyncSession, leave_id: uuid.UUID) -> Outing | None:
+    return await session.scalar(
+        select(Outing).where(Outing.home_leave_id == leave_id).with_for_update()
+    )
+
+
+async def _settle_escalation(
+    session: AsyncSession, staff: Staff, outing_id: uuid.UUID, note: str | None, now: datetime
+) -> None:
+    """An open late escalation for this outing is resolved: the office has spoken to them."""
+    escalation = await session.scalar(
+        select(Escalation)
+        .where(Escalation.outing_id == outing_id, Escalation.resolved_at.is_(None))
+        .with_for_update()
+    )
+    if escalation is None:
+        return
+    escalation.resolved_at = now
+    escalation.resolved_by = staff.user.id
+    settled = f"{ESCALATION_SETTLED}: {note}" if note else ESCALATION_SETTLED
+    escalation.note = settled[:ESCALATION_NOTE_MAX]
+
+
+async def change_end(
+    session: AsyncSession,
+    staff: Staff,
+    leave_id: uuid.UUID,
+    end_day: date,
+    note: str | None,
+    now: datetime,
+) -> EndChanged | None:
+    """The hostel office moves an approved leave's end day (booked or away; extensions are by
+    phone). Away: its outing's return time moves to the new day's (under a row lock, as
+    running late does), the late alert runs again from it, an open late escalation is
+    resolved, and the end-day and overdue reminders start again. The first end day is kept
+    (original_end_day). None: it already ends that day (nothing changes). The caller audits,
+    tells the student and commits.
+
+    NotFound: not in the staff member's hostels (or no such leave). NotOpen: not approved, or
+    closed. Refused: the dates aren't allowed."""
+    # The outing first, then the leave: the order outings.mark_return locks them in.
+    outing = await _outing_locked(session, leave_id)
+    leave = await session.get(HomeLeave, leave_id, with_for_update=True)
+    if leave is None or leave.student_id is None or not staff.covers_hostel(leave.hostel_id):
+        raise NotFound
+    if leave.status is not LeaveStatus.APPROVED or leave.closed_at is not None:
+        raise NotOpen
+    if outing is None:
+        outing = await _outing_locked(session, leave.id)  # started a moment ago
+    if outing is not None and outing.returned_at is not None:
+        raise NotOpen  # back (its return closes the leave in the same transaction)
+    away = outing is not None
+    if problem := end_refusal(leave, end_day, away, now):
+        raise Refused(problem)
+    if end_day == leave.end_day:
+        return None
+    student = await session.get(User, leave.student_id)
+    assert student is not None  # the leave's student_id is set
+    new_due = await due(session, student, end_day)
+    if outing is not None:
+        if new_due <= outing.left_at:
+            raise Refused("That return time is before they left.")
+        outing.expected_return_at = new_due
+        # The late alert runs again from the new time (its outbox key carries the due time).
+        # A second escalation can't open (one per outing); the 9 AM reminders still run.
+        outing.overdue_notified_at = None
+        outing.late_reply = None
+        outing.late_replied_at = None
+        await _settle_escalation(session, staff, outing.id, note, now)
+        await outbox.cancel(session, reminder_keys(leave.id))
+    was = leave.end_day
+    if leave.original_end_day is None:
+        leave.original_end_day = was
+    leave.end_day = end_day
+    leave.end_changed_by = staff.user.id
+    leave.end_changed_at = now
+    leave.due_reminded_at = None  # the new end day's morning reminder
+    await session.flush()
+    return EndChanged(leave, student, was, new_due)
 
 
 def _in_view(view: View) -> tuple[ColumnElement[bool], tuple]:

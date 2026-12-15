@@ -692,6 +692,13 @@ class LeaveDecisionIn(Input):
     called_parent: bool = False  # the decider phoned the parent (optional)
 
 
+class LeaveEndIn(Input):
+    """The hostel office moves an approved leave's end day (the student phoned)."""
+
+    end_day: date  # the new return day (IST); still 1 to 15 nights from the start day
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+
+
 # ---------- gates (tap in / tap out) ----------
 
 GateName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
