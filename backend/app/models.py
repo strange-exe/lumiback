@@ -309,6 +309,13 @@ class Outing(Base):
             "detached_at",
             postgresql_where=text("detached_at IS NOT NULL"),
         ),
+        # A home leave starts once: a replayed scan or a second tap can't open it twice.
+        Index(
+            "uq_outings_home_leave_id",
+            "home_leave_id",
+            unique=True,
+            postgresql_where=text("home_leave_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -336,6 +343,10 @@ class Outing(Base):
     # The approved weekend/holiday request this outing was allowed by.
     request_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("outing_requests.id", ondelete="SET NULL")
+    )
+    # The home leave this outing is (it started the leave; due back on the leave's end day).
+    home_leave_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("home_leaves.id", ondelete="SET NULL")
     )
     # The student's hostel when they went out: records stay with that hostel's office (and its
     # wardens) even if the student moves later. None: no hostel chosen, or the hostel was deleted.
@@ -439,6 +450,17 @@ class RequestStatus(enum.StrEnum):
     CANCELLED = "cancelled"
 
 
+class LeaveStatus(enum.StrEnum):
+    """A home leave booking. Not RequestStatus: an unanswered or unused leave expires. Whether
+    the student is away, overdue or back comes from the linked outing, never stored."""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    DECLINED = "declined"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
 class CorrectionKind(enum.StrEnum):
     RETURN = "return"  # close an open outing at the stated time
     RETURN_TIME = "return_time"  # change when a closed outing ended
@@ -540,6 +562,83 @@ class OutingRequest(Base):
     # (once). After the backup time: the head wardens were told they may decide it (once).
     reminded_at: Mapped[datetime | None]
     backup_notified_at: Mapped[datetime | None]
+
+
+class HomeLeave(Base):
+    """Multi-day home leave: booked by the student, decided by their hostel's office. Once it
+    starts it becomes an ordinary open outing (outings.home_leave_id), so lateness, escalation
+    and the return work as for any outing. Behind campus_settings.leave_enabled."""
+
+    __tablename__ = "home_leaves"
+    __table_args__ = (
+        # 1 to 15 nights (owner, 2026-12-01). "At most 30 days ahead" depends on today, so the
+        # service checks it.
+        CheckConstraint("end_day > start_day AND end_day - start_day <= 15", name="nights_range"),
+        CheckConstraint(
+            "status IN ('pending', 'approved') OR closed_at IS NOT NULL", name="closed_when_final"
+        ),
+        CheckConstraint(
+            "status <> 'approved' OR decided_at IS NOT NULL", name="approved_has_decider"
+        ),
+        # One open leave per student: no overlapping or second bookings, even with two
+        # simultaneous requests.
+        Index(
+            "uq_home_leaves_one_open_per_student",
+            "student_id",
+            unique=True,
+            postgresql_where=text("closed_at IS NULL"),
+        ),
+        Index("ix_home_leaves_status_created", "status", "created_at"),  # queue, reminders
+        Index("ix_home_leaves_hostel_start", "hostel_id", "start_day"),  # office lists
+        Index("ix_home_leaves_student_created", "student_id", "created_at"),  # a student's record
+        # The sweep's purge of closed leaves no outing used.
+        Index(
+            "ix_home_leaves_closed_at",
+            "closed_at",
+            postgresql_where=text("closed_at IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    # None once the student deleted their account: only a leave an outing used is kept then.
+    student_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    # The student's hostel when they booked: its office decides (staff.covers_hostel).
+    hostel_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("hostels.id", ondelete="SET NULL")
+    )
+    # IST calendar days; nights = end_day - start_day.
+    start_day: Mapped[date] = mapped_column(Date)
+    end_day: Mapped[date] = mapped_column(Date)
+    destination: Mapped[str] = mapped_column(String(100))
+    reason: Mapped[str | None] = mapped_column(String(200))
+    # When the student declared that a parent or guardian knows (required to book).
+    parent_knows_at: Mapped[datetime]
+    status: Mapped[LeaveStatus] = mapped_column(
+        str_enum(LeaveStatus, "home_leave_status"), server_default=LeaveStatus.PENDING.value
+    )
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    decided_at: Mapped[datetime | None]
+    note: Mapped[str | None] = mapped_column(String(200))
+    # Ticked by the decider when they phoned the parent (optional).
+    called_parent: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The office moved the end day: the first booked end day, who moved it last, and when.
+    original_end_day: Mapped[date | None] = mapped_column(Date)
+    end_changed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    end_changed_at: Mapped[datetime | None]
+    # One-shot alerts: the hostel's wardens reminded, the head wardens told, the student
+    # reminded on the end day.
+    reminded_at: Mapped[datetime | None]
+    backup_notified_at: Mapped[datetime | None]
+    due_reminded_at: Mapped[datetime | None]
+    # Declined, cancelled, expired, or the leave's outing ended.
+    closed_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = created_at()
 
 
 class Escalation(Base):
@@ -716,6 +815,8 @@ class CampusSettings(Base):
     request_backup_minutes: Mapped[int] = mapped_column(server_default=text("30"))
     escalation_realert_minutes: Mapped[int] = mapped_column(server_default=text("15"))
     escalation_takeover_minutes: Mapped[int] = mapped_column(server_default=text("30"))
+    # Multi-day home leave (owner, 2026-12-01): off until the campus's leave rules are in.
+    leave_enabled: Mapped[bool] = mapped_column(server_default=text("false"))
     updated_at: Mapped[datetime] = created_at()
 
 

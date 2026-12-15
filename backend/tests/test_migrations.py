@@ -159,6 +159,29 @@ def test_0033_copies_earlier_announcements_into_the_history(migrated_engine, tes
             conn.execute(text("DELETE FROM users WHERE email = 'dev.0033@example.com'"))
 
 
+def test_0045_leave_enabled_defaults_off(migrated_engine, test_db_url):
+    """Home leave ships dark: the campus row that exists at the upgrade gets the flag off, and
+    the downgrade drops the leave table and the outing link with it."""
+    cfg = alembic_config(test_db_url)
+    command.downgrade(cfg, "0044")
+    try:
+        tables = set(inspect(migrated_engine).get_table_names())
+        assert "home_leaves" not in tables
+        assert "home_leave_id" not in {
+            c["name"] for c in inspect(migrated_engine).get_columns("outings")
+        }
+        with migrated_engine.begin() as conn:
+            conn.execute(text("INSERT INTO campus_settings (id) VALUES (1) ON CONFLICT DO NOTHING"))
+        command.upgrade(cfg, "head")
+        with migrated_engine.connect() as conn:
+            flag = conn.execute(
+                text("SELECT leave_enabled FROM campus_settings WHERE id = 1")
+            ).scalar_one()
+        assert flag is False
+    finally:
+        command.upgrade(cfg, "head")
+
+
 SEARCH_INDEXES = {
     "ix_users_name_trgm",
     "ix_users_email_trgm",
