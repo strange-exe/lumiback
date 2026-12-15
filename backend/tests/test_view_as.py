@@ -291,6 +291,49 @@ def test_every_change_is_refused_while_viewing(client, db, dev, riya, viewed, me
     assert client.get("/auth/me", headers=dev[1]).status_code == 200  # still signed in
 
 
+def test_view_as_reads_leave_but_cannot_book_or_decide(client, db, dev, riya):
+    """Home leave's screens read in view as (the developer's own empty leave as a student,
+    every hostel's queue as staff); booking and deciding are refused like any change."""
+    db.execute(text("UPDATE campus_settings SET leave_enabled = true"))
+    db.commit()
+    rule_set = client.get("/admin/rule-sets", headers=dev[1]).json()[0]
+    hostel = client.post(
+        "/admin/hostels", json={"name": "Hostel A", "rule_set_id": rule_set["id"]}, headers=dev[1]
+    ).json()[0]
+    client.patch("/profile", json={"hostel_id": hostel["id"]}, headers=riya[1])
+    # Refused before any check of the dates.
+    booking = {
+        "start_day": "2030-01-01",
+        "end_day": "2030-01-03",
+        "destination": "Dehradun",
+        "parent_knows": True,
+    }
+    db.execute(
+        text(
+            "INSERT INTO home_leaves (student_id, hostel_id, start_day, end_day, destination, "
+            "parent_knows_at) SELECT id, hostel_id, current_date + 1, current_date + 3, "
+            "'Dehradun', now() FROM users WHERE email = 'riya@example.com'"
+        )
+    )
+    db.commit()
+    leave_id = str(db.execute(text("SELECT id FROM home_leaves")).scalar_one())
+
+    student = as_(dev[1], "student")
+    assert client.get("/leave", headers=student).json() == {"open": None, "past": []}
+    r = client.post("/leave", json=booking, headers=student)
+    assert (r.status_code, r.json()["detail"]) == (403, READ_ONLY)
+    r = client.delete(f"/leave/{leave_id}", headers=student)
+    assert (r.status_code, r.json()["detail"]) == (403, READ_ONLY)
+
+    warden = as_(dev[1], "warden")
+    queue = client.get("/admin/leave", params={"view": "waiting"}, headers=warden).json()
+    assert [x["name"] for x in queue] == ["Riya"]
+    r = client.post(f"/admin/leave/{leave_id}/decision", json={"approve": True}, headers=warden)
+    assert (r.status_code, r.json()["detail"]) == (403, READ_ONLY)
+    assert db.execute(text("SELECT status FROM home_leaves")).scalar_one() == "pending"
+    assert [a for a in audit(db) if a[0].startswith("leave")] == []
+
+
 def test_a_read_that_would_write_is_refused_not_written(client, db, dev):
     """The session itself can't write while viewing: GET /admin/settings recreates a missing
     settings row, and here that is refused instead of written."""

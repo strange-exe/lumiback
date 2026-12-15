@@ -1,0 +1,287 @@
+"""Multi-day home leave: the student's bookings (/leave) and the hostel office's decisions
+(/admin/leave). Every route exists only while an admin has switched leave on (deps.LeaveOn).
+
+The office sees only its own hostels' leaves (by the hostel the student booked from); another
+hostel's leave is a 404, as if it didn't exist. Reads are pure, so a developer's view as reads
+them; every change is refused there (deps._view_as).
+"""
+
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import (
+    CurrentUser,
+    IdempotencyKey,
+    LeaveOn,
+    LimiterDep,
+    OutboxDep,
+    PushDep,
+    SessionDep,
+    StaffUser,
+    enforce,
+)
+from app.models import HomeLeave, Hostel, LeaveStatus, Outing, User
+from app.push import DAY, PushMessage
+from app.schemas import AdminLeaveOut, LeaveDecisionIn, LeaveIn, LeaveListOut, LeaveOut
+from app.security.rate_limit import Limit
+from app.services import alerts, idempotency, staff
+from app.services import home_leave as svc
+from app.services.admin import person_label, student_name
+from app.services.audit_trail import AUDIT_TARGET_MAX, audit
+
+router = APIRouter(prefix="/leave", tags=["home leave"], dependencies=[LeaveOn])
+office = APIRouter(prefix="/admin/leave", tags=["home leave"], dependencies=[LeaveOn])
+
+# Each booking pushes the hostel's wardens: a few an hour is plenty (one open leave at a time).
+LEAVE_ASKS = Limit(max_hits=10, window_seconds=3600)
+LEAVE_ROUTE = "leave:book"  # services/idempotency.py
+CALLED_PARENT = ", called parent"  # added to a decision's audit target
+
+NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="No such leave")
+STUDENTS_ONLY = HTTPException(status.HTTP_403_FORBIDDEN, detail="Students only")
+ALREADY_OPEN = HTTPException(
+    status.HTTP_409_CONFLICT,
+    detail="You already have home leave booked or waiting. Cancel it first to book another.",
+)
+
+
+async def _student_only(session: AsyncSession, me: User) -> None:
+    """Staff can't book or cancel leave (nor approve their own through staff powers)."""
+    if await staff.staff_of(session, me) is not None:
+        raise STUDENTS_ONLY
+
+
+def _leave_out(leave: HomeLeave, outing: Outing | None, now: datetime) -> LeaveOut:
+    return LeaveOut(
+        id=leave.id,
+        start_day=leave.start_day,
+        end_day=leave.end_day,
+        nights=svc.nights_of(leave),
+        destination=leave.destination,
+        reason=leave.reason,
+        status=leave.status.value,
+        phase=svc.phase_of(leave, outing, now),
+        note=leave.note,
+        decided_at=leave.decided_at,
+        created_at=leave.created_at,
+        original_end_day=leave.original_end_day,
+    )
+
+
+# ---------- the student ----------
+
+
+@router.get("")
+async def my_leave(me: CurrentUser, session: SessionDep) -> LeaveListOut:
+    """The open leave (waiting, booked or under way) and the last few closed ones. Staff have
+    none (a developer viewing as a student sees their own, empty)."""
+    now = datetime.now(UTC)
+    open_, past = await svc.mine(session, me.id)
+    return LeaveListOut(
+        open=_leave_out(*open_, now) if open_ else None,
+        past=[_leave_out(leave, outing, now) for leave, outing in past],
+    )
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def book_leave(
+    body: LeaveIn,
+    me: CurrentUser,
+    session: SessionDep,
+    push: PushDep,
+    limiter: LimiterDep,
+    key: IdempotencyKey = None,
+) -> LeaveOut:
+    """Books home leave for the hostel's office to decide, and tells its wardens. A retry with
+    the same Idempotency-Key gets the first answer, with no second booking or push."""
+    await _student_only(session, me)
+    student_id, name, hostel_id = me.id, me.name, me.hostel_id  # readable after a rollback
+    digest = idempotency.fingerprint(body)
+    if (
+        first := await idempotency.replay(session, student_id, LEAVE_ROUTE, key, digest)
+    ) is not None:
+        return LeaveOut(**first)
+    await enforce(limiter, "leave:user", str(student_id), LEAVE_ASKS)
+    now = datetime.now(UTC)
+    try:
+        leave = await svc.book(session, me, body, now)
+    except svc.Refused as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=e.message) from None
+    except svc.AlreadyOpen:
+        # A copy of this request (same key) that got there first: its answer, not a 409.
+        first = await idempotency.replay(session, student_id, LEAVE_ROUTE, key, digest)
+        if first is not None:
+            return LeaveOut(**first)
+        raise ALREADY_OPEN from None
+    out = _leave_out(leave, None, now)
+    idempotency.remember(session, student_id, LEAVE_ROUTE, key, digest, out.model_dump(mode="json"))
+    if (
+        first := await idempotency.commit(session, student_id, LEAVE_ROUTE, key, digest)
+    ) is not None:
+        return LeaveOut(**first)
+    asked = (
+        f"{svc.day_text(out.start_day)} to {svc.day_text(out.end_day)} "
+        f"({svc.nights_text(out.nights)})"
+    )
+    for person in await staff.office_for(session, hostel_id):
+        push.to_user(
+            person.id,
+            PushMessage(
+                title="Home leave request",
+                body=f"{name} asked to go home {asked}.",
+                url="/office/leave",
+                channel=alerts.REQUESTS,
+                tag=f"leave:{out.id}",  # later news of this leave replaces it
+                ttl=DAY,
+            ),
+        )
+    return out
+
+
+@router.delete("/{leave_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def cancel_leave(leave_id: uuid.UUID, me: CurrentUser, session: SessionDep) -> None:
+    """Calls off a leave that hasn't started (waiting or booked)."""
+    await _student_only(session, me)
+    try:
+        await svc.cancel(session, me.id, leave_id, datetime.now(UTC))
+    except svc.NotFound:
+        raise NOT_FOUND from None
+    except svc.NotOpen:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, detail="This leave has already started or closed."
+        ) from None
+    await session.commit()
+
+
+# ---------- the hostel office ----------
+
+
+async def _admin_out(
+    session: AsyncSession, rows: list[tuple[HomeLeave, User | None, Outing | None]], now: datetime
+) -> list[AdminLeaveOut]:
+    """Rows for the office, with hostel and decider names read once for the page."""
+    hostel_ids = {leave.hostel_id for leave, _, _ in rows if leave.hostel_id}
+    hostels = (
+        dict(
+            (
+                await session.execute(
+                    select(Hostel.id, Hostel.name).where(Hostel.id.in_(hostel_ids))
+                )
+            ).all()
+        )
+        if hostel_ids
+        else {}
+    )
+    decider_ids = {leave.decided_by for leave, _, _ in rows if leave.decided_by}
+    deciders = (
+        dict(
+            (
+                await session.execute(select(User.id, User.name).where(User.id.in_(decider_ids)))
+            ).all()
+        )
+        if decider_ids
+        else {}
+    )
+    staffed = await svc.hostels_with_wardens(
+        session,
+        {
+            leave.hostel_id
+            for leave, _, _ in rows
+            if leave.hostel_id and leave.status is LeaveStatus.PENDING
+        },
+    )
+    out = []
+    for leave, u, o in rows:
+        if u is not None:
+            name = u.name
+        else:  # a deleted account: only a leave its outing used is kept, with the name on it
+            name = student_name(o, u) if o is not None else "(deleted account)"
+        out.append(
+            AdminLeaveOut(
+                id=leave.id,
+                student_id=leave.student_id,
+                name=name,
+                email=u.email if u else None,
+                roll_no=u.roll_no if u else (o.student_roll_no if o else None),
+                hostel=hostels.get(leave.hostel_id) if leave.hostel_id else None,
+                start_day=leave.start_day,
+                end_day=leave.end_day,
+                nights=svc.nights_of(leave),
+                destination=leave.destination,
+                reason=leave.reason,
+                parent_knows_at=leave.parent_knows_at,
+                status=leave.status.value,
+                phase=svc.phase_of(leave, o, now),
+                called_parent=leave.called_parent,
+                decided_by=deciders.get(leave.decided_by) if leave.decided_by else None,
+                decided_at=leave.decided_at,
+                note=leave.note,
+                created_at=leave.created_at,
+                outing_id=o.id if o else None,
+                expected_return_at=o.expected_return_at if o else None,
+                emergency_name=u.emergency_name if u else None,
+                emergency_relation=u.emergency_relation if u else None,
+                emergency_phone=u.emergency_phone if u else None,
+                original_end_day=leave.original_end_day,
+                waiting_on=svc.waiting_on(leave, staffed),
+            )
+        )
+    return out
+
+
+@office.get("")
+async def list_leave(
+    staff_: StaffUser, session: SessionDep, view: svc.View = "waiting"
+) -> list[AdminLeaveOut]:
+    """One view of the office's leaves: waiting (oldest first), booked, away (overdue first)
+    or past (newest first)."""
+    rows = await svc.queue(session, staff_, view)
+    return await _admin_out(session, rows, datetime.now(UTC))
+
+
+@office.post("/{leave_id}/decision")
+async def decide_leave(
+    leave_id: uuid.UUID,
+    body: LeaveDecisionIn,
+    staff_: StaffUser,
+    session: SessionDep,
+    sender: OutboxDep,
+) -> AdminLeaveOut:
+    """Approves or declines a waiting leave; audited, and the student is told (push, or email
+    without the app) once it commits."""
+    now = datetime.now(UTC)
+    try:
+        leave = await svc.decide(
+            session,
+            staff_,
+            leave_id,
+            approve=body.approve,
+            note=body.note,
+            called_parent=body.called_parent,
+            now=now,
+        )
+    except svc.NotFound:
+        raise NOT_FOUND from None
+    except svc.NotOpen:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, detail="This leave was already decided or cancelled."
+        ) from None
+    except svc.DatesPassed:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Leave dates have passed") from None
+    student = await session.get(User, leave.student_id)
+    assert student is not None  # decide() refuses a deleted account's leave
+    called = CALLED_PARENT if body.called_parent else ""
+    target = person_label(
+        student.email, student.name, student.roll_no, AUDIT_TARGET_MAX - len(called)
+    )
+    audit(
+        session, staff_.user, f"leave:{'approve' if body.approve else 'decline'}", target + called
+    )
+    ids = await alerts.leave_decided(session, leave, student, sender.web_url)
+    await session.commit()
+    sender.send_now(ids)
+    return (await _admin_out(session, [await svc.one(session, leave.id)], now))[0]

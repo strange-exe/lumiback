@@ -24,8 +24,10 @@ from app.models import (
     Gate,
     GateScan,
     HelpRequest,
+    HomeLeave,
     Hostel,
     InVia,
+    LeaveStatus,
     Outing,
     OutingCorrection,
     OutingRequest,
@@ -298,6 +300,15 @@ async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
         )
         or 0,
         leave_enabled=await leave_enabled(session),
+        # By the hostel the student booked from, like the office's leave lists.
+        pending_leave=(
+            await session.scalar(
+                select(func.count())
+                .select_from(HomeLeave)
+                .where(staff.covers(HomeLeave.hostel_id), HomeLeave.status == LeaveStatus.PENDING)
+            )
+        )
+        or 0,
     )
 
 

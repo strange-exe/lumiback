@@ -29,6 +29,7 @@ from app.api import (
     devices,
     errors,
     gates,
+    home_leave,
     meta,
     outings,
     profile,
@@ -265,6 +266,8 @@ def create_app(settings: Settings | None = None, *, start_jobs: bool = True) -> 
     app.include_router(admin.router)
     app.include_router(admin_rules.router)
     app.include_router(board.router)
+    app.include_router(home_leave.router)
+    app.include_router(home_leave.office)
     app.include_router(records.router)
     app.include_router(profile.router)
     app.include_router(devices.router)

@@ -633,6 +633,54 @@ class RequestDecisionIn(Input):
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
 
 
+# ---------- home leave (services/home_leave.py) ----------
+
+LeaveStatusName = Literal["pending", "approved", "declined", "cancelled", "expired"]
+# Derived from the leave's outing, never stored: approved and not started, away (not yet due),
+# overdue, or back. None: not approved.
+LeavePhase = Literal["booked", "away", "overdue", "back"]
+
+
+class LeaveIn(Input):
+    start_day: date  # IST calendar days; nights = end_day - start_day (1 to 15)
+    end_day: date
+    destination: Destination  # home town or city
+    reason: Purpose | None = None
+    # "My parent or guardian knows I'm going home": required, and only ever true.
+    parent_knows: Literal[True]
+
+
+class LeaveOut(BaseModel):
+    id: uuid.UUID
+    start_day: date
+    end_day: date
+    nights: int
+    destination: str
+    reason: str | None
+    status: LeaveStatusName
+    phase: LeavePhase | None = None
+    note: str | None  # the office's, e.g. why it was declined
+    decided_at: datetime | None
+    created_at: datetime
+    # The office moved the end day: the end day first booked.
+    original_end_day: date | None = None
+
+    @field_serializer("decided_at", "created_at")
+    def _in_ist(self, value: datetime | None) -> str | None:
+        return value.astimezone(IST).isoformat() if value else None
+
+
+class LeaveListOut(BaseModel):
+    open: LeaveOut | None  # waiting, booked or under way (one at a time)
+    past: list[LeaveOut]  # the last few closed ones, newest first
+
+
+class LeaveDecisionIn(Input):
+    approve: bool
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+    called_parent: bool = False  # the decider phoned the parent (optional)
+
+
 # ---------- gates (tap in / tap out) ----------
 
 GateName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -1221,6 +1269,44 @@ class AdminRequestOut(BaseModel):
     again: bool  # another outing after today's approved one was used
 
     @field_serializer("decided_at", "created_at")
+    def _in_ist(self, value: datetime | None) -> str | None:
+        return value.astimezone(IST).isoformat() if value else None
+
+
+class AdminLeaveOut(BaseModel):
+    """A home leave as the hostel office sees it: who, when, where, and whom to call (the
+    student's current profile contact: nothing is copied onto the leave)."""
+
+    id: uuid.UUID
+    student_id: uuid.UUID | None  # None for a deleted account's leave
+    name: str
+    email: str | None
+    roll_no: str | None
+    hostel: str | None
+    start_day: date
+    end_day: date
+    nights: int
+    destination: str
+    reason: str | None
+    parent_knows_at: datetime  # when the student declared a parent knows
+    status: LeaveStatusName
+    phase: LeavePhase | None = None
+    called_parent: bool
+    decided_by: str | None
+    decided_at: datetime | None
+    note: str | None
+    created_at: datetime
+    outing_id: uuid.UUID | None = None  # once the leave started
+    expected_return_at: datetime | None = None
+    emergency_name: str | None
+    emergency_relation: str | None
+    emergency_phone: str | None
+    original_end_day: date | None = None
+    # A pending leave: still with the hostel's wardens, or with the head wardens (the hostel
+    # has no warden, or they were told to back them up).
+    waiting_on: Literal["warden", "head_office"] | None = None
+
+    @field_serializer("parent_knows_at", "decided_at", "created_at", "expected_return_at")
     def _in_ist(self, value: datetime | None) -> str | None:
         return value.astimezone(IST).isoformat() if value else None
 

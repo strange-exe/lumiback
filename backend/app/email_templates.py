@@ -478,6 +478,56 @@ def request_decision_email(
     )
 
 
+def leave_decision_notice(
+    *, to: str, name: str, approved: bool, dates: str, due: str, note: str | None, web_url: str
+) -> Notice:
+    """The hostel office's answer to a home leave request. `dates`: "Fri 19 Dec to Sun 21 Dec";
+    `due`: "9:30 PM, Sun 21 Dec". Plain text (kinds not in HTML_NOTICES): not inbox-tested."""
+    if approved:
+        return Notice(
+            kind="leave_approved",
+            to=to,
+            subject="Lumiback: your home leave is approved",
+            greeting=f"Hi {_first(name)},",
+            label="Approved",
+            tone="good",
+            heading="Your home leave is approved",
+            paragraphs=(
+                f"The hostel office approved your home leave, {dates}.",
+                f"Scan out at the gate when you leave. Be back by {due}, and scan in at the gate.",
+            ),
+            action=("Open Lumiback", f"{web_url}/home"),
+            note=None,
+            reason="you asked the hostel office for home leave",
+        )
+    return Notice(
+        kind="leave_declined",
+        to=to,
+        subject="Lumiback: your home leave request was declined",
+        greeting=f"Hi {_first(name)},",
+        label="Declined",
+        tone="neutral",
+        heading="Your home leave request was declined",
+        paragraphs=(
+            *((f"The hostel office's note: {note}",) if note else ()),
+            "Contact the hostel office if you have questions.",
+        ),
+        action=("Open Lumiback", f"{web_url}/home"),
+        note=None,
+        reason="you asked the hostel office for home leave",
+    )
+
+
+def leave_decision_email(
+    *, to: str, name: str, approved: bool, dates: str, due: str, note: str | None, web_url: str
+) -> Email:
+    return notice_email(
+        leave_decision_notice(
+            to=to, name=name, approved=approved, dates=dates, due=due, note=note, web_url=web_url
+        )
+    )
+
+
 def escalation_notice(*, to: str, count: int, web_url: str) -> Notice:
     """To the hostel office (admins, head wardens, the hostel's wardens). Names and numbers stay
     behind the sign-in: the email only points there."""

@@ -7,7 +7,8 @@ wardens), and reminders for outing requests left waiting (the hostel's wardens, 
 wardens as backup approvers).
 
 Alerts a person causes: a student who is out asks the office to call them, says they're
-running late, or presses Help, and the office sends a notice to its students who are out.
+running late, or presses Help, the office sends a notice to its students who are out, and the
+office decides a student's home leave.
 Followers' notices are in services/followers.py.
 
 Pushes to the hostel office name the student (they open the app behind its sign-in); emails
@@ -32,6 +33,7 @@ from app.email_templates import (
     help_contact_email,
     help_office_email,
     late_alert_email,
+    leave_decision_email,
     office_notice_email,
     request_waiting_email,
     running_late_office_email,
@@ -39,7 +41,9 @@ from app.email_templates import (
 from app.models import (
     CampusSettings,
     HelpRequest,
+    HomeLeave,
     Hostel,
+    LeaveStatus,
     OutboxMode,
     Outing,
     OutingRequest,
@@ -49,7 +53,7 @@ from app.models import (
 from app.push import DAY, HOUR, LATE_CHECK, REMINDERS_CHANNEL, SAFETY_CHANNEL, PushMessage
 from app.schemas import OfficeContact
 from app.security.rate_limit import Limit, RateLimited, RateLimiter
-from app.services import escalations, outbox
+from app.services import escalations, home_leave, outbox
 from app.services import followers as follower_alerts
 from app.services.followers import followers
 from app.services.rules import IST, ist_date
@@ -588,3 +592,45 @@ async def help_alert(
             ids.append(found)
             contact_told = True
     return HelpSent(request, ids, office, len(people), len(near), contact_told)
+
+
+# ---------- home leave (services/home_leave.py) ----------
+
+
+async def leave_decided(
+    session: AsyncSession, leave: HomeLeave, student: User, web_url: str
+) -> list[int]:
+    """The office's answer to a home leave request, to the student: a push, or an email if
+    they don't use the app. One per leave (its key), replaced on the phone by later news of
+    the same leave (its tag)."""
+    approved = leave.status is LeaveStatus.APPROVED
+    due = home_leave.due_text(await home_leave.due(session, student, leave.end_day))
+    found = await outbox.enqueue(
+        session,
+        key=f"leave-decision:{leave.id}",
+        kind="leave_decision",
+        mode=OutboxMode.PUSH_OR_EMAIL,
+        user_id=student.id,
+        push=PushMessage(
+            title="Home leave approved" if approved else "Home leave declined",
+            body=(
+                f"Scan out at the gate when you leave. Back by {due}."
+                if approved
+                else (leave.note or "Contact the hostel office for details.")
+            ),
+            url="/today",
+            channel=REQUESTS,
+            tag=f"leave:{leave.id}",
+            ttl=DAY,
+        ),
+        email=leave_decision_email(
+            to=student.email,
+            name=student.name,
+            approved=approved,
+            dates=home_leave.dates_text(leave),
+            due=due,
+            note=leave.note,
+            web_url=web_url,
+        ),
+    )
+    return [found] if found is not None else []
