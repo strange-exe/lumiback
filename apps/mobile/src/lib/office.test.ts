@@ -47,6 +47,8 @@ describe("outingsQuery (wave 5: search the office's outings)", () => {
     expect(outingsQuery({ q: " riya " })).toBe("?q=riya");
     expect(outingsQuery({ q: "r" })).toBe("");
     expect(outingsQuery({ state: "back", q: "22CS" })).toBe("?state=back&q=22CS");
+    // Away on home leave (the Leave section's Away list records their return).
+    expect(outingsQuery({ state: "leave" })).toBe("?state=leave");
   });
 });
 

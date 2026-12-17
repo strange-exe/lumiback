@@ -1,6 +1,6 @@
 import { SCAN_RESULT_LABEL } from "@/lib/office";
 import { parseOfficeFilters } from "@/lib/office-filters";
-import { correctionLines, lateTodayRow, recordPath } from "@/lib/record";
+import { correctionLines, lateTodayRow, recordPath, recordTabs } from "@/lib/record";
 import type { Correction } from "@/lib/types";
 
 const ID = "5f0c2a1e-0000-4000-8000-000000000001";
@@ -47,8 +47,15 @@ test("history pages ask for a page at a time, older ones by cursor", () => {
     `/admin/students/${ID}/requests?limit=20&before=2026-11-01T20%3A15%3A00%2B05%3A30`,
   );
   expect(recordPath(ID, "outings", null)).toBe(`/admin/students/${ID}/outings?limit=20`);
+  expect(recordPath(ID, "leave")).toBe(`/admin/students/${ID}/leave?limit=20`);
   // An id is always one path segment.
   expect(recordPath("../users", "outings")).toBe("/admin/students/..%2Fusers/outings?limit=20");
+});
+
+test("the Leave tab shows only while home leave is switched on", () => {
+  expect(recordTabs(false).map((t) => t.value)).toEqual(["outings", "requests", "scans"]);
+  expect(recordTabs(true).map((t) => t.value)).toEqual(["outings", "requests", "scans", "leave"]);
+  expect(recordTabs(true).at(-1)?.label).toBe("Leave");
 });
 
 test("a scan refused by the outing rules has words, and can be the remembered filter", () => {

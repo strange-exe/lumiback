@@ -66,7 +66,7 @@ export function OfficeHome({
     ) : (
       chevron
     );
-  const open = (section: "requests" | "escalations" | "out"): void =>
+  const open = (section: "requests" | "escalations" | "out" | "leave"): void =>
     router.push({ pathname: "/office/[section]", params: { section } });
 
   let today: ReactNode;
@@ -141,6 +141,16 @@ export function OfficeHome({
             trailing={count(requests, "accent")}
             onPress={() => open("requests")}
           />
+          {/* Home leave ships switched off: the row shows once an admin turns it on. */}
+          {data.leave_enabled ? (
+            <Row
+              leading={icon("home-outline")}
+              title="Home leave"
+              detail={leaveDetail(data.pending_leave ?? 0, data.on_leave ?? 0)}
+              trailing={count(data.pending_leave ?? 0, "accent")}
+              onPress={() => open("leave")}
+            />
+          ) : null}
           <Row
             leading={icon("create-outline")}
             title="Corrections"
@@ -258,6 +268,15 @@ export function OfficeHome({
       </Section>
     </>
   );
+}
+
+/** The Home leave row's line: what's waiting and who's away, or what the section is for. */
+function leaveDetail(waiting: number, away: number): string {
+  const parts = [
+    waiting > 0 ? `${waiting} waiting for you` : null,
+    away > 0 ? `${away} away` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : "Requests to decide, and students away";
 }
 
 /** One line on what this person's office covers. */

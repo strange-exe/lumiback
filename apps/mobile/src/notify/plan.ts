@@ -121,6 +121,7 @@ export type NotificationRoute =
   | "/office/escalations"
   | "/office/out"
   | "/office/corrections"
+  | "/office/leave"
   | `/office/student/${string}`;
 const ROUTES: readonly string[] = [
   "/live",
@@ -132,6 +133,7 @@ const ROUTES: readonly string[] = [
   "/office/escalations",
   "/office/out",
   "/office/corrections",
+  "/office/leave",
 ] satisfies NotificationRoute[];
 
 // "Ask the office to call me" opens that student's history: exactly one UUID, nothing after it,

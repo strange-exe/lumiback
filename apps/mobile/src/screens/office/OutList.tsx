@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { office } from "@/lib/office-api";
-import { formatMinutes, formatTime } from "@/lib/time";
+import { formatMinutes, formatStamp, formatTime } from "@/lib/time";
 import type { OfficeOuting } from "@/lib/types";
 import { CorrectionSheet } from "@/screens/correction-sheet";
 import { LateNote } from "@/screens/office/LateNote";
@@ -92,6 +92,7 @@ function OutRow({
         <T style={{ flex: 1, fontFamily: fonts.semibold }} numberOfLines={1}>
           {o.name}
         </T>
+        {o.home_leave ? <StatusChip label="Home leave" tone="muted" /> : null}
         <StatusChip
           label={isLate ? `${formatMinutes(o.late_minutes)} late` : "Out"}
           tone={isLate ? "danger" : "out"}
@@ -111,7 +112,8 @@ function OutRow({
         <T tone="caption">
           {[
             `Left ${formatTime(o.left_at)}${o.out_via === "gate" && o.out_gate ? ` at ${o.out_gate}` : o.out_via === "self" ? " (self-reported)" : ""}`,
-            `due ${formatTime(o.expected_return_at)}`,
+            // A home leave is due back on another day: say which.
+            `due ${o.home_leave ? formatStamp(o.expected_return_at) : formatTime(o.expected_return_at)}`,
             o.late_reply ? REPLY[o.late_reply] : null,
           ]
             .filter(Boolean)

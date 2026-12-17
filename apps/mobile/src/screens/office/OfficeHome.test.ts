@@ -226,6 +226,52 @@ describe("OfficeHome", () => {
     expect(router.push.mock.calls).toEqual([["/office/board"]]);
   });
 
+  it("shows Home leave only while leave is switched on, with the waiting count", () => {
+    for (const leave_enabled of [false, undefined]) {
+      const off = words(
+        render({
+          ...base,
+          overview: { ...OVERVIEW, leave_enabled, pending_leave: 2 },
+          loading: false,
+          error: null,
+        }),
+      );
+      expect(off).not.toContain("Home leave");
+    }
+    const { router } = jest.requireMock<{ router: { push: jest.Mock } }>("expo-router");
+    router.push.mockClear();
+    const tree = render({
+      ...base,
+      overview: { ...OVERVIEW, leave_enabled: true, pending_leave: 2, on_leave: 3 },
+      loading: false,
+      error: null,
+    });
+    const shown = words(tree);
+    expect(shown).toContain("Home leave");
+    expect(shown).toContain("2 waiting for you, 3 away");
+    // The waiting count is a chip with its number as text.
+    expect(shown).toContain("2");
+    const [row] = tree.root.findAll(
+      (n) =>
+        typeof n.type !== "string" &&
+        named(n, "Home leave") &&
+        typeof n.props.onPress === "function",
+    );
+    act(() => (row!.props.onPress as () => void)());
+    expect(router.push.mock.calls).toEqual([
+      [{ pathname: "/office/[section]", params: { section: "leave" } }],
+    ]);
+    const quiet = words(
+      render({
+        ...base,
+        overview: { ...OVERVIEW, leave_enabled: true, pending_leave: 0, on_leave: 0 },
+        loading: false,
+        error: null,
+      }),
+    );
+    expect(quiet).toContain("Requests to decide, and students away");
+  });
+
   it("keeps the last real counts and says a refresh failed", () => {
     const shown = words(
       render({ ...base, overview: OVERVIEW, loading: false, error: "You're offline." }),

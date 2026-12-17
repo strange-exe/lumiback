@@ -6,25 +6,55 @@ import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { everyHostel, searchAfterTyping } from "@/lib/office";
 import { office } from "@/lib/office-api";
-import type { Escalation, HelpRequest, OfficeOuting, OfficeRequest } from "@/lib/types";
+import type {
+  Escalation,
+  HelpRequest,
+  LeaveView,
+  OfficeLeave,
+  OfficeOuting,
+  OfficeRequest,
+} from "@/lib/types";
 import { useData } from "@/lib/use-data";
+import { CorrectionSheet } from "@/screens/correction-sheet";
 import { BackList } from "@/screens/office/BackList";
 import { EscalationCard } from "@/screens/office/EscalationCard";
 import { HelpList } from "@/screens/office/HelpList";
+import { LeaveCard } from "@/screens/office/LeaveCard";
+import { LeaveEndSheet } from "@/screens/office/LeaveEndSheet";
 import { OutList } from "@/screens/office/OutList";
 import { RequestCard } from "@/screens/office/RequestCard";
 import { Field, Heading, Screen, Segmented, T } from "@/ui/kit";
 import { space, useColors } from "@/ui/theme";
 
-type SectionName = "requests" | "escalations" | "out";
+type SectionName = "requests" | "escalations" | "out" | "leave";
 const SECTIONS: { value: SectionName; label: string }[] = [
   { value: "requests", label: "Requests" },
   { value: "escalations", label: "Escalations" },
   { value: "out", label: "Who's out" },
+  { value: "leave", label: "Leave" },
 ];
+const LEAVE_VIEWS: { value: LeaveView; label: string }[] = [
+  { value: "waiting", label: "Waiting" },
+  { value: "booked", label: "Booked" },
+  { value: "away", label: "Away" },
+  { value: "past", label: "Past" },
+];
+const LEAVE_EMPTY: Record<LeaveView, string> = {
+  waiting: "No home leave waiting for a decision.",
+  booked: "No approved leave still to start.",
+  away: "Nobody is away on home leave.",
+  past: "No past home leave yet.",
+};
 const POLL_MS = 30_000;
 
 type Loaded =
+  | {
+      section: "leave";
+      view: LeaveView;
+      items: OfficeLeave[];
+      /** Away: each leave's outing, to record its return (by outing id). */
+      outings: Record<string, OfficeOuting>;
+    }
   | { section: "requests"; items: OfficeRequest[] }
   | {
       section: "escalations";
@@ -40,9 +70,30 @@ function sectionOf(value: unknown): SectionName {
 }
 
 /** `search`: Who's out only, a student's name or roll number (the API keeps it to the office's
- * own hostels). */
-async function load(section: SectionName, search: string): Promise<Loaded> {
+ * own hostels). `view`: Leave only. */
+async function load(section: SectionName, search: string, view: LeaveView): Promise<Loaded> {
   switch (section) {
+    case "leave": {
+      try {
+        const [items, away] = await Promise.all([
+          office.leave(view),
+          // Only for Record return: the list still shows if this fails.
+          view === "away" ? office.onLeave().catch(() => []) : Promise.resolve([]),
+        ]);
+        return {
+          section,
+          view,
+          items,
+          outings: Object.fromEntries(away.map((o) => [o.id, o])),
+        };
+      } catch (e) {
+        // Every leave route is a 404 while an admin has leave switched off.
+        if (e instanceof ApiError && e.status === 404) {
+          throw new ApiError(404, "Home leave is switched off. An admin can turn it on.");
+        }
+        throw e;
+      }
+    }
     case "requests":
       return { section, items: await office.requests() };
     case "escalations": {
@@ -68,7 +119,8 @@ async function load(section: SectionName, search: string): Promise<Loaded> {
   }
 }
 
-/** One screen, three sections; the section is in the URL so a notification can open it. */
+/** One screen, four sections (Leave only while home leave is on); the section is in the URL so
+ * a notification can open it. */
 export default function OfficeScreen(): ReactNode {
   const params = useLocalSearchParams<{ section: string }>();
   const section = sectionOf(params.section);
@@ -76,13 +128,22 @@ export default function OfficeScreen(): ReactNode {
   const c = useColors();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  const loader = useCallback(() => load(section, search), [section, search]);
+  const [view, setView] = useState<LeaveView>("waiting");
+  const loader = useCallback(() => load(section, search, view), [section, search, view]);
   const { data, error, loading, refreshing, reload, refetch } = useData(loader);
+  // Home leave ships switched off: its tab shows once an admin turns it on (or when a leave
+  // notification opened it).
+  const flag = useData(useCallback(() => office.overview().then((o) => o.leave_enabled), []));
+  const sections = SECTIONS.filter(
+    (s) => s.value !== "leave" || flag.data === true || section === "leave",
+  );
+  const [moving, setMoving] = useState<OfficeLeave | null>(null);
+  const [recording, setRecording] = useState<OfficeOuting | null>(null);
 
-  // A new section or search: load it now (focus already loaded the first one).
+  // A new section, search or leave view: load it now (focus already loaded the first one).
   useEffect(() => {
     void refetch();
-  }, [section, search, refetch]);
+  }, [section, search, view, refetch]);
 
   // Keep it current while it's on screen, like the website's register.
   useFocusEffect(
@@ -95,7 +156,10 @@ export default function OfficeScreen(): ReactNode {
   const scope = everyHostel(user?.role)
     ? "Every hostel's students."
     : "Your hostels' students only.";
-  const current = data?.section === section ? data : undefined;
+  const current =
+    data?.section === section && (data.section !== "leave" || data.view === view)
+      ? data
+      : undefined;
 
   return (
     <Screen
@@ -113,9 +177,17 @@ export default function OfficeScreen(): ReactNode {
         label="Hostel office"
         value={section}
         onChange={(next) => router.setParams({ section: next })}
-        options={SECTIONS}
+        options={sections}
       />
-      {section === "requests" ? (
+      {section === "leave" ? (
+        <>
+          <Heading
+            title="Home leave"
+            lede={`Booked by the student's hostel. Approve or decline waiting leave; move an end date when a student phones. ${scope}`}
+          />
+          <Segmented label="Home leave" value={view} onChange={setView} options={LEAVE_VIEWS} />
+        </>
+      ) : section === "requests" ? (
         <Heading
           title="Outing requests"
           lede={`Today's forms. Once approved, the student can tap out once, for up to the day's limit. ${scope}`}
@@ -153,6 +225,25 @@ export default function OfficeScreen(): ReactNode {
         </T>
       ) : loading && !current ? (
         <T tone="muted">Loading…</T>
+      ) : current?.section === "leave" ? (
+        current.items.length === 0 ? (
+          <Empty text={LEAVE_EMPTY[current.view]} />
+        ) : (
+          <View style={{ gap: space(4) }}>
+            {current.items.map((l) => {
+              const outing = l.outing_id ? current.outings[l.outing_id] : undefined;
+              return (
+                <LeaveCard
+                  key={l.id}
+                  leave={l}
+                  onChanged={() => void refetch()}
+                  onChangeEnd={() => setMoving(l)}
+                  onRecordReturn={outing ? () => setRecording(outing) : undefined}
+                />
+              );
+            })}
+          </View>
+        )
       ) : current?.section === "requests" ? (
         current.items.length === 0 ? (
           <Empty text="No outing requests today." />
@@ -190,6 +281,32 @@ export default function OfficeScreen(): ReactNode {
           <OutList outings={current.items} onChanged={() => void refetch()} />
           <BackList outings={current.back} onChanged={() => void refetch()} />
         </View>
+      ) : null}
+      {moving ? (
+        <LeaveEndSheet
+          key={moving.id}
+          leave={moving}
+          onClose={() => setMoving(null)}
+          onDone={() => {
+            setMoving(null);
+            void refetch();
+          }}
+        />
+      ) : null}
+      {recording ? (
+        <CorrectionSheet
+          key={recording.id}
+          target={recording}
+          side="office"
+          onClose={() => setRecording(null)}
+          submit={async (body) => {
+            await office.correct(recording.id, body);
+          }}
+          onDone={() => {
+            setRecording(null);
+            void refetch();
+          }}
+        />
       ) : null}
     </Screen>
   );

@@ -49,7 +49,10 @@ export function scanQuery(filter: {
 }
 
 /** The office's outings list ("" or "?..."): a state ("back" for back today) and a search. */
-export function outingsQuery(filter: { state?: "back" | null; q?: string | null }): string {
+export function outingsQuery(filter: {
+  state?: "back" | "leave" | null;
+  q?: string | null;
+}): string {
   const query = new URLSearchParams();
   if (filter.state) query.set("state", filter.state);
   const q = searchTerm(filter.q);

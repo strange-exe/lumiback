@@ -1,7 +1,17 @@
 /** A student's own outing calls that more than one screen makes. */
 import { api } from "@/lib/api";
 import type { RunningLateBody } from "@/lib/running-late";
-import type { BoardList, Correction, CorrectionBody, HelpFix, HelpSent, Outing } from "@/lib/types";
+import type {
+  BoardList,
+  Correction,
+  CorrectionBody,
+  HelpFix,
+  HelpSent,
+  Leave,
+  LeaveBody,
+  LeaveList,
+  Outing,
+} from "@/lib/types";
 
 export const student = {
   /** The hostel board: active posts for the student's hostel and every hostel, newest first
@@ -32,4 +42,17 @@ export const student = {
       method: "POST",
       body,
     }),
+
+  /** Home leave: the open one and the last few closed ones (404 while leave is switched off). */
+  leave: () => api<LeaveList>("/leave"),
+  /** Book home leave for the hostel's warden to decide (409 when one is already open; 422 with
+   * the reason when the dates or the profile don't allow it). `key`: one per booking
+   * (request-key.ts), reused on a retry so it books and notifies once. */
+  bookLeave: (body: LeaveBody, key?: string) =>
+    api<Leave>("/leave", { method: "POST", body, idempotencyKey: key }),
+  /** Call off a leave that hasn't started (204; 409 once started or closed). */
+  cancelLeave: (id: string) => api<void>(`/leave/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** "I've left for home": start an approved leave without a gate scan (on one of its days). */
+  startLeave: (id: string) =>
+    api<Outing>(`/leave/${encodeURIComponent(id)}/start`, { method: "POST" }),
 };

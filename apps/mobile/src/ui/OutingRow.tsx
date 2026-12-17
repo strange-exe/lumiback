@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
 
 import { correctionStatus, isCancelled } from "@/lib/corrections";
+import { tripTitle } from "@/lib/home-leave";
 import { formatMinutes, formatTime } from "@/lib/time";
 import type { Outing } from "@/lib/types";
 import { viaLabel } from "@/lib/words";
@@ -63,6 +64,7 @@ export function OutingRow({
   const fix = correctionStatus(outing.correction);
   // An unrecorded return's time is only when they next went out: don't present it as theirs.
   const back = outing.returned_at && !unrecorded && !cancelled ? outing.returned_at : null;
+  const title = tripTitle(outing);
 
   return (
     <View
@@ -83,7 +85,7 @@ export function OutingRow({
       <View
         accessible
         accessibilityLabel={[
-          `${outing.destination ?? "Outing"}, left ${formatTime(outing.left_at)}${back ? `, back ${formatTime(back)}` : ""}`,
+          `${title}, left ${formatTime(outing.left_at)}${back ? `, back ${formatTime(back)}` : ""}`,
           chip.label,
           via,
           fix ? `${fix.label}${fix.detail ? `: ${fix.detail}` : ""}` : null,
@@ -123,7 +125,7 @@ export function OutingRow({
         {/* flex: 1 only across a row: in the stacked column a zero basis would collapse it. */}
         <View style={stacked ? { gap: space(1) } : { flex: 1, gap: space(1) }}>
           <T tone="label" numberOfLines={1} style={{ fontSize: 16, lineHeight: 22 }}>
-            {outing.destination ?? "Outing"}
+            {title}
           </T>
           {back && outing.duration_minutes != null ? (
             <T tone="caption" style={{ fontVariant: ["tabular-nums"] }}>

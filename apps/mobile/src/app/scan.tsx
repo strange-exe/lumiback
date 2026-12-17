@@ -12,21 +12,24 @@ import {
   afterStaleAnswer,
   blockedTapCopy,
   confirmCopy,
+  doneCopy,
   gateCode,
   phaseForNewLink,
   refusal,
+  rescanMessage,
   scanBody,
-  staleOuting,
+  scanQuestion,
   startPhase,
   toFix,
   type Fix,
   type ScanIntent,
+  type ScanPurpose,
 } from "@/gate/scan";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { safeReturnNotice } from "@/lib/safe-return";
 import { wakeServer } from "@/lib/wake-server";
-import { formatMinutes, formatTime } from "@/lib/time";
+import { formatStamp, formatTime } from "@/lib/time";
 import type { GateScanned, Outing } from "@/lib/types";
 import { openLocationSettings, settingsLabel } from "@/location/settings";
 import { locationOn, stopOutingShare } from "@/location/task";
@@ -46,6 +49,8 @@ type Phase =
   | { kind: "done"; result: GateScanned; notice: string | null }
   /** An outing from an earlier day was never closed: coming back in, or going out now? */
   | { kind: "stale"; qr: string; fix: Fix; readAt: number; message: string }
+  /** Tapping out on one of an approved home leave's days: leaving for home, or a short trip? */
+  | { kind: "leave"; qr: string; fix: Fix; readAt: number; message: string }
   | {
       kind: "refused";
       message: string;
@@ -178,9 +183,12 @@ export default function Scan(): ReactNode {
     setPhase(next.phase);
   }, [linked, phase.kind]);
 
-  // The student's answer to the stale-outing question, kept for a fresh scan if the code ran out
-  // while they read it. Cleared once a scan goes through.
+  // The student's answers to the stale-outing and home leave questions, kept for a fresh scan if
+  // the code ran out while they read it. Both can be needed: the stale question comes first,
+  // then (going out) the leave one, and the second resend carries both. Cleared once a scan
+  // goes through.
   const intent = useRef<ScanIntent | null>(null);
+  const purpose = useRef<ScanPurpose | null>(null);
 
   const send = useCallback(
     async (qr: string, fix: Fix, readAt: number): Promise<void> => {
@@ -189,13 +197,13 @@ export default function Scan(): ReactNode {
       try {
         result = await api<GateScanned>("/gates/scan", {
           method: "POST",
-          body: scanBody(qr, fix, safeReturn, intent.current),
+          body: scanBody(qr, fix, safeReturn, intent.current, purpose.current),
         });
       } catch (e) {
-        const stale = e instanceof ApiError ? staleOuting(e) : null;
-        if (stale) {
+        const question = e instanceof ApiError ? scanQuestion(e) : null;
+        if (question) {
           haptic.tap();
-          setPhase({ kind: "stale", qr, fix, readAt, message: stale.message });
+          setPhase({ kind: question.kind, qr, fix, readAt, message: question.message });
           return;
         }
         haptic.warning();
@@ -207,6 +215,7 @@ export default function Scan(): ReactNode {
         return;
       }
       intent.current = null;
+      purpose.current = null;
       haptic.success();
       const sessionId = result.outing.safe_return_session_id;
       let notice: string | null = null;
@@ -276,20 +285,25 @@ export default function Scan(): ReactNode {
   const answerStale = (answer: ScanIntent): void => {
     if (phase.kind !== "stale") return;
     intent.current = answer;
+    resendOrRescan(answer);
+  };
+
+  /** Leaving for home, or a short trip: the same way as the stale question (an earlier stale
+   * answer stays and goes with it). */
+  const answerLeave = (answer: ScanPurpose): void => {
+    if (phase.kind !== "leave") return;
+    purpose.current = answer;
+    resendOrRescan(answer);
+  };
+
+  const resendOrRescan = (answer: ScanIntent | ScanPurpose): void => {
+    if (phase.kind !== "stale" && phase.kind !== "leave") return;
     haptic.tap();
     if (afterStaleAnswer(phase.readAt, Date.now()) === "resend") {
       void send(phase.qr, phase.fix, phase.readAt);
       return;
     }
-    setPhase({
-      kind: "refused",
-      message:
-        answer === "in"
-          ? "The gate code changed while you chose. Scan the gate screen again to tap in."
-          : "The gate code changed while you chose. Scan the gate screen again to go out.",
-      retry: true,
-      fallback: false,
-    });
+    setPhase({ kind: "refused", message: rescanMessage(answer), retry: true, fallback: false });
   };
 
   const leave = leaveScanner;
@@ -335,7 +349,10 @@ export default function Scan(): ReactNode {
             style={[type.headline, { flexShrink: 1, color: c.onHero }]}
             accessibilityRole="header"
           >
-            {phase.kind === "done" || phase.kind === "confirm" || phase.kind === "stale"
+            {phase.kind === "done" ||
+            phase.kind === "confirm" ||
+            phase.kind === "stale" ||
+            phase.kind === "leave"
               ? "Gate"
               : "Scan the gate screen"}
           </Text>
@@ -366,6 +383,7 @@ export default function Scan(): ReactNode {
           onConfirm={confirmLinked}
           onCancel={leave}
           onStaleAnswer={answerStale}
+          onLeaveAnswer={answerLeave}
         />
       </SafeAreaView>
     </View>
@@ -384,6 +402,7 @@ function Body({
   onConfirm,
   onCancel,
   onStaleAnswer,
+  onLeaveAnswer,
 }: {
   phase: Phase;
   permission: ReturnType<typeof useCameraPermissions>[0];
@@ -397,6 +416,7 @@ function Body({
   onConfirm: (qr: string) => void;
   onCancel: () => void;
   onStaleAnswer: (answer: ScanIntent) => void;
+  onLeaveAnswer: (answer: ScanPurpose) => void;
 }): ReactNode {
   const c = useColors();
   const out = knownOut === true;
@@ -501,6 +521,28 @@ function Body({
           </Detail>
         </Panel>
       );
+    case "leave":
+      return (
+        <Panel art>
+          <Title>Home leave or a short trip?</Title>
+          <Detail>{phase.message}</Detail>
+          <Button
+            label="Leaving for home"
+            variant="onHero"
+            accessibilityLabel="Leaving for home: start my home leave now"
+            onPress={() => onLeaveAnswer("leave")}
+          />
+          <Button
+            label="Short trip"
+            variant="onHeroOutline"
+            accessibilityLabel="Short trip: an ordinary outing, my home leave stays booked"
+            onPress={() => onLeaveAnswer("trip")}
+          />
+          <Detail>
+            A short trip follows today&apos;s outing rules, and your home leave stays booked.
+          </Detail>
+        </Panel>
+      );
   }
 }
 
@@ -546,6 +588,7 @@ function Viewfinder({ notGate }: { notGate: boolean }): ReactNode {
 function Done({ result, notice }: { result: GateScanned; notice: string | null }): ReactNode {
   const c = useColors();
   const out = result.direction === "out";
+  const copy = doneCopy(result, { time: formatTime, stamp: formatStamp });
   return (
     <Panel>
       <View
@@ -560,14 +603,8 @@ function Done({ result, notice }: { result: GateScanned; notice: string | null }
       >
         <Ionicons name="checkmark" size={44} color={c.hero} />
       </View>
-      <Title>{out ? "You're out" : "Welcome back"}</Title>
-      <Detail>
-        {out
-          ? `Tapped out at ${result.gate}. Back by ${formatTime(result.outing.expected_return_at)}.`
-          : result.outing.late_minutes > 0
-            ? `Tapped in at ${result.gate}, ${formatMinutes(result.outing.late_minutes)} late. This is recorded as late.`
-            : `Tapped in at ${result.gate}. Your trip is closed.`}
-      </Detail>
+      <Title>{copy.title}</Title>
+      <Detail>{copy.detail}</Detail>
       {out && result.outing.safe_return_session_id && !notice ? (
         <Detail>Your emergency contact can follow you until you&apos;re back.</Detail>
       ) : null}

@@ -191,6 +191,15 @@ describe("notificationRoute", () => {
     }
   });
 
+  it("opens the office's Leave section for a home leave push, and nothing near it", () => {
+    expect(notificationRoute({ url: "/office/leave" })).toBe("/office/leave");
+    for (const url of ["/office/leave/", "/office/leave?x=1", "/office/leaves", "/leave"]) {
+      expect(notificationRoute({ url })).toBe("/today");
+    }
+    // An unknown url still opens Today.
+    expect(notificationRoute({ url: "/office/nowhere" })).toBe("/today");
+  });
+
   it("opens the corrections queue for staff and History for the student", () => {
     expect(notificationRoute({ url: "/office/corrections" })).toBe("/office/corrections");
     expect(notificationRoute({ url: "/history" })).toBe("/history");

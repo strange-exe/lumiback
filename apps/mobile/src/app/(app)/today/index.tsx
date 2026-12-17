@@ -19,10 +19,19 @@ import {
   requestStep,
   rulesLine,
 } from "@/lib/rules";
-import { clockParts, formatDay, formatMinutes, formatTime, progress } from "@/lib/time";
+import {
+  clockParts,
+  formatDay,
+  formatMinutes,
+  formatStamp,
+  formatTime,
+  progress,
+} from "@/lib/time";
+import { leaveReading, showLeaveCard } from "@/lib/home-leave";
 import type {
   BoardPost,
   Campus,
+  LeaveList,
   Outing,
   OutingPage,
   OutingRequest,
@@ -53,6 +62,7 @@ import {
 } from "@/notify/notify";
 import { BoardCard, CARD_POSTS, useMarkSeen, useOnScreen } from "@/screens/board";
 import { CorrectionSheet } from "@/screens/correction-sheet";
+import { LeaveCard } from "@/screens/leave-card";
 import { NotificationProblemCard } from "@/screens/notification-problem";
 import { OfflineTrip } from "@/screens/offline-trip";
 import { RunningLate } from "@/screens/running-late";
@@ -108,6 +118,10 @@ interface TodayData {
   profile: Profile | null;
   /** The hostel board's posts (null: not loaded, so no card). */
   board: BoardPost[] | null;
+  /** Home leave is switched on (GET /campus). */
+  leaveEnabled: boolean;
+  /** The student's home leave (null: switched off, or not loaded, so no card). */
+  leave: LeaveList | null;
   /** Lumiback can't be reached: the last trip it showed, read-only (null when online). */
   offline: OfflineView | null;
 }
@@ -229,9 +243,10 @@ function StudentToday(): ReactNode {
     const session = sessionGeneration();
     // When the board was asked for: pushes shown after this aren't judged on its answer.
     const boardAsked = Date.now();
+    const campusCall = api<Campus>("/campus").catch(() => undefined);
     const rest = Promise.all([
       api<OutingSummary>("/outings/summary").catch(() => null),
-      api<Campus>("/campus").catch(() => undefined),
+      campusCall,
       api<OutingPage>("/outings?limit=4").catch(() => null),
       api<OutingRequest | null>("/outings/request").catch(() => null),
       api<Profile>("/profile").catch(() => null),
@@ -239,6 +254,9 @@ function StudentToday(): ReactNode {
         (b) => b.posts,
         () => null,
       ),
+      // Home leave ships switched off: only asked for once the server says it's on (every
+      // leave route is a 404 until then).
+      campusCall.then((c) => (c?.leave_enabled ? student.leave().catch(() => null) : null)),
     ]);
     let outing: Outing | null;
     try {
@@ -259,13 +277,16 @@ function StudentToday(): ReactNode {
             recent: null,
             profile: null,
             board: null,
+            // Read-only offline: no leave actions either.
+            leaveEnabled: false,
+            leave: null,
             offline,
           };
         }
       }
       throw e;
     }
-    const [summary, campus, page, request, profile, board] = await rest;
+    const [summary, campus, page, request, profile, board, leave] = await rest;
     // Board notifications for posts that ended or were taken down leave the shade.
     if (board) void dismissStaleBoardNotifications(board, boardAsked);
     // Every load (focus, refresh, after an action) re-aligns the reminders, even for an
@@ -285,6 +306,8 @@ function StudentToday(): ReactNode {
       recent,
       profile,
       board,
+      leaveEnabled: campus?.leave_enabled === true,
+      leave,
       offline: null,
     };
   }, [userId, cache]);
@@ -360,6 +383,10 @@ function StudentToday(): ReactNode {
       {data ? <FormError message={error} /> : null}
       {data?.rules ? (
         <RulesCard rules={data.rules} request={data.request} onChange={reload} />
+      ) : null}
+      {/* Home leave: only while it's switched on, or for a leave the student already has. */}
+      {data?.leave && showLeaveCard(data.leaveEnabled, data.leave.open) ? (
+        <LeaveCard list={data.leave} out={data.outing !== null} onChange={reload} />
       ) : null}
       {/* After the live rules: what the hostel office posted. */}
       {board ? <BoardCard posts={board} onLayout={boardView.onLayout} /> : null}
@@ -675,8 +702,19 @@ function Out({
   const overdue = outing.status === "overdue" || now > dueMs;
   const minutesLeft = Math.round((dueMs - now) / 60_000);
   const done = progress(outing.left_at, outing.expected_return_at, new Date(now));
-  // The board counts down to the back-by time, then counts how late ("+18 min late").
-  const reading = overdue ? timeLate(-minutesLeft) : timeLeft(minutesLeft);
+  // Home leave: due back on its end day; it ends only at the gate or by the office, so no
+  // "I'm back" or running late (the server refuses both).
+  const leave = Boolean(outing.home_leave);
+  // The board counts down to the back-by time, then counts how late ("+18 min late"); on home
+  // leave, in whole days while a day or more is left.
+  const reading = leave
+    ? leaveReading(overdue ? Math.min(minutesLeft, -1) : minutesLeft)
+    : overdue
+      ? timeLate(-minutesLeft)
+      : timeLeft(minutesLeft);
+  const backBy = leave
+    ? formatStamp(outing.expected_return_at)
+    : formatTime(outing.expected_return_at);
 
   const act = async (
     kind: NonNullable<typeof busy>,
@@ -705,10 +743,18 @@ function Out({
   return (
     <FadeIn style={{ gap: space(4) }}>
       <View style={{ gap: space(2) }}>
-        <StatusChip label={overdue ? "Late" : "Out"} tone={overdue ? "danger" : "out"} />
+        <StatusChip
+          label={overdue ? "Late" : leave ? "Home leave" : "Out"}
+          tone={overdue ? "danger" : "out"}
+        />
         <Text style={[type.title, { color: c.ink }]} numberOfLines={2} accessibilityRole="header">
-          {outing.destination ?? "Out and about"}
+          {leave ? "On home leave" : (outing.destination ?? "Out and about")}
         </Text>
+        {leave ? (
+          <Text style={[type.body, { color: c.muted }]}>
+            {`${outing.destination ? `To ${outing.destination}. ` : ""}Back by ${backBy}.`}
+          </Text>
+        ) : null}
       </View>
       <View ref={tourTarget("today-board")} collapsable={false}>
         <LedBoard
@@ -724,13 +770,13 @@ function Out({
             <View style={{ gap: space(0.5) }}>
               <Text style={[type.caption, { color: c.boardMuted }]}>Left</Text>
               <Text style={[type.label, { color: c.onBoard, fontVariant: ["tabular-nums"] }]}>
-                {formatTime(outing.left_at)}
+                {leave ? formatStamp(outing.left_at) : formatTime(outing.left_at)}
               </Text>
             </View>
             <View style={{ gap: space(0.5), alignItems: "flex-end" }}>
               <Text style={[type.caption, { color: c.boardMuted }]}>Back by</Text>
               <Text style={[type.label, { color: c.onBoard, fontVariant: ["tabular-nums"] }]}>
-                {formatTime(outing.expected_return_at)}
+                {backBy}
               </Text>
             </View>
           </View>
@@ -789,30 +835,38 @@ function Out({
       {/* The "are you OK?" check and the reminders come as notifications: say when they can't. */}
       <NotificationProblemCard />
 
-      <PhaseStrip outing={outing} overdue={overdue} />
+      {/* The strip's times are today's; a leave is due back on another day (the board says). */}
+      {leave ? null : <PhaseStrip outing={outing} overdue={overdue} />}
 
-      {/* Once per outing, while the server still offers it. */}
-      <RunningLate outing={outing} onDone={onChange} />
+      {/* Once per outing, while the server still offers it (never on home leave). */}
+      {leave ? null : <RunningLate outing={outing} onDone={onChange} />}
 
       {/* Who to call while out or late, and Help (confirmed first). */}
       <OutOffice office={outing.office} />
 
-      {/* Tapping in is the Scan button beside the dock; this is the no-scan way back. */}
-      <Button
-        label="I'm back"
-        variant="secondary"
-        accessibilityLabel="I'm back, without scanning (self-reported)"
-        busy={busy === "return"}
-        busyLabel="Marking…"
-        style={{ minHeight: 44 }}
-        onPress={() =>
-          void act("return", async () => {
-            await api("/outings/current/return", { method: "POST" });
-            // The server ended the safe-return share; stop this phone sending for it.
-            await stopOutingShare(outing.safe_return_session_id).catch(() => undefined);
-          })
-        }
-      />
+      {leave ? (
+        <Text style={[type.caption, { color: c.muted, textAlign: "center" }]}>
+          Your leave ends when you scan in at the gate, or when the hostel office records your
+          return. Delayed? Call the hostel office.
+        </Text>
+      ) : (
+        // Tapping in is the Scan button beside the dock; this is the no-scan way back.
+        <Button
+          label="I'm back"
+          variant="secondary"
+          accessibilityLabel="I'm back, without scanning (self-reported)"
+          busy={busy === "return"}
+          busyLabel="Marking…"
+          style={{ minHeight: 44 }}
+          onPress={() =>
+            void act("return", async () => {
+              await api("/outings/current/return", { method: "POST" });
+              // The server ended the safe-return share; stop this phone sending for it.
+              await stopOutingShare(outing.safe_return_session_id).catch(() => undefined);
+            })
+          }
+        />
+      )}
       {/* Came back earlier and never tapped in (often noticed the next day): ask the office to
           record when, instead of "I'm back" recording now. */}
       {outing.correction?.status === "pending" ? (

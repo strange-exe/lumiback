@@ -112,6 +112,20 @@ describe("dayChoices", () => {
   it("offers at most eight days", () => {
     expect(dayChoices("2026-10-01T10:00:00+05:30", now)).toHaveLength(8);
   });
+
+  it("keeps the latest eight days, ending today, for a long absence like home leave", () => {
+    const days = dayChoices("2026-10-25T10:00:00+05:30", now).map((d) => d.value);
+    expect(days).toEqual([
+      "2026-10-30",
+      "2026-10-31",
+      "2026-11-01",
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+    ]);
+  });
 });
 
 describe("returnAt", () => {

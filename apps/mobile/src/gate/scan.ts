@@ -2,6 +2,7 @@
  * Gate scanning, as pure functions (no Expo imports) so they are unit-tested.
  * The scan screen turns these into camera, location and API calls.
  */
+import { formatMinutes } from "@/lib/time";
 
 /** Same shape the API accepts (backend/app/security/gate_codes.py): a /g/ URL or the bare triple. */
 const GATE_QR =
@@ -45,7 +46,7 @@ export function startPhase(
 export function phaseForNewLink(
   previous: string | undefined,
   next: string | undefined,
-  shown: "camera" | "confirm" | "checking" | "refused" | "done" | "stale",
+  shown: "camera" | "confirm" | "checking" | "refused" | "done" | "stale" | "leave",
 ): { phase: ReturnType<typeof startPhase>; safeReturn: false } | null {
   if (!next || next === previous || shown === "checking") return null;
   return { phase: startPhase(next), safeReturn: false };
@@ -100,34 +101,121 @@ export function toFix(location: {
 /** The answer to "your outing from an earlier day was never closed". */
 export type ScanIntent = "in" | "out";
 
+/** The answer to "home leave or short trip?", asked on a tap-out during an approved leave's
+ * days: start the leave, or go on an ordinary outing (the leave stays booked). */
+export type ScanPurpose = "leave" | "trip";
+
 /**
- * The POST /gates/scan body. `ask_if_stale` tells the server this app can answer the stale-outing
- * question: it then replies 409 with `{code: "stale_outing", left_at, message}` instead of a
- * sentence for older apps. `intent` is that answer, sent with the same scan.
+ * The POST /gates/scan body. `ask_if_stale` and `ask_if_leave` tell the server this app can
+ * answer its two questions: it then replies 409 with `{code: "stale_outing", ...}` or
+ * `{code: "leave_or_trip", ...}` instead of a sentence for older apps. `intent` and `purpose`
+ * are the answers, sent with the same scan; both can be needed (the stale question comes first,
+ * then, going out, the leave one).
  */
 export function scanBody(
   qr: string,
   fix: Fix,
   safeReturn: boolean,
   intent: ScanIntent | null = null,
-): Fix & { qr: string; safe_return: boolean; ask_if_stale: true; intent?: ScanIntent } {
+  purpose: ScanPurpose | null = null,
+): Fix & {
+  qr: string;
+  safe_return: boolean;
+  ask_if_stale: true;
+  ask_if_leave: true;
+  intent?: ScanIntent;
+  purpose?: ScanPurpose;
+} {
   return {
     qr,
     ...fix,
     safe_return: safeReturn,
     ask_if_stale: true,
+    ask_if_leave: true,
     ...(intent ? { intent } : {}),
+    ...(purpose ? { purpose } : {}),
   };
 }
 
-/** The stale-outing question, when that's what a refusal is; else null. */
-export function staleOuting(error: {
+type ScanError = {
   status: number;
   problem: { code: string; message: string; [key: string]: unknown } | null;
-}): { message: string; leftAt: string | null } | null {
+};
+
+/** The stale-outing question, when that's what a refusal is; else null. */
+export function staleOuting(error: ScanError): { message: string; leftAt: string | null } | null {
   if (error.status !== 409 || error.problem?.code !== "stale_outing") return null;
   const leftAt = error.problem.left_at;
   return { message: error.problem.message, leftAt: typeof leftAt === "string" ? leftAt : null };
+}
+
+/** The question a refusal asks, if it is one: the stale outing, or home leave or short trip. */
+export function scanQuestion(
+  error: ScanError,
+):
+  | { kind: "stale"; message: string; leftAt: string | null }
+  | { kind: "leave"; message: string; endDay: string | null }
+  | null {
+  const stale = staleOuting(error);
+  if (stale) return { kind: "stale", ...stale };
+  if (error.status !== 409 || error.problem?.code !== "leave_or_trip") return null;
+  const leave = error.problem.leave;
+  const endDay =
+    leave &&
+    typeof leave === "object" &&
+    typeof (leave as { end_day?: unknown }).end_day === "string"
+      ? (leave as { end_day: string }).end_day
+      : null;
+  return { kind: "leave", message: error.problem.message, endDay };
+}
+
+/** The gate code ran out while the student chose: scan again (the answer goes with it). */
+export function rescanMessage(answer: ScanIntent | ScanPurpose): string {
+  const to = {
+    in: "tap in",
+    out: "go out",
+    leave: "start your home leave",
+    trip: "go on your trip",
+  }[answer];
+  return `The gate code changed while you chose. Scan the gate screen again to ${to}.`;
+}
+
+/** The done panel's words: a trip or a home leave, out or back in. `stamp` shows a day with the
+ * time (a leave is due back on another day); `time` only the time. */
+export function doneCopy(
+  result: {
+    direction: "out" | "in";
+    gate: string;
+    outing: {
+      expected_return_at: string;
+      late_minutes: number;
+      home_leave?: { end_day: string } | null;
+    };
+  },
+  fmt: { time: (iso: string) => string; stamp: (iso: string) => string },
+): { title: string; detail: string } {
+  const { gate, outing } = result;
+  const leave = Boolean(outing.home_leave);
+  if (result.direction === "out") {
+    return leave
+      ? {
+          title: "Home leave started",
+          detail: `Tapped out at ${gate}. Back by ${fmt.stamp(outing.expected_return_at)}.`,
+        }
+      : {
+          title: "You're out",
+          detail: `Tapped out at ${gate}. Back by ${fmt.time(outing.expected_return_at)}.`,
+        };
+  }
+  const tapped =
+    outing.late_minutes > 0
+      ? `Tapped in at ${gate}, ${formatMinutes(outing.late_minutes)} late. This is recorded as late.`
+      : `Tapped in at ${gate}.`;
+  if (leave) return { title: "Welcome back", detail: `${tapped} Your leave is closed.` };
+  return {
+    title: "Welcome back",
+    detail: outing.late_minutes > 0 ? tapped : `${tapped} Your trip is closed.`,
+  };
 }
 
 /**

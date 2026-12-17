@@ -2,10 +2,13 @@ import {
   afterStaleAnswer,
   blockedTapCopy,
   confirmCopy,
+  doneCopy,
   gateCode,
   phaseForNewLink,
   refusal,
+  rescanMessage,
   scanBody,
+  scanQuestion,
   STALE_RESEND_MS,
   staleOuting,
   startPhase,
@@ -21,6 +24,7 @@ describe("stale outing at the gate", () => {
       ...fix,
       safe_return: false,
       ask_if_stale: true,
+      ask_if_leave: true,
     });
     expect(scanBody("QR", fix, true)).not.toHaveProperty("intent");
   });
@@ -31,6 +35,7 @@ describe("stale outing at the gate", () => {
       ...fix,
       safe_return: true,
       ask_if_stale: true,
+      ask_if_leave: true,
       intent: "out",
     });
     expect(scanBody("QR", fix, false, "in")).toMatchObject({ intent: "in", ask_if_stale: true });
@@ -63,6 +68,127 @@ describe("stale outing at the gate", () => {
     expect(afterStaleAnswer(readAt, readAt + STALE_RESEND_MS + 1)).toBe("rescan");
     // A code is good for at least 40 s after it's read: the resend window stays inside that.
     expect(STALE_RESEND_MS).toBeLessThan(40_000);
+  });
+});
+
+describe("home leave or short trip at the gate", () => {
+  const fix = { lat: 30.27, lng: 78.0, accuracy_m: 8, mocked: false };
+  const problem = {
+    code: "leave_or_trip",
+    leave: { id: "l1", start_day: "2026-12-19", end_day: "2026-12-21" },
+    message:
+      "You have home leave booked until Mon 21 Dec. Are you leaving for home, or going on a short trip?",
+  };
+
+  it("always tells the server this app can answer the leave question", () => {
+    expect(scanBody("QR", fix, false)).toMatchObject({ ask_if_leave: true, ask_if_stale: true });
+    expect(scanBody("QR", fix, false)).not.toHaveProperty("purpose");
+  });
+
+  it("resends with the answer, keeping a stale-outing answer given first", () => {
+    expect(scanBody("QR", fix, false, null, "leave")).toEqual({
+      qr: "QR",
+      ...fix,
+      safe_return: false,
+      ask_if_stale: true,
+      ask_if_leave: true,
+      purpose: "leave",
+    });
+    expect(scanBody("QR", fix, true, "out", "trip")).toMatchObject({
+      intent: "out",
+      purpose: "trip",
+      safe_return: true,
+    });
+  });
+
+  it("recognises each question only in a 409 with its code", () => {
+    expect(scanQuestion({ status: 409, problem })).toEqual({
+      kind: "leave",
+      message: problem.message,
+      endDay: "2026-12-21",
+    });
+    expect(scanQuestion({ status: 422, problem })).toBeNull();
+    expect(scanQuestion({ status: 409, problem: null })).toBeNull();
+    expect(scanQuestion({ status: 409, problem: { code: "leave_or_trip", message: "m" } })).toEqual(
+      { kind: "leave", message: "m", endDay: null },
+    );
+    expect(
+      scanQuestion({
+        status: 409,
+        problem: { code: "stale_outing", left_at: "2026-11-05T18:10:00+05:30", message: "s" },
+      }),
+    ).toEqual({ kind: "stale", message: "s", leftAt: "2026-11-05T18:10:00+05:30" });
+    expect(scanQuestion({ status: 409, problem: { code: "other", message: "x" } })).toBeNull();
+  });
+
+  it("asks for a fresh scan in words that match the answer", () => {
+    expect(rescanMessage("in")).toMatch(/to tap in\.$/);
+    expect(rescanMessage("out")).toMatch(/to go out\.$/);
+    expect(rescanMessage("leave")).toMatch(/to start your home leave\.$/);
+    expect(rescanMessage("trip")).toMatch(/to go on your trip\.$/);
+  });
+});
+
+describe("doneCopy", () => {
+  const fmt = {
+    time: (iso: string) => `<${iso.slice(11, 16)}>`,
+    stamp: (iso: string) => `<${iso.slice(0, 16)}>`,
+  };
+  const outing = {
+    expected_return_at: "2026-12-21T21:30:00+05:30",
+    late_minutes: 0,
+    home_leave: null,
+  };
+  const leave = { id: "l1", start_day: "2026-12-19", end_day: "2026-12-21" };
+
+  it("says an ordinary trip as before", () => {
+    expect(doneCopy({ direction: "out", gate: "North Gate", outing }, fmt)).toEqual({
+      title: "You're out",
+      detail: "Tapped out at North Gate. Back by <21:30>.",
+    });
+    expect(doneCopy({ direction: "in", gate: "North Gate", outing }, fmt)).toEqual({
+      title: "Welcome back",
+      detail: "Tapped in at North Gate. Your trip is closed.",
+    });
+    expect(
+      doneCopy(
+        { direction: "in", gate: "North Gate", outing: { ...outing, late_minutes: 25 } },
+        fmt,
+      ).detail,
+    ).toBe("Tapped in at North Gate, 25 min late. This is recorded as late.");
+  });
+
+  it("says a home leave started, with the day it's due back", () => {
+    expect(
+      doneCopy(
+        { direction: "out", gate: "North Gate", outing: { ...outing, home_leave: leave } },
+        fmt,
+      ),
+    ).toEqual({
+      title: "Home leave started",
+      detail: "Tapped out at North Gate. Back by <2026-12-21T21:30>.",
+    });
+  });
+
+  it("says the leave is closed on the way back in, late or not", () => {
+    expect(
+      doneCopy(
+        { direction: "in", gate: "North Gate", outing: { ...outing, home_leave: leave } },
+        fmt,
+      ),
+    ).toEqual({ title: "Welcome back", detail: "Tapped in at North Gate. Your leave is closed." });
+    expect(
+      doneCopy(
+        {
+          direction: "in",
+          gate: "North Gate",
+          outing: { ...outing, home_leave: leave, late_minutes: 90 },
+        },
+        fmt,
+      ).detail,
+    ).toBe(
+      "Tapped in at North Gate, 1 h 30 min late. This is recorded as late. Your leave is closed.",
+    );
   });
 });
 

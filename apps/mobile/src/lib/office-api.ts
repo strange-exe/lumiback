@@ -23,7 +23,9 @@ import type {
   KioskPairingCode,
   HelpRequest,
   Holiday,
+  LeaveView,
   OfficeHostel,
+  OfficeLeave,
   OfficeOuting,
   OfficeOverview,
   OfficeRequest,
@@ -33,6 +35,7 @@ import type {
   PasswordLinkSent,
   Person,
   PersonAdded,
+  RecordLeavePage,
   RecordOutingPage,
   RecordRequestPage,
   Role,
@@ -49,6 +52,23 @@ export const office = {
     api<OfficeRequest>(`/admin/requests/${encodeURIComponent(id)}/decision`, {
       method: "POST",
       body: { approve, note },
+    }),
+  /** Home leave in this office's hostels: waiting (oldest first), booked, away (overdue first)
+   * or past (newest first), at most 100. A 404 while leave is switched off. */
+  leave: (view: LeaveView) => api<OfficeLeave[]>(`/admin/leave?view=${encodeURIComponent(view)}`),
+  /** Approve or decline a waiting leave, with the optional "called parent" tick (409 once
+   * decided, or when its dates have passed). */
+  decideLeave: (id: string, approve: boolean, note: string | null, calledParent: boolean) =>
+    api<OfficeLeave>(`/admin/leave/${encodeURIComponent(id)}/decision`, {
+      method: "POST",
+      body: { approve, note, called_parent: calledParent },
+    }),
+  /** Move an approved leave's end day (booked or away; the student phoned). Once away, the
+   * return time moves too. The same day again changes nothing. */
+  changeLeaveEnd: (id: string, endDay: string, note: string | null) =>
+    api<OfficeLeave>(`/admin/leave/${encodeURIComponent(id)}/end-day`, {
+      method: "POST",
+      body: { end_day: endDay, note },
     }),
   escalations: () => api<Escalation[]>("/admin/escalations"),
   resolve: (id: string, note: string | null) =>
@@ -100,6 +120,8 @@ export const office = {
   /** Outings that ended today (IST), latest first: to correct a return time or a mistaken tap. */
   backToday: (q?: string | null) =>
     api<OfficeOuting[]>(`/admin/outings${outingsQuery({ state: "back", q })}`),
+  /** Students away on home leave now, overdue or not (to record a return). */
+  onLeave: () => api<OfficeOuting[]>(`/admin/outings${outingsQuery({ state: "leave" })}`),
 
   /** Students' correction asks (oldest first) and returns the gate never saw. */
   corrections: () => api<CorrectionQueue>("/admin/corrections"),
@@ -204,6 +226,10 @@ export const office = {
     api<RecordRequestPage>(recordPath(id, "requests", before)),
   recordScans: (id: string, before?: number | null) =>
     api<OfficeScanPage>(recordPath(id, "scans", before)),
+  /** Their home leaves booked from this office's hostels, newest first (readable with leave
+   * switched off). */
+  recordLeave: (id: string, before?: string | null) =>
+    api<RecordLeavePage>(recordPath(id, "leave", before)),
 
   gates: () => api<Gate[]>("/admin/gates"),
   /** Admins only, like the two below. */

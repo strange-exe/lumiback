@@ -76,7 +76,8 @@ export function dayText(day: string): string {
   return `${WEEKDAYS[date.getUTCDay()]} ${d} ${MONTHS[m - 1]}`;
 }
 
-function addDays(day: string, n: number): string {
+/** A YYYY-MM-DD date `n` days later (or earlier, for a negative `n`). */
+export function addDays(day: string, n: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 }
 
@@ -89,13 +90,15 @@ export function dayChoices(
   now: number = Date.now(),
 ): { value: string; label: string }[] {
   const today = istDay(now);
+  const left = istDay(leftAt);
   const choices: { value: string; label: string }[] = [];
-  for (let day = istDay(leftAt); day <= today && choices.length < MAX_DAY_CHOICES;) {
+  // Back from today: a long absence (home leave) keeps its latest days, where the return is.
+  for (let day = today; day >= left && choices.length < MAX_DAY_CHOICES;) {
     const label = day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : dayText(day);
     choices.push({ value: day, label });
-    day = addDays(day, 1);
+    day = addDays(day, -1);
   }
-  return choices;
+  return choices.reverse();
 }
 
 /**

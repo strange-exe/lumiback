@@ -6,9 +6,11 @@ import { ApiError } from "@/lib/api";
 import { isUuid } from "@/lib/follow";
 import { SCAN_RESULT_LABEL, scanDistance } from "@/lib/office";
 import { office } from "@/lib/office-api";
-import { correctionLines, RECORD_TABS, REQUEST_STATUS, type RecordTab } from "@/lib/record";
-import { formatDay, formatMinutes, formatTime } from "@/lib/time";
-import type { OfficeRequest, OfficeScan, RecordOuting } from "@/lib/types";
+import { dayText } from "@/lib/corrections";
+import { datesText, officeLeaveChip } from "@/lib/home-leave";
+import { correctionLines, recordTabs, REQUEST_STATUS, type RecordTab } from "@/lib/record";
+import { formatDay, formatMinutes, formatStamp, formatTime } from "@/lib/time";
+import type { OfficeLeave, OfficeRequest, OfficeScan, RecordOuting } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { Contact } from "@/screens/office/Contact";
 import { LateNote } from "@/screens/office/LateNote";
@@ -41,6 +43,9 @@ export default function StudentHistory(): ReactNode {
   const id = isUuid(raw) ? raw.toLowerCase() : null;
   const c = useColors();
   const [tab, setTab] = useState<RecordTab>("outings");
+  // The Leave tab ships dark: it shows once an admin switches home leave on.
+  const leaveOn = useData(useCallback(() => office.overview().then((o) => o.leave_enabled), []));
+  const tabs = recordTabs(leaveOn.data === true);
   const top = useData(
     useCallback(async () => {
       if (!id) throw new ApiError(404, "No such student");
@@ -133,7 +138,7 @@ export default function StudentHistory(): ReactNode {
       </View>
       <Segmented
         label="History"
-        options={RECORD_TABS.map((t) => ({ value: t.value, label: t.label }))}
+        options={tabs.map((t) => ({ value: t.value, label: t.label }))}
         value={tab}
         onChange={setTab}
       />
@@ -152,6 +157,14 @@ export default function StudentHistory(): ReactNode {
           empty="No outing requests."
           load={(before) => office.recordRequests(id ?? "", before)}
           render={(r) => <RequestRow key={r.id} request={r} />}
+        />
+      ) : tab === "leave" ? (
+        <HistoryList<OfficeLeave, string>
+          key={`leave-${id}`}
+          noun="home leave"
+          empty="No home leave."
+          load={(before) => office.recordLeave(id ?? "", before)}
+          render={(l) => <LeaveRow key={l.id} leave={l} />}
         />
       ) : (
         <HistoryList<OfficeScan, number>
@@ -316,6 +329,36 @@ function RequestRow({ request: r }: { request: OfficeRequest }): ReactNode {
             ? ` · ${r.status === "approved" ? "approved" : "declined"} by ${r.decided_by}`
             : ""
         }${r.note ? `: ${r.note}` : ""}`}
+      </T>
+    </View>
+  );
+}
+
+function LeaveRow({ leave: l }: { leave: OfficeLeave }): ReactNode {
+  const chip = officeLeaveChip(l);
+  return (
+    <View accessible style={{ padding: space(4), gap: space(1.5) }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
+        <T style={{ flex: 1, fontFamily: fonts.semibold }}>{datesText(l)}</T>
+        <StatusChip label={chip.label} tone={chip.tone} />
+      </View>
+      <T tone="body">{`To ${l.destination}${l.reason ? ` · ${l.reason}` : ""}`}</T>
+      <T tone="caption">
+        {[
+          `Booked ${when(l.created_at)}`,
+          l.decided_by
+            ? `${l.status === "declined" ? "declined" : "approved"} by ${l.decided_by}${l.called_parent ? ", parent called" : ""}`
+            : null,
+          l.original_end_day && l.original_end_day !== l.end_day
+            ? `end date moved from ${dayText(l.original_end_day)}`
+            : null,
+          l.expected_return_at && (l.phase === "away" || l.phase === "overdue")
+            ? `due back ${formatStamp(l.expected_return_at)}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        {l.note ? `: ${l.note}` : ""}
       </T>
     </View>
   );
