@@ -5,6 +5,9 @@ import { LedBoard, LedStage } from "@/components/led/LedBoard";
 import { LedFigure } from "@/components/led/LedFigure";
 import { studentBoardApi } from "@/features/board/api";
 import { HomeBoard } from "@/features/board/components/HomeBoard";
+import { istToday } from "@/features/admin/format";
+import { leaveApi } from "@/features/home-leave/api";
+import { LeavePanel } from "@/features/home-leave/components/LeavePanel";
 import { outingsApi } from "@/features/outings/api";
 import { CheckOutForm } from "@/features/outings/components/CheckOutForm";
 import { OutView } from "@/features/outings/components/OutView";
@@ -84,9 +87,12 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
   const formNeeded = Boolean(rules?.needs_form) && !free && closed !== "after";
   // undefined: the request couldn't be loaded (null: there is none today).
   // The profile also says whether safe return can be offered at check-out.
-  const [request, profile] = await Promise.all([
+  // Home leave only while it's switched on (its routes are a 404 otherwise); undefined: it
+  // couldn't be loaded.
+  const [request, profile, leave] = await Promise.all([
     formNeeded ? outingsApi.request(token).catch(() => undefined) : null,
     outingsApi.profile(token).catch(() => null),
+    campus?.leave_enabled ? leaveApi.mine(token).catch(() => undefined) : null,
   ]);
   const approved = request?.status === "approved" && !request.used;
 
@@ -155,6 +161,10 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
           </LedBoard>
         </LedStage>
         {body}
+        {leave === undefined ? (
+          <Notice tone="danger">Couldn&apos;t load your home leave. Reload to try again.</Notice>
+        ) : null}
+        {leave ? <LeavePanel leave={leave} profile={profile} today={istToday(now)} /> : null}
       </section>
       {board}
     </div>

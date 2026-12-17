@@ -27,6 +27,8 @@ const STATES = [
   { value: "all", label: "Everyone out" },
   { value: "overdue", label: "Late" },
   { value: "out", label: "Not yet due" },
+  // Away on home leave (overdue ones too): only while leave is switched on.
+  { value: "leave", label: "On leave" },
 ] as const;
 type State = (typeof STATES)[number]["value"];
 
@@ -50,14 +52,17 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
     rememberedFilters().then((kept) => resolveFilters("register", params, kept)),
     adminApi.myHostels(token),
   ]);
-  const state: State = STATES.find((s) => s.value === values.state)?.value ?? "all";
+  // Read first (cached for the layout's counts too): whether home leave is switched on.
+  const overview = await adminApi.overview(token);
+  const leaveOn = Boolean(overview.leave_enabled);
+  const states = STATES.filter((s) => leaveOn || s.value !== "leave");
+  const state: State = states.find((s) => s.value === values.state)?.value ?? "all";
   // A hostel that isn't (or is no longer) one of theirs is simply not applied.
   const hostel = mine.find((h) => h.id === values.hostel);
   const q = extrasFrom("register", params).q ?? "";
   const typed = typeof params.q === "string" ? params.q.trim() : "";
   const filters = { hostel: hostel?.id, q: q || undefined };
-  const [overview, outingsAnswer, lateAnswer] = await Promise.all([
-    adminApi.overview(token),
+  const [outingsAnswer, lateAnswer] = await Promise.all([
     adminApi.outings(token, state, filters),
     adminApi.lateToday(token, filters),
   ]);
@@ -102,6 +107,7 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
           escalations={overview.open_escalations ?? 0}
           requests={overview.pending_requests ?? 0}
           corrections={overview.corrections ?? 0}
+          leave={leaveOn ? (overview.pending_leave ?? 0) : 0}
         />
         <dl
           data-tour="register-board"
@@ -128,8 +134,12 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
           <h2 id="out-heading" className="font-display text-xl text-ink">
             Who&apos;s out
           </h2>
-          <nav aria-label="Filter" className="flex gap-1 rounded-control bg-accent-soft p-1">
-            {STATES.map((s) => (
+          {/* Wraps on a narrow phone once On leave makes it four. */}
+          <nav
+            aria-label="Filter"
+            className="flex flex-wrap gap-1 rounded-control bg-accent-soft p-1"
+          >
+            {states.map((s) => (
               // A plain link (no prefetch): following it remembers the choice.
               <a
                 key={s.value}
@@ -176,11 +186,13 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
         )}
         {outings.length === 0 ? (
           <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">
-            {narrowed
-              ? `Nobody ${where} is ${state === "overdue" ? "late" : "out"} right now.`
-              : state === "overdue"
-                ? "Nobody is late."
-                : "Nobody is out right now. Students appear here when they tap out at a gate or check out in the app or on the website."}
+            {state === "leave"
+              ? `Nobody ${where ? `${where} ` : ""}is away on home leave.`
+              : narrowed
+                ? `Nobody ${where} is ${state === "overdue" ? "late" : "out"} right now.`
+                : state === "overdue"
+                  ? "Nobody is late."
+                  : "Nobody is out right now. Students appear here when they tap out at a gate or check out in the app or on the website."}
           </p>
         ) : (
           <>
@@ -346,6 +358,11 @@ function OutingsTable({ outings, nowIso }: { outings: AdminOuting[]; nowIso: str
                     Approved form
                   </span>
                 ) : null}
+                {o.home_leave ? (
+                  <span className="inline-flex rounded-full bg-accent-soft px-2.5 py-1 text-accent">
+                    Home leave
+                  </span>
+                ) : null}
               </span>
             </td>
             <td className="text-right md:py-3.5">
@@ -443,14 +460,19 @@ function NeedsAction({
   escalations,
   requests,
   corrections,
+  leave,
 }: {
   staleKiosks: { name: string; seen_at: string }[];
   help: number;
   escalations: number;
   requests: number;
   corrections: number;
+  /** Home leave waiting for a decision. */
+  leave: number;
 }): ReactNode {
-  if (!staleKiosks.length && !help && !escalations && !requests && !corrections) return null;
+  if (!staleKiosks.length && !help && !escalations && !requests && !corrections && !leave) {
+    return null;
+  }
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
       {/* A dead tablet stops every scan at its gate: as urgent as a Help press. */}
@@ -488,6 +510,15 @@ function NeedsAction({
           className="flex min-h-12 flex-1 items-center justify-between gap-3 rounded-control bg-accent-soft px-4 font-bold text-accent hover:brightness-95"
         >
           {requests} outing {requests === 1 ? "request" : "requests"} to decide
+          <span aria-hidden="true">→</span>
+        </Link>
+      ) : null}
+      {leave ? (
+        <Link
+          href="/admin/leave"
+          className="flex min-h-12 flex-1 items-center justify-between gap-3 rounded-control bg-accent-soft px-4 font-bold text-accent hover:brightness-95"
+        >
+          {leave} home leave {leave === 1 ? "request" : "requests"} to decide
           <span aria-hidden="true">→</span>
         </Link>
       ) : null}

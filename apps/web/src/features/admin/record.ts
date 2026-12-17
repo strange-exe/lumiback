@@ -38,12 +38,14 @@ export function correctionText(correction: Correction, leftAt: string): Correcti
   };
 }
 
-export const RECORD_TABS = ["outings", "requests", "scans"] as const;
+/** "leave": home leave, shown as a tab only while leave is switched on (the page decides). */
+export const RECORD_TABS = ["outings", "requests", "leave", "scans"] as const;
 export type RecordTab = (typeof RECORD_TABS)[number];
 
 export const RECORD_TAB_LABELS: Readonly<Record<RecordTab, string>> = {
   outings: "Outings",
   requests: "Requests",
+  leave: "Home leave",
   scans: "Gate scans",
 };
 

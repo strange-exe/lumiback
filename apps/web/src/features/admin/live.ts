@@ -9,6 +9,7 @@ interface OverviewCounts {
   open_escalations?: number;
   corrections?: number;
   open_help?: number;
+  pending_leave?: number;
 }
 
 export interface Attention {
@@ -16,6 +17,8 @@ export interface Attention {
   escalations: number;
   requests: number;
   corrections: number;
+  /** Home leave waiting for a decision (0 while leave is switched off). */
+  leave: number;
 }
 
 /** null when there is no overview (the API asleep or failing): the office shows no counts. */
@@ -26,6 +29,7 @@ export function attentionFrom(overview: OverviewCounts | null): Attention | null
     escalations: overview.open_escalations ?? 0,
     requests: overview.pending_requests ?? 0,
     corrections: overview.corrections ?? 0,
+    leave: overview.pending_leave ?? 0,
   };
 }
 
@@ -37,6 +41,8 @@ export function navCount(href: string, counts: Attention | null): number {
       return counts.requests;
     case "/admin/corrections":
       return counts.corrections;
+    case "/admin/leave":
+      return counts.leave;
     case "/admin/escalations":
       return counts.help + counts.escalations;
     default:
@@ -44,9 +50,12 @@ export function navCount(href: string, counts: Attention | null): number {
   }
 }
 
-/** What can't wait, for the tab title: Help presses, late follow-ups and today's requests. */
+/**
+ * What can't wait, for the tab title: Help presses, late follow-ups, today's requests and home
+ * leave waiting for a decision.
+ */
 export function urgentCount(counts: Attention | null): number {
-  return counts ? counts.help + counts.escalations + counts.requests : 0;
+  return counts ? counts.help + counts.escalations + counts.requests + counts.leave : 0;
 }
 
 const COUNT_PREFIX = /^\(\d+\) /;

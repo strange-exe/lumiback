@@ -32,7 +32,10 @@ function Times({ outing }: { outing: Outing }): ReactNode {
   if (isCancelled(outing)) return <>Left {formatTime(outing.left_at)}</>;
   let back = "…";
   if (outing.in_via === "unrecorded") back = "time not recorded";
-  else if (outing.returned_at) back = formatTime(outing.returned_at);
+  else if (outing.returned_at && outing.home_leave) {
+    // Back days later: the day too (the row sits under the day they left).
+    back = `${formatDay(outing.returned_at)}, ${formatTime(outing.returned_at)}`;
+  } else if (outing.returned_at) back = formatTime(outing.returned_at);
   return (
     <>
       {formatTime(outing.left_at)} → {back}
@@ -117,6 +120,7 @@ export function HistoryLedger({
                   </p>
                   <p className="flex flex-wrap gap-x-3 text-sm font-bold">
                     <Outcome outing={outing} />
+                    {outing.home_leave ? <span className="text-ink">Home leave</span> : null}
                     <span className="font-normal text-muted">
                       {outing.out_via === "gate" ? "Verified at gate" : "Self-reported"}
                     </span>

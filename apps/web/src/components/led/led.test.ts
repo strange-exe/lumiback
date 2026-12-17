@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { hasGlyphs, layout, ROWS } from "./glyphs.ts";
-import { countdown, LED_TONE } from "./led.ts";
+import { countdown, LED_TONE, longCountdown } from "./led.ts";
 import { LedFigure } from "./LedFigure.ts";
 
 const render = (props: Parameters<typeof LedFigure>[0]): string =>
@@ -87,6 +87,29 @@ test("past the return time the countdown turns late and counts up", () => {
   assert.equal(countdown(-65 * minute).text, "+1:05");
   assert.equal(countdown(-65 * minute).label, "1 hour 5 minutes late");
   assert.equal(countdown(-1_000 * 60 * minute).text, "+99:59"); // capped, never overflows the board
+});
+
+test("home leave counts whole days from two days out, and hours and minutes after that", () => {
+  const hour = 3_600_000;
+  assert.deepEqual(longCountdown(5 * 24 * hour + 3 * hour), {
+    state: "out",
+    text: "5",
+    unit: "days",
+    label: "5 days left",
+  });
+  // 15 nights is past the 99:59 the hour board can show: days never cap there.
+  assert.equal(longCountdown(15 * 24 * hour).text, "15");
+  assert.equal(longCountdown(48 * hour).text, "2");
+  // Under two days, the ordinary countdown.
+  assert.deepEqual(longCountdown(47 * hour), countdown(47 * hour));
+  assert.deepEqual(longCountdown(-3 * hour), countdown(-3 * hour));
+  // Days late, from two days over.
+  assert.deepEqual(longCountdown(-(3 * 24 * hour + hour)), {
+    state: "late",
+    text: "+3",
+    unit: "days",
+    label: "3 days late",
+  });
 });
 
 test("LedFigure: the label is its accessible name, and the dot panel is hidden from screen readers", () => {

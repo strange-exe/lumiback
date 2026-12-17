@@ -75,7 +75,8 @@ const RANGE = { from: day, to: day };
 export const VIEWS: Readonly<Record<FilterView, ViewSpec>> = {
   register: {
     path: "/admin",
-    fields: { state: oneOf("overdue", "out"), hostel: uuid },
+    // "leave": away on home leave (the filter shows only while leave is switched on).
+    fields: { state: oneOf("overdue", "out", "leave"), hostel: uuid },
     extras: { q: SEARCH },
     explicit: [],
   },

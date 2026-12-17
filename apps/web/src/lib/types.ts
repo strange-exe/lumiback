@@ -86,6 +86,92 @@ export interface Outing {
   running_late_at?: string | null;
   /** What can be chosen now (a subset of 15, 30, 60); [] means the control isn't shown. */
   running_late_choices?: number[];
+  /** This outing is the student's home leave: due back on its end day. */
+  home_leave?: LeaveBrief | null;
+}
+
+// ---------- home leave (backend/app/api/home_leave.py) ----------
+
+export type LeaveStatus = "pending" | "approved" | "declined" | "cancelled" | "expired";
+/** Derived by the server: approved and not started, away (not yet due), overdue, or back. */
+export type LeavePhase = "booked" | "away" | "overdue" | "back";
+
+/** The home leave an outing is (on the outing, the register and a gate scan's answer). */
+export interface LeaveBrief {
+  id: string;
+  /** IST calendar days, YYYY-MM-DD. */
+  start_day: string;
+  end_day: string;
+}
+
+/** A student's own home leave (GET /leave). */
+export interface LeaveOut {
+  id: string;
+  /** IST calendar days, YYYY-MM-DD; nights = end_day - start_day. */
+  start_day: string;
+  end_day: string;
+  nights: number;
+  destination: string;
+  reason: string | null;
+  status: LeaveStatus;
+  /** Null unless approved. */
+  phase?: LeavePhase | null;
+  /** The office's note, e.g. why it was declined. */
+  note: string | null;
+  decided_at: string | null;
+  created_at: string;
+  /** The office moved the end day: the end day first booked. */
+  original_end_day?: string | null;
+}
+
+export interface LeaveList {
+  /** Waiting, booked or under way (one at a time). */
+  open: LeaveOut | null;
+  /** The last few closed ones, newest first. */
+  past: LeaveOut[];
+}
+
+export type LeaveView = "waiting" | "booked" | "away" | "past";
+
+/** A home leave as the hostel office sees it (GET /admin/leave). */
+export interface AdminLeave {
+  id: string;
+  /** Null for a deleted account's leave. */
+  student_id: string | null;
+  name: string;
+  email: string | null;
+  roll_no: string | null;
+  hostel: string | null;
+  start_day: string;
+  end_day: string;
+  nights: number;
+  destination: string;
+  reason: string | null;
+  /** IST: when the student declared a parent or guardian knows. */
+  parent_knows_at: string;
+  status: LeaveStatus;
+  phase?: LeavePhase | null;
+  called_parent: boolean;
+  decided_by: string | null;
+  decided_at: string | null;
+  note: string | null;
+  created_at: string;
+  /** Once the leave started: its outing (a return is recorded on it). */
+  outing_id?: string | null;
+  expected_return_at?: string | null;
+  /** The student's current profile contact, for an open leave only. */
+  emergency_name: string | null;
+  emergency_relation: string | null;
+  emergency_phone: string | null;
+  original_end_day?: string | null;
+  /** A waiting leave: with the hostel's wardens, or passed to the head wardens. */
+  waiting_on?: "warden" | "head_office" | null;
+}
+
+export interface RecordLeavePage {
+  items: AdminLeave[];
+  /** A created_at (IST): pass as ?before= for older leaves. */
+  next_before: string | null;
 }
 
 /**
@@ -158,6 +244,8 @@ export interface Campus {
   curfew?: string | null;
   curfew_at?: string | null;
   today: TodayRules | null;
+  /** Home leave is switched on. Missing (older server): off. */
+  leave_enabled?: boolean;
 }
 
 /** Today's outing request for a day that needs approval (the form), as the student sees it. */
@@ -324,6 +412,12 @@ export interface AdminOverview {
   corrections?: number;
   /** Students who pressed Help, not yet handled. */
   open_help?: number;
+  /** Home leave is switched on (the Leave section shows). Missing (older server): off. */
+  leave_enabled?: boolean;
+  /** Home leave waiting for a decision, in this office's hostels. */
+  pending_leave?: number;
+  /** Students away on home leave and not yet due. */
+  on_leave?: number;
   /** Admins only (empty for wardens): switched-on gates whose tablet went silent. */
   stale_kiosks?: { name: string; seen_at: string }[];
 }
@@ -357,6 +451,8 @@ export interface AdminOuting {
   running_late_minutes?: number | null;
   running_late_reason?: string | null;
   running_late_at?: string | null;
+  /** This outing is the student's home leave. */
+  home_leave?: LeaveBrief | null;
 }
 
 /** GET /admin/corrections: a student's ask, with the outing as it stands. */
@@ -440,6 +536,8 @@ export interface CampusSettings {
   request_backup_minutes?: number;
   escalation_realert_minutes?: number;
   escalation_takeover_minutes?: number;
+  /** Multi-day home leave switched on. Optional while an older API leaves it out. */
+  leave_enabled?: boolean;
 }
 
 // ---------- audit log, a student's record ----------

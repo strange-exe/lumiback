@@ -70,6 +70,33 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
           />
         </div>
       </fieldset>
+      {/* Only when the API answers it: an older one would ignore it, and a PUT without it keeps
+          the value. */}
+      {current.leave_enabled !== undefined ? (
+        <fieldset className="flex flex-col gap-2 border-t border-line pt-5">
+          <legend className="float-left mb-1 w-full font-bold text-ink">Home leave</legend>
+          <input type="hidden" name="leave_field" value="1" />
+          <label className="clear-left flex min-h-11 cursor-pointer items-center gap-3 text-ink">
+            <input
+              type="checkbox"
+              name="leave"
+              defaultChecked={
+                state.fields?.leave !== undefined
+                  ? state.fields.leave === "on"
+                  : current.leave_enabled
+              }
+              aria-describedby="leave-hint"
+              className="size-5 accent-[var(--accent-text)]"
+            />
+            Let students book home leave
+          </label>
+          <p id="leave-hint" className="text-sm text-muted">
+            Students book 1 to 15 nights, up to 30 days ahead, and their hostel&apos;s wardens
+            approve or decline it on the Leave page. Switching it off stops new bookings and
+            decisions; anyone already away still comes back through the gate as usual.
+          </p>
+        </fieldset>
+      ) : null}
       {/* Closed by default (rarely changed), so Save stays in the first screen. Opens itself
           when the browser refuses a value in it (the same 5 to 240 the API checks), so the
           message can point at the field. */}

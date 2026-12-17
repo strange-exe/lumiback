@@ -1,0 +1,141 @@
+import type { LeaveOut, LeaveView } from "../../lib/types.ts";
+import { formatDay } from "../outings/time.ts";
+
+/**
+ * Home leave's limits and words, as students and the hostel office see them. The server
+ * decides (backend/app/services/home_leave.py); these only offer the right choices and catch a
+ * mistake before a round trip. Days are IST calendar days ("YYYY-MM-DD"); nothing here reads
+ * the clock: callers pass today (features/admin/format.ts istToday). Pure, so `node --test`
+ * can load it.
+ */
+
+export const MAX_NIGHTS = 15;
+export const MAX_AHEAD_DAYS = 30;
+
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAY_MS = 86_400_000;
+
+/** Whole days since the epoch for a real calendar day ("2026-02-30" is not one), else null. */
+function dayNumber(day: string): number | null {
+  const match = DAY.exec(day);
+  if (!match) return null;
+  const [y, m, d] = match.slice(1).map(Number);
+  const ms = Date.UTC(y, m - 1, d);
+  const check = new Date(ms);
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) {
+    return null;
+  }
+  return ms / DAY_MS;
+}
+
+function fromNumber(n: number): string {
+  return new Date(n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** `day` moved by `n` calendar days (UTC arithmetic, so no daylight saving can shift it). */
+export function addDays(day: string, n: number): string {
+  const start = dayNumber(day);
+  if (start === null) throw new RangeError(`Not a calendar day: ${day}`);
+  return fromNumber(start + n);
+}
+
+/** The date input's bounds for the day the student leaves. */
+export function startBounds(today: string): { min: string; max: string } {
+  return { min: today, max: addDays(today, MAX_AHEAD_DAYS) };
+}
+
+/** "Sat, 19 Dec": a calendar day as the rest of the app writes days. */
+export function dayText(day: string): string {
+  return formatDay(`${day}T12:00:00+05:30`);
+}
+
+export function nightsText(nights: number): string {
+  return nights === 1 ? "1 night" : `${nights} nights`;
+}
+
+/** "Sat, 19 Dec to Mon, 21 Dec (2 nights)". */
+export function datesText(leave: { start_day: string; end_day: string; nights: number }): string {
+  return `${dayText(leave.start_day)} to ${dayText(leave.end_day)} (${nightsText(leave.nights)})`;
+}
+
+/** The booking form's start day and nights as the days POST /leave takes, or why not. */
+export function bookingDays(
+  fields: { start: string; nights: string },
+  today: string,
+): { start_day: string; end_day: string } | { error: string } {
+  const start = dayNumber(fields.start);
+  if (start === null) return { error: "Choose the day you leave." };
+  const nights = Number(fields.nights);
+  if (!/^\d{1,2}$/.test(fields.nights) || nights < 1 || nights > MAX_NIGHTS) {
+    return { error: `Choose 1 to ${MAX_NIGHTS} nights.` };
+  }
+  const first = dayNumber(today) ?? start;
+  if (start < first) return { error: "The start day has already passed." };
+  if (start > first + MAX_AHEAD_DAYS) {
+    return { error: `Book home leave at most ${MAX_AHEAD_DAYS} days ahead.` };
+  }
+  return { start_day: fields.start, end_day: fromNumber(start + nights) };
+}
+
+/**
+ * Why the office can't move a leave's end day to `endDay`, or null. `away`: the leave has
+ * started, so the new return day can't be in the past (today is fine).
+ */
+export function endDayError(
+  startDay: string,
+  endDay: string,
+  today: string,
+  away: boolean,
+): string | null {
+  const start = dayNumber(startDay);
+  const end = dayNumber(endDay);
+  if (start === null || end === null) return "Choose the return day.";
+  if (end <= start) return "The return day must be after the start day.";
+  if (end - start > MAX_NIGHTS) return `Home leave is at most ${MAX_NIGHTS} nights.`;
+  const now = dayNumber(today);
+  if (away && now !== null && end < now) return "That day has already passed.";
+  return null;
+}
+
+/**
+ * Whether "I've left for home" is offered: approved, not started, and today is one of its days
+ * (from the start day up to the day before the return day).
+ */
+export function canStartNow(leave: LeaveOut, today: string): boolean {
+  return (
+    leave.status === "approved" &&
+    leave.phase === "booked" &&
+    leave.start_day <= today &&
+    today < leave.end_day
+  );
+}
+
+/** A leave's state in a word, for its status chip. */
+export function leavePhaseLabel(leave: Pick<LeaveOut, "status" | "phase">): string {
+  switch (leave.status) {
+    case "pending":
+      return "Waiting";
+    case "declined":
+      return "Declined";
+    case "cancelled":
+      return "Cancelled";
+    case "expired":
+      return "Expired";
+    default:
+      return { booked: "Booked", away: "Away", overdue: "Overdue", back: "Back" }[
+        leave.phase ?? "booked"
+      ];
+  }
+}
+
+export const LEAVE_VIEWS: readonly { value: LeaveView; label: string }[] = [
+  { value: "waiting", label: "Waiting" },
+  { value: "booked", label: "Booked" },
+  { value: "away", label: "Away" },
+  { value: "past", label: "Past" },
+];
+
+/** The office's Leave view from the address: waiting unless it names exactly one other. */
+export function leaveView(param: string | string[] | undefined): LeaveView {
+  return LEAVE_VIEWS.find((v) => v.value === param)?.value ?? "waiting";
+}

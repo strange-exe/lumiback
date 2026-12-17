@@ -65,6 +65,16 @@ test("the address gives a known tab and a cursor that fits it", () => {
     before: "2026-11-01T20:15:00.123+05:30",
   });
   assert.deepEqual(recordView({ show: "scans", before: "120" }), { tab: "scans", before: "120" });
+  // Home leave pages by when each was booked, as requests do.
+  assert.deepEqual(recordView({ show: "leave", before: "2026-11-01T20:15:00+05:30" }), {
+    tab: "leave",
+    before: "2026-11-01T20:15:00+05:30",
+  });
+  assert.deepEqual(recordView({ show: "leave", before: "120" }), {
+    tab: "leave",
+    before: undefined,
+  });
+  assert.equal(recordHref(ID, "leave"), `/admin/people/${ID}?show=leave`);
   // A cursor of the wrong kind, or anything malformed, is the newest page.
   assert.deepEqual(recordView({ show: "scans", before: "2026-11-01T20:15:00+05:30" }), {
     tab: "scans",

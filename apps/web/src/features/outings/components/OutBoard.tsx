@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 
-import { countdown } from "@/components/led/led";
+import { countdown, longCountdown } from "@/components/led/led";
 import { BoardFact, LedBoard } from "@/components/led/LedBoard";
 import { LedFigure } from "@/components/led/LedFigure";
 
@@ -17,6 +17,7 @@ export function OutBoard({
   dueLabel,
   via,
   ticker,
+  long = false,
 }: {
   /** ISO, the return time. */
   dueAt: string;
@@ -27,6 +28,8 @@ export function OutBoard({
   via: string;
   /** Decorative; the same facts must be on the page as text. */
   ticker?: string | null;
+  /** Home leave (days away): count whole days while two or more are left (led.ts longCountdown). */
+  long?: boolean;
 }): ReactNode {
   const [now, setNow] = useState(() => Date.parse(serverNow));
   useEffect(() => {
@@ -40,7 +43,7 @@ export function OutBoard({
     };
   }, []);
 
-  const left = countdown(Date.parse(dueAt) - now);
+  const left = (long ? longCountdown : countdown)(Date.parse(dueAt) - now);
   return (
     <LedBoard ticker={ticker}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-board-muted">

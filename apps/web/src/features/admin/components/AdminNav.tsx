@@ -18,6 +18,8 @@ interface Section {
   for: readonly Role[] | "staff";
   /** What the guided tour calls it (features/tour/steps.ts). */
   tour?: TargetId;
+  /** Shown only while home leave is switched on. */
+  leave?: true;
 }
 
 const SECTIONS: readonly Section[] = [
@@ -25,6 +27,8 @@ const SECTIONS: readonly Section[] = [
   { href: "/admin/requests", label: "Requests", for: "staff", tour: "nav-requests" },
   { href: "/admin/corrections", label: "Corrections", for: "staff", tour: "nav-corrections" },
   { href: "/admin/escalations", label: "Escalations", for: "staff", tour: "nav-escalations" },
+  // Multi-day home leave: booked, decided and followed here (behind the leave switch).
+  { href: "/admin/leave", label: "Leave", for: "staff", leave: true },
   { href: "/admin/scans", label: "Scans", for: "staff" },
   // Posts every student in a hostel sees; the whole office posts to it, developers too.
   { href: "/admin/board", label: "Hostel board", for: POSTER_ROLES },
@@ -64,15 +68,20 @@ export function AdminNav({
   role,
   viewAs = false,
   counts = null,
+  leave = false,
 }: {
   role: Role;
   viewAs?: boolean;
   /** What waits in each queue (features/admin/live.ts); null shows no counts. */
   counts?: Attention | null;
+  /** Home leave is switched on: the Leave section shows. */
+  leave?: boolean;
 }): ReactNode {
   const path = usePathname();
   const list = useRef<HTMLUListElement>(null);
-  const sections = SECTIONS.filter((s) => s.for === "staff" || s.for.includes(role));
+  const sections = SECTIONS.filter(
+    (s) => (s.for === "staff" || s.for.includes(role)) && (!s.leave || leave),
+  );
 
   useEffect(() => {
     const ul = list.current;

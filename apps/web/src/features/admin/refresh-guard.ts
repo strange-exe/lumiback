@@ -5,6 +5,7 @@
  * load it; AutoRefresh passes the real document.
  */
 
+import { leaveView } from "../home-leave/limits.ts";
 import { pastDay } from "./day-param.ts";
 
 interface OptionLike {
@@ -70,16 +71,27 @@ export function holdRefresh(doc: DocumentLike): boolean {
 }
 
 /** The queues that change by the minute; each also re-reads the tabs' counts. */
-const LIVE = new Set(["/admin", "/admin/requests", "/admin/escalations", "/admin/corrections"]);
+const LIVE = new Set([
+  "/admin",
+  "/admin/requests",
+  "/admin/escalations",
+  "/admin/corrections",
+  "/admin/leave",
+]);
 
 /**
  * Whether the office page at `pathname` + `search` refreshes itself. Every refresh counts against
  * the hosting's inbound limit (owner, 2026-11-27), so only the live queues do: Reports, Audit,
  * Status and the setup pages stay as loaded, and so does a past day's Requests (the page shows
- * today for a future, malformed or repeated `day`, as pastDay decides).
+ * today for a future, malformed or repeated `day`, as pastDay decides) and past home leave (a
+ * record; the page shows waiting for anything else, as leaveView decides).
  */
 export function isLiveQueue(pathname: string, search: string, today: string): boolean {
   if (!LIVE.has(pathname)) return false;
+  if (pathname === "/admin/leave") {
+    const views = new URLSearchParams(search).getAll("view");
+    return leaveView(views.length === 1 ? views[0] : undefined) !== "past";
+  }
   if (pathname !== "/admin/requests") return true;
   const days = new URLSearchParams(search).getAll("day");
   return days.length !== 1 || pastDay(days[0], today) === null;

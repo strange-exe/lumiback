@@ -156,12 +156,16 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
   const typedTimings = Object.fromEntries(
     TIMING_FIELDS.map(({ name }) => [name, text(form, name)]),
   ) as Record<TimingName, string>;
+  // Home leave: only when the page showed the box (the API answered it); left out, it's kept.
+  const leaveShown = text(form, "leave_field") === "1";
+  const leaveOn = form.get("leave") === "on";
   const fields = {
     retention: text(form, "retention"),
     quiet: quietOn ? "on" : "",
     quiet_from: text(form, "quiet_from"),
     quiet_until: text(form, "quiet_until"),
     ...typedTimings,
+    ...(leaveShown ? { leave: leaveOn ? "on" : "" } : {}),
   };
   const days = number(form, "retention");
   if (days === null || days < 7 || days > 730) {
@@ -181,12 +185,15 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
           kiosk_quiet_from: quiet.from,
           kiosk_quiet_until: quiet.until,
           ...timings.values,
+          ...(leaveShown ? { leave_enabled: leaveOn } : {}),
         },
       }),
     fields,
   );
   if ("error" in result) return result.error;
   revalidatePath("/admin/settings");
+  // The Leave tab and the students' booking panel follow the switch.
+  if (leaveShown) revalidatePath("/", "layout");
   return { error: null, notice: "Saved." };
 }
 
@@ -273,6 +280,7 @@ export async function correctOuting(_: FormState, form: FormData): Promise<FormS
   if ("error" in result) return result.error;
   revalidatePath("/admin");
   revalidatePath("/admin/corrections");
+  revalidatePath("/admin/leave"); // a recorded return closes a home leave
   const notice = {
     return: "Return recorded.",
     return_time: "Return time changed.",

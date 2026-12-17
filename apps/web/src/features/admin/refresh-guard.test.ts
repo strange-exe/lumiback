@@ -83,6 +83,10 @@ test("only the live queues refresh: the Register, today's requests, escalations,
     ["/admin/requests", "?day=2026-12-11"],
     ["/admin/requests", "?day=2026-02-30"],
     ["/admin/requests", "?day=2026-12-01&day=2026-12-02"],
+    // Home leave: waiting, booked and away change as students book, leave and come back.
+    ["/admin/leave", ""],
+    ["/admin/leave", "?view=away"],
+    ["/admin/leave", "?view=booked"],
   ]) {
     assert.equal(isLiveQueue(path!, search!, today), true, `${path}${search}`);
   }
@@ -90,6 +94,8 @@ test("only the live queues refresh: the Register, today's requests, escalations,
   // don't change by the minute, and a past day's requests, stay as loaded.
   for (const [path, search] of [
     ["/admin/requests", "?day=2026-12-09"],
+    // Past leave is a record: it doesn't change by the minute.
+    ["/admin/leave", "?view=past"],
     ["/admin/reports", ""],
     ["/admin/audit", ""],
     ["/admin/errors", ""],

@@ -46,6 +46,15 @@ test("the tab title counts what can't wait: help, follow-ups and requests", () =
   assert.equal(titleWithCount("Register", 0), "Register");
 });
 
+test("home leave waiting for a decision counts on the Leave tab and in the title", () => {
+  const counts = attentionFrom({ ...OVERVIEW, pending_leave: 2 });
+  assert.equal(navCount("/admin/leave", counts), 2);
+  assert.equal(urgentCount(counts), 7);
+  // An older backend (or leave switched off) sends none: nothing counted.
+  assert.equal(navCount("/admin/leave", attentionFrom(OVERVIEW)), 0);
+  assert.equal(urgentCount(attentionFrom(OVERVIEW)), 5);
+});
+
 test("a new Help press is announced once; the first look and a drop are not", () => {
   assert.equal(helpNews(null, 2), "");
   assert.equal(helpNews(0, 1), "1 student asked for help");

@@ -1,0 +1,160 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, istDate, test, type Browser, type Page } from "./fixtures";
+
+import { ADMIN_STATE, WARDEN_STATE } from "../playwright.config";
+import { E2E_PASSWORD, signIn, watchForErrors } from "./helpers";
+
+// Multi-day home leave (behind campus_settings.leave_enabled, off by default). The rules and
+// their limits are covered by the backend's tests/test_home_leave.py; here: the pages, end to
+// end. Booking needs a student with a hostel and an emergency contact, and a second hostel's
+// warden: the demo accounts (`e2e_server.py --demo`), so that part runs with E2E_DEMO=1.
+
+/** Seeded by e2e_server.py --demo: in Hostel 3, with an emergency contact. */
+const DEMO_STUDENT = { email: "student@geu.ac.in", password: E2E_PASSWORD };
+/** Seeded by e2e_server.py --demo: the warden of Hostel 5 only. */
+const OTHER_WARDEN = { email: "warden2@geu.ac.in", password: E2E_PASSWORD };
+
+async function contextPage(
+  browser: Browser,
+  storageState?: string,
+): Promise<{ page: Page; close: () => Promise<void> }> {
+  const context = await browser.newContext(storageState ? { storageState } : {});
+  const page = await context.newPage();
+  return { page, close: () => context.close() };
+}
+
+/** Ticks or unticks "Let students book home leave" on Settings (an admin), and saves. */
+async function setLeave(browser: Browser, on: boolean): Promise<void> {
+  const { page, close } = await contextPage(browser, ADMIN_STATE);
+  await page.goto("/admin/settings");
+  const box = page.getByLabel("Let students book home leave");
+  await box.setChecked(on);
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Let students book home leave")).toBeChecked({ checked: on });
+  await close();
+}
+
+test("with leave switched off, students see no booking and the office no Leave section", async ({
+  page,
+  browser,
+}) => {
+  const errors = watchForErrors(page);
+  await page.goto("/home");
+  await expect(page.getByRole("heading", { name: "Heading out?" })).toBeVisible();
+  await expect(page.getByText("Going home for a few nights?")).toHaveCount(0);
+
+  const { page: office, close } = await contextPage(browser, ADMIN_STATE);
+  await office.goto("/admin");
+  const nav = office.getByRole("navigation", { name: "Hostel office" });
+  await expect(nav.getByRole("link", { name: "Register" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: /^Leave/ })).toHaveCount(0);
+  await expect(office.getByRole("link", { name: "On leave" })).toHaveCount(0);
+  await office.goto("/admin/leave");
+  await expect(office.getByRole("heading", { name: /not found/i })).toBeVisible();
+  await close();
+  expect(errors).toEqual([]);
+});
+
+test.describe("booking and deciding home leave", () => {
+  test.skip(!process.env.E2E_DEMO, "needs the demo accounts: E2E_DEMO=1");
+  test.describe.configure({ mode: "serial", timeout: 90_000 });
+
+  let student: { page: Page; close: () => Promise<void> };
+
+  test.beforeAll(async ({ browser }) => {
+    await setLeave(browser, true);
+    student = await contextPage(browser);
+    await signIn(student.page, DEMO_STUDENT);
+  });
+
+  test.afterAll(async ({ browser }) => {
+    // Leave the student with nothing booked, and leave switched off for the other specs.
+    await student.page.goto("/home");
+    const cancel = student.page.getByRole("button", { name: /^Cancel leave/ });
+    if (await cancel.isVisible()) {
+      await cancel.click();
+      await expect(student.page.getByText("Going home for a few nights?")).toBeVisible();
+    }
+    await student.close();
+    await setLeave(browser, false);
+  });
+
+  test("a student books, the hostel's warden approves, and the student sees it", async ({
+    browser,
+  }) => {
+    const page = student.page;
+    const errors = watchForErrors(page);
+    await page.goto("/home");
+    await page.getByText("Going home for a few nights?").click();
+    // Their contact is shown read-only, with a way to change it.
+    await expect(page.getByText("Demo Parent (Parent)")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Edit in Account" })).toBeVisible();
+
+    await page.getByLabel("Leaving on").fill(istDate(1));
+    await page.getByLabel("Nights away").selectOption("2");
+    await page.getByLabel("Going to").fill("Home, Lucknow");
+    // The declaration is required: the browser refuses the form without it.
+    await page.getByRole("button", { name: "Send for approval" }).click();
+    await expect(page.getByRole("heading", { name: /waiting for approval/ })).toHaveCount(0);
+    await page.getByLabel("My parent or guardian knows I'm going home").check();
+    await page.getByRole("button", { name: "Send for approval" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Home leave: waiting for approval" }),
+    ).toBeVisible();
+
+    const { page: warden, close } = await contextPage(browser, WARDEN_STATE);
+    const wardenErrors = watchForErrors(warden);
+    await warden.goto("/admin");
+    const nav = warden.getByRole("navigation", { name: "Hostel office" });
+    await expect(nav.getByRole("link", { name: "Leave, 1 waiting" })).toBeVisible();
+    await expect(
+      warden.getByRole("link", { name: /1 home leave request to decide/ }),
+    ).toBeVisible();
+
+    await warden.goto("/admin/leave");
+    const card = warden.getByRole("article").filter({ hasText: "Demo Student" });
+    await expect(card.getByText("Waiting", { exact: true })).toBeVisible();
+    await expect(card.getByText("Home, Lucknow")).toBeVisible();
+    await expect(card.getByRole("link", { name: /\+91 90000 00199/ })).toHaveAttribute(
+      "href",
+      /^tel:/,
+    );
+    // Declining needs a note for the student.
+    await card.getByRole("button", { name: "Decline" }).click();
+    await expect(card.getByRole("alert")).toHaveText("Say why, so the student knows what to do.");
+    await card.getByLabel("I called their parent or guardian (optional)").check();
+    await card.getByRole("button", { name: "Approve" }).click();
+    await expect(warden.getByText(/No leave waiting for a decision/)).toBeVisible();
+
+    await warden.goto("/admin/leave?view=booked");
+    const booked = warden.getByRole("article").filter({ hasText: "Demo Student" });
+    await expect(booked.getByText("Booked", { exact: true })).toBeVisible();
+    await expect(booked.getByText(/after calling their parent or guardian/)).toBeVisible();
+    await expect(booked.getByRole("button", { name: /Change return day/ })).toBeVisible();
+
+    const axe = await new AxeBuilder({ page: warden }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+    await close();
+    expect(wardenErrors).toEqual([]);
+
+    await page.goto("/home");
+    await expect(page.getByRole("heading", { name: "Home leave approved" })).toBeVisible();
+    // Tomorrow's leave: not one of its days yet, so only the gate (or Cancel) for now.
+    await expect(page.getByRole("button", { name: "I've left for home" })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("another hostel's warden sees none of it", async ({ browser }) => {
+    const { page, close } = await contextPage(browser);
+    await signIn(page, OTHER_WARDEN);
+    await page.goto("/admin/leave?view=booked");
+    await expect(page.getByRole("heading", { name: "Home leave" })).toBeVisible();
+    await expect(page.getByText("No approved leave that hasn't started yet.")).toBeVisible();
+    await expect(page.getByText("Demo Student")).toHaveCount(0);
+    const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+    await close();
+  });
+});

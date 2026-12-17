@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { LeaveOut } from "../../lib/types.ts";
+import {
+  addDays,
+  bookingDays,
+  canStartNow,
+  endDayError,
+  leavePhaseLabel,
+  leaveView,
+  nightsText,
+  startBounds,
+} from "./limits.ts";
+
+const TODAY = "2026-12-17";
+
+function leave(over: Partial<LeaveOut> = {}): LeaveOut {
+  return {
+    id: "6f0c3f39-5d9e-4b5c-9a59-2a3c4c9b1d11",
+    start_day: "2026-12-19",
+    end_day: "2026-12-21",
+    nights: 2,
+    destination: "Dehradun",
+    reason: null,
+    status: "approved",
+    phase: "booked",
+    note: null,
+    decided_at: "2026-12-17T10:00:00+05:30",
+    created_at: "2026-12-17T09:00:00+05:30",
+    original_end_day: null,
+    ...over,
+  };
+}
+
+test("calendar days add across months and years, never through the local clock", () => {
+  assert.equal(addDays("2026-12-17", 1), "2026-12-18");
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(addDays("2027-03-01", -1), "2027-02-28");
+  assert.equal(addDays("2026-12-17", 30), "2027-01-16");
+});
+
+test("the start day can be today up to 30 days ahead", () => {
+  assert.deepEqual(startBounds(TODAY), { min: "2026-12-17", max: "2027-01-16" });
+});
+
+test("a booking is a start day plus 1 to 15 nights", () => {
+  assert.deepEqual(bookingDays({ start: TODAY, nights: "1" }, TODAY), {
+    start_day: "2026-12-17",
+    end_day: "2026-12-18",
+  });
+  assert.deepEqual(bookingDays({ start: "2027-01-16", nights: "15" }, TODAY), {
+    start_day: "2027-01-16",
+    end_day: "2027-01-31",
+  });
+});
+
+test("dates the server would refuse are caught first, in words", () => {
+  const error = (start: string, nights: string): string | undefined => {
+    const result = bookingDays({ start, nights }, TODAY);
+    return "error" in result ? result.error : undefined;
+  };
+  assert.equal(error("", "2"), "Choose the day you leave.");
+  assert.equal(error("2026-02-30", "2"), "Choose the day you leave.");
+  assert.equal(error("2026-12-16", "2"), "The start day has already passed.");
+  assert.equal(error("2027-01-17", "2"), "Book home leave at most 30 days ahead.");
+  for (const nights of ["0", "16", "", "2.5", "x"]) {
+    assert.equal(error(TODAY, nights), "Choose 1 to 15 nights.", nights);
+  }
+});
+
+test("the office can move the end day only within 1 to 15 nights, and not into the past once away", () => {
+  assert.equal(endDayError("2026-12-19", "2026-12-23", TODAY, false), null);
+  assert.equal(endDayError("2026-12-19", "2027-01-03", TODAY, false), null); // 15 nights
+  assert.equal(
+    endDayError("2026-12-19", "2027-01-04", TODAY, false),
+    "Home leave is at most 15 nights.",
+  );
+  assert.equal(
+    endDayError("2026-12-19", "2026-12-19", TODAY, false),
+    "The return day must be after the start day.",
+  );
+  assert.equal(endDayError("2026-12-19", "", TODAY, false), "Choose the return day.");
+  // Away since the 15th: back today is fine, yesterday is not.
+  assert.equal(endDayError("2026-12-15", TODAY, TODAY, true), null);
+  assert.equal(
+    endDayError("2026-12-15", "2026-12-16", TODAY, true),
+    "That day has already passed.",
+  );
+});
+
+test("I've left for home is offered only on an approved leave's days, before it starts", () => {
+  assert.equal(canStartNow(leave({ start_day: TODAY, end_day: "2026-12-19" }), TODAY), true);
+  assert.equal(canStartNow(leave({ start_day: "2026-12-15", end_day: "2026-12-18" }), TODAY), true);
+  assert.equal(canStartNow(leave(), TODAY), false); // starts on the 19th
+  // The end day itself is the return day: too late to start.
+  assert.equal(canStartNow(leave({ start_day: "2026-12-15", end_day: TODAY }), TODAY), false);
+  assert.equal(
+    canStartNow(leave({ start_day: TODAY, status: "pending", phase: null }), TODAY),
+    false,
+  );
+  assert.equal(canStartNow(leave({ start_day: TODAY, phase: "away" }), TODAY), false);
+});
+
+test("nights and phases read as words, never colour alone", () => {
+  assert.equal(nightsText(1), "1 night");
+  assert.equal(nightsText(15), "15 nights");
+  assert.equal(leavePhaseLabel(leave({ status: "pending", phase: null })), "Waiting");
+  assert.equal(leavePhaseLabel(leave()), "Booked");
+  assert.equal(leavePhaseLabel(leave({ phase: "away" })), "Away");
+  assert.equal(leavePhaseLabel(leave({ phase: "overdue" })), "Overdue");
+  assert.equal(leavePhaseLabel(leave({ phase: "back" })), "Back");
+  assert.equal(leavePhaseLabel(leave({ status: "declined", phase: null })), "Declined");
+  assert.equal(leavePhaseLabel(leave({ status: "cancelled", phase: null })), "Cancelled");
+  assert.equal(leavePhaseLabel(leave({ status: "expired", phase: null })), "Expired");
+});
+
+test("the office's Leave page shows waiting unless the address names another view", () => {
+  assert.equal(leaveView(undefined), "waiting");
+  assert.equal(leaveView("away"), "away");
+  assert.equal(leaveView("past"), "past");
+  assert.equal(leaveView("booked"), "booked");
+  assert.equal(leaveView("everything"), "waiting");
+  assert.equal(leaveView(["away", "past"]), "waiting");
+});

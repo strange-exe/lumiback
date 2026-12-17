@@ -5,6 +5,7 @@ import { cache } from "react";
 import { REGISTER_MAX } from "@/features/admin/lists";
 import { callBackend, streamBackend } from "@/lib/backend";
 import type {
+  AdminLeave,
   AdminOuting,
   AdminOverview,
   AdminScanPage,
@@ -19,7 +20,9 @@ import type {
   HelpRequest,
   Holiday,
   Hostel,
+  LeaveView,
   OfficeStudent,
+  RecordLeavePage,
   RecordOutingPage,
   RecordRequestPage,
   Report,
@@ -60,7 +63,11 @@ async function callCounted<T>(path: string, token: string): Promise<Counted<T>> 
 }
 
 /** The ids reaching here were checked as UUIDs by the page; encoding is belt and braces. */
-function recordPath(id: string, list: "outings" | "requests" | "scans", before?: string): string {
+function recordPath(
+  id: string,
+  list: "outings" | "requests" | "leave" | "scans",
+  before?: string,
+): string {
   const path = `/admin/students/${encodeURIComponent(id)}/${list}`;
   return before ? `${path}?${new URLSearchParams({ before }).toString()}` : path;
 }
@@ -75,7 +82,7 @@ export const adminApi = {
   /** `hostel`: one of the office's hostels (else a 404). `q`: a name or roll number. */
   outings(
     token: string,
-    state: "all" | "out" | "overdue" = "all",
+    state: "all" | "out" | "overdue" | "leave" = "all",
     filters: RegisterFilters = {},
   ): Promise<AdminOuting[]> {
     const query = registerQuery(filters);
@@ -138,6 +145,16 @@ export const adminApi = {
   },
   recordScans(token: string, id: string, before?: string): Promise<AdminScanPage> {
     return callBackend<AdminScanPage>(recordPath(id, "scans", before), { token });
+  },
+  /** Their home leaves booked from this office's hostels (readable with leave switched off). */
+  recordLeave(token: string, id: string, before?: string): Promise<RecordLeavePage> {
+    return callBackend<RecordLeavePage>(recordPath(id, "leave", before), { token });
+  },
+
+  /** One view of the office's home leave (a 404 while leave is switched off). */
+  leave(token: string, view: LeaveView): Promise<AdminLeave[]> {
+    const query = new URLSearchParams({ view });
+    return callBackend<AdminLeave[]>(`/admin/leave?${query.toString()}`, { token });
   },
 
   gates(token: string): Promise<Gate[]> {

@@ -31,6 +31,12 @@ test("alerts' actions read in plain words", () => {
   assert.equal(actionLabel("escalation:call"), "Late follow-ups: call");
 });
 
+test("home leave decisions and return-day moves have their own area", () => {
+  assert.equal(isAuditArea("leave"), true);
+  assert.equal(actionLabel("leave:approve"), "Home leave: approve");
+  assert.equal(actionLabel("leave:end-day"), "Home leave: end-day");
+});
+
 test("update announcements have their own area", () => {
   assert.equal(isAuditArea("announce"), true);
   assert.equal(actionLabel("announce:update"), "Announcements: update");

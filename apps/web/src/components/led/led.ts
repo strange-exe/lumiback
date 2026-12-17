@@ -17,7 +17,7 @@ export interface Countdown {
   state: "out" | "late";
   /** What the board shows: "1:12", "45", "+18", "+1:05". */
   text: string;
-  unit: "h" | "min";
+  unit: "h" | "min" | "days";
   /** The same in words, for screen readers: "1 hour 12 minutes left", "18 minutes late". */
   label: string;
 }
@@ -53,5 +53,24 @@ export function countdown(msLeft: number): Countdown {
     text: late ? `+${figure}` : figure,
     unit: hours > 0 ? "h" : "min",
     label: `${inWords(minutes)} ${late ? "late" : "left"}`,
+  };
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The countdown for home leave, which lasts up to 15 nights: whole days (rounded down) while
+ * two or more days are left or late, so the board never sits at the hour board's 99:59 cap;
+ * the ordinary countdown under that.
+ */
+export function longCountdown(msLeft: number): Countdown {
+  const days = Math.floor(Math.abs(msLeft) / DAY_MS);
+  if (days < 2) return countdown(msLeft);
+  const late = msLeft <= 0;
+  return {
+    state: late ? "late" : "out",
+    text: late ? `+${days}` : String(days),
+    unit: "days",
+    label: `${days} days ${late ? "late" : "left"}`,
   };
 }

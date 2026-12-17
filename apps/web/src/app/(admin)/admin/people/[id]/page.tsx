@@ -19,14 +19,17 @@ import {
   type RecordTab,
 } from "@/features/admin/record";
 import { studentRecordOr404 } from "@/features/admin/record-data";
+import { datesText, dayText, leavePhaseLabel } from "@/features/home-leave/limits";
 import { inViaLabel } from "@/features/outings/corrections";
 import { officeLateNote } from "@/features/outings/running-late";
 import { formatDay, formatMinutes } from "@/features/outings/time";
 import { ApiError } from "@/lib/api-error";
 import { requireStaff } from "@/lib/session";
 import type {
+  AdminLeave,
   AdminRequest,
   AdminScanPage,
+  RecordLeavePage,
   RecordOuting,
   RecordOutingPage,
   RecordRequestPage,
@@ -42,6 +45,7 @@ interface PageProps {
 type TabPage =
   | { tab: "outings"; page: RecordOutingPage }
   | { tab: "requests"; page: RecordRequestPage }
+  | { tab: "leave"; page: RecordLeavePage }
   | { tab: "scans"; page: AdminScanPage };
 
 /** A student this office doesn't look after is a 404, as if they didn't exist (the API says so). */
@@ -58,6 +62,8 @@ function readTab(token: string, id: string, tab: RecordTab, before?: string): Pr
   switch (tab) {
     case "requests":
       return adminApi.recordRequests(token, id, before).then((page) => ({ tab, page }));
+    case "leave":
+      return adminApi.recordLeave(token, id, before).then((page) => ({ tab, page }));
     case "scans":
       return adminApi.recordScans(token, id, before).then((page) => ({ tab, page }));
     default:
@@ -85,10 +91,14 @@ export default async function StudentRecordPage({
   if (id === null) notFound();
   const { tab, before } = recordView(await searchParams);
   // The record's top was already read (and checked) by the layout: this reuses it.
-  const [record, list] = await Promise.all([
+  const [record, list, overview] = await Promise.all([
     studentRecordOr404(token, id),
     orNotFound(readTab(token, id, tab, before)),
+    adminApi.overview(token).catch(() => null),
   ]);
+  // The Home leave tab shows while leave is switched on (or when the address asks for it: a
+  // past leave stays readable after leave is switched off).
+  const tabs = RECORD_TABS.filter((t) => t !== "leave" || overview?.leave_enabled || tab === t);
   const { student } = record;
   const status = STATUS[student.status];
   const older =
@@ -163,7 +173,7 @@ export default async function StudentRecordPage({
         </h2>
         <nav aria-label="Record">
           <ul className="flex flex-wrap gap-1 rounded-control bg-accent-soft p-1">
-            {RECORD_TABS.map((t) => (
+            {tabs.map((t) => (
               <li key={t}>
                 <Link
                   href={recordHref(id, t)}
@@ -195,6 +205,8 @@ export default async function StudentRecordPage({
           <OutingList outings={list.page.items} />
         ) : list.tab === "requests" ? (
           <RequestList requests={list.page.items} />
+        ) : list.tab === "leave" ? (
+          <LeaveList leaves={list.page.items} />
         ) : list.page.items.length === 0 ? (
           <Empty>No gate scans{before ? " before these" : ""}.</Empty>
         ) : (
@@ -267,6 +279,11 @@ function OutingCard({ outing: o }: { outing: RecordOuting }): ReactNode {
           ) : null}
           {o.on_request ? (
             <span className="rounded-full bg-good-soft px-2.5 py-0.5 text-good">Approved form</span>
+          ) : null}
+          {o.home_leave ? (
+            <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-accent">
+              Home leave
+            </span>
           ) : null}
         </span>
       </header>
@@ -349,6 +366,55 @@ function OutingCard({ outing: o }: { outing: RecordOuting }): ReactNode {
         </div>
       ) : null}
     </article>
+  );
+}
+
+/** Their home leave, newest booked first: read only (the Leave page is where it changes). */
+function LeaveList({ leaves }: { leaves: AdminLeave[] }): ReactNode {
+  if (leaves.length === 0) return <Empty>No home leave booked from your hostels.</Empty>;
+  return (
+    <ol aria-label="Home leave" className="divide-y divide-line border-y border-line">
+      {leaves.map((l) => (
+        <li key={l.id} className="flex flex-col gap-1 py-3.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <p className="font-bold text-ink">{datesText(l)}</p>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-sm font-bold ${
+                l.status === "declined" || l.phase === "overdue"
+                  ? "bg-danger-soft text-danger"
+                  : l.status === "approved"
+                    ? "bg-good-soft text-good"
+                    : "bg-line text-ink"
+              }`}
+            >
+              {leavePhaseLabel(l)}
+            </span>
+          </div>
+          <p className="break-words text-ink">
+            To {l.destination}
+            {l.reason ? `: ${l.reason}` : ""}
+          </p>
+          <p className="text-sm text-muted">
+            Booked {formatWhen(l.created_at)}, parent or guardian knows
+            {l.hostel ? `, from ${l.hostel}` : ""}
+          </p>
+          {l.original_end_day ? (
+            <p className="text-sm text-muted">
+              Return day moved from {dayText(l.original_end_day)}.
+            </p>
+          ) : null}
+          {l.decided_by || l.decided_at ? (
+            <p className="text-sm text-muted">
+              {l.status === "declined" ? "Declined" : "Approved"}
+              {l.decided_by ? ` by ${l.decided_by}` : ""}
+              {l.decided_at ? `, ${formatWhen(l.decided_at)}` : ""}
+              {l.called_parent ? ", after calling their parent or guardian" : ""}
+              {l.note ? `: ${l.note}` : ""}
+            </p>
+          ) : null}
+        </li>
+      ))}
+    </ol>
   );
 }
 
