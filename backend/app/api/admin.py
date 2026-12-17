@@ -967,6 +967,12 @@ async def set_role(
         raise HTTPException(
             status.HTTP_409_CONFLICT, detail="Make someone else an admin first"
         ) from None
+    except svc.LeaveOpen:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="They have home leave waiting, booked or under way. Change their role once "
+            "it's over or cancelled.",
+        ) from None
     except svc.NoHostels:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Choose at least one hostel for a warden"

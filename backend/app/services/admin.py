@@ -71,6 +71,11 @@ class LastAdmin(Exception):
     """Refused: the campus would be left without an admin."""
 
 
+class LeaveOpen(Exception):
+    """Refused: a student with home leave waiting, booked or under way can't become staff (they
+    could then decide or move it themselves)."""
+
+
 # The developer role comes from scripts/make_developer.py; the dashboard never changes a
 # developer's role, email or on/off state, and never deletes one.
 DEVELOPER_LOCKED = "A developer's account is changed on the server, not here"
@@ -1041,6 +1046,12 @@ async def set_role(
     leaves_hostel = role != UserRole.STUDENT and target.hostel_id is not None
     if target.role == role and current == wanted and not leaves_hostel:
         return target
+    if target.role == UserRole.STUDENT and role != UserRole.STUDENT:
+        open_leave = exists().where(
+            HomeLeave.student_id == target.id, HomeLeave.closed_at.is_(None)
+        )
+        if await session.scalar(select(open_leave)):
+            raise LeaveOpen
     if target.role == UserRole.ADMIN and role != UserRole.ADMIN:
         # Lock the admin rows while counting: two admins demoting each other at the same moment
         # must not both see "2 admins" and leave none. Only admins who can sign in count: an

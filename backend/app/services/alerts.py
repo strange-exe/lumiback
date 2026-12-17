@@ -725,23 +725,31 @@ def _overdue_text(due: datetime) -> str:
 async def _expire_leaves(session: AsyncSession, now: datetime, web_url: str) -> int:
     """Leaves that can no longer happen close as expired, and the student is told: one still
     waiting once its start day has passed, and one approved but never started once its end
-    day has come (it starts only before the end day)."""
+    day has come (it starts only before the end day).
+
+    The leaves are locked first, skipping any that a start (home_leave.start, just before
+    midnight) or a decision holds: an UPDATE alone would wait for that start and then expire
+    the leave anyway, as its NOT EXISTS reads the snapshot from before the start's outing."""
     today = ist_date(now)
     started = select(Outing.id).where(Outing.home_leave_id == HomeLeave.id).exists()
+    expiring = and_(
+        HomeLeave.closed_at.is_(None),
+        or_(
+            and_(HomeLeave.status == LeaveStatus.PENDING, HomeLeave.start_day < today),
+            and_(HomeLeave.status == LeaveStatus.APPROVED, HomeLeave.end_day <= today, ~started),
+        ),
+    )
+    ids = list(
+        await session.scalars(
+            select(HomeLeave.id).where(expiring).with_for_update(skip_locked=True)
+        )
+    )
+    if not ids:
+        return 0
     rows = (
         await session.execute(
             update(HomeLeave)
-            .where(
-                HomeLeave.closed_at.is_(None),
-                or_(
-                    and_(HomeLeave.status == LeaveStatus.PENDING, HomeLeave.start_day < today),
-                    and_(
-                        HomeLeave.status == LeaveStatus.APPROVED,
-                        HomeLeave.end_day <= today,
-                        ~started,
-                    ),
-                ),
-            )
+            .where(HomeLeave.id.in_(ids), expiring)
             .values(status=LeaveStatus.EXPIRED, closed_at=now)
             .returning(
                 HomeLeave.id,
@@ -791,16 +799,13 @@ async def _leave_approval_reminders(
 ) -> int:
     """Leaves still waiting, as request_reminders (without its today-only filter): after
     `request_remind` the deciders (the leave's hostel's wardens, or the head wardens or admins
-    if it has none) are reminded once; after LEAVE_BACKUP_AFTER, or once it has waited
-    `request_backup` and starts tomorrow or sooner, the head wardens (the admins if there are
-    none) are told once, unless they were the deciders already. Returns how many leaves."""
+    if it has none) are reminded once; after LEAVE_BACKUP_AFTER, or from the day before its
+    start, whichever comes first (spec Q6: a fixed rule, not a setting), the head wardens (the
+    admins if there are none) are told once, unless they were the deciders already. Returns
+    how many leaves."""
     starts_soon = ist_date(now) + timedelta(days=1)
     backup_due = or_(
-        HomeLeave.created_at <= now - LEAVE_BACKUP_AFTER,
-        and_(
-            HomeLeave.start_day <= starts_soon,
-            HomeLeave.created_at <= now - t.request_backup,
-        ),
+        HomeLeave.created_at <= now - LEAVE_BACKUP_AFTER, HomeLeave.start_day <= starts_soon
     )
     rows = (
         await session.execute(
@@ -842,9 +847,7 @@ async def _leave_approval_reminders(
                     to=to, backup=False, waited=waited, web_url=web_url
                 ),
             )
-        backup_now = leave.created_at <= now - LEAVE_BACKUP_AFTER or (
-            leave.start_day <= starts_soon and leave.created_at <= now - t.request_backup
-        )
+        backup_now = leave.created_at <= now - LEAVE_BACKUP_AFTER or leave.start_day <= starts_soon
         if leave.backup_notified_at is None and backup_now:
             leave.backup_notified_at = now
             told = {u.id for u in deciders}

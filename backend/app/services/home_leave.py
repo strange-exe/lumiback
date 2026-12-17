@@ -206,6 +206,12 @@ async def briefs(session: AsyncSession, outing_list: list[Outing]) -> dict[uuid.
 # ---------- starting and ending ----------
 
 
+async def _locked(session: AsyncSession, leave_id: uuid.UUID) -> HomeLeave | None:
+    """The leave under a row lock, as the database has it once locked: an earlier read in this
+    transaction (the gate's `startable`) must not leave stale values behind the lock."""
+    return await session.get(HomeLeave, leave_id, with_for_update=True, populate_existing=True)
+
+
 def _in_window(leave: HomeLeave, today: date) -> bool:
     """A leave starts on one of its days: from the start day up to the day before it ends."""
     return leave.start_day <= today < leave.end_day
@@ -241,7 +247,7 @@ async def start(
 
     NotFound: not theirs. NotStartable: not approved, closed, started, or not one of its days.
     outings.AlreadyOut (after a rollback): they're already out, or a simultaneous start won."""
-    leave = await session.get(HomeLeave, leave_id, with_for_update=True)
+    leave = await _locked(session, leave_id)
     if leave is None or leave.student_id != student.id:
         raise NotFound
     if leave.status is not LeaveStatus.APPROVED or leave.closed_at is not None:
@@ -322,7 +328,7 @@ async def cancel(
     session: AsyncSession, student_id: uuid.UUID, leave_id: uuid.UUID, now: datetime
 ) -> HomeLeave:
     """The student calls off a leave that hasn't started: waiting or booked."""
-    leave = await session.get(HomeLeave, leave_id, with_for_update=True)
+    leave = await _locked(session, leave_id)
     if leave is None or leave.student_id != student_id:
         raise NotFound
     if (
@@ -360,6 +366,16 @@ async def mine(
 # ---------- the hostel office ----------
 
 
+def _office_may_act(staff: Staff, leave: HomeLeave) -> bool:
+    """A leave of the staff member's hostels, never their own (set_role refuses to make a
+    student with leave open staff; this holds even if one slips through)."""
+    return (
+        leave.student_id is not None
+        and leave.student_id != staff.user.id
+        and staff.covers_hostel(leave.hostel_id)
+    )
+
+
 async def decide(
     session: AsyncSession,
     staff: Staff,
@@ -370,10 +386,10 @@ async def decide(
     called_parent: bool,
     now: datetime,
 ) -> HomeLeave:
-    """Approves or declines a waiting leave. Out of the staff member's hostels: NotFound, as if
-    it didn't exist. The caller audits and commits."""
-    leave = await session.get(HomeLeave, leave_id, with_for_update=True)
-    if leave is None or leave.student_id is None or not staff.covers_hostel(leave.hostel_id):
+    """Approves or declines a waiting leave. Out of the staff member's hostels, or their own:
+    NotFound, as if it didn't exist. The caller audits and commits."""
+    leave = await _locked(session, leave_id)
+    if leave is None or not _office_may_act(staff, leave):
         raise NotFound
     if leave.status is not LeaveStatus.PENDING:
         raise NotOpen
@@ -400,6 +416,7 @@ class EndChanged:
     student: User
     was: date  # the end day before this change
     due: datetime  # the new return time
+    settled: bool  # an open late escalation was resolved (the caller audits that too)
 
 
 def end_refusal(leave: HomeLeave, end_day: date, away: bool, now: datetime) -> str | None:
@@ -420,19 +437,21 @@ async def _outing_locked(session: AsyncSession, leave_id: uuid.UUID) -> Outing |
 
 async def _settle_escalation(
     session: AsyncSession, staff: Staff, outing_id: uuid.UUID, note: str | None, now: datetime
-) -> None:
-    """An open late escalation for this outing is resolved: the office has spoken to them."""
+) -> bool:
+    """An open late escalation for this outing is resolved: the office has spoken to them, and
+    they are no longer late (change_end refuses a return time already gone). True if one was."""
     escalation = await session.scalar(
         select(Escalation)
         .where(Escalation.outing_id == outing_id, Escalation.resolved_at.is_(None))
         .with_for_update()
     )
     if escalation is None:
-        return
+        return False
     escalation.resolved_at = now
     escalation.resolved_by = staff.user.id
     settled = f"{ESCALATION_SETTLED}: {note}" if note else ESCALATION_SETTLED
     escalation.note = settled[:ESCALATION_NOTE_MAX]
+    return True
 
 
 async def change_end(
@@ -450,12 +469,13 @@ async def change_end(
     (original_end_day). None: it already ends that day (nothing changes). The caller audits,
     tells the student and commits.
 
-    NotFound: not in the staff member's hostels (or no such leave). NotOpen: not approved, or
-    closed. Refused: the dates aren't allowed."""
+    NotFound: not in the staff member's hostels, their own, or no such leave. NotOpen: not
+    approved, or closed. Refused: the dates aren't allowed, or once away, the new return time
+    has already passed (they would still be late, with the escalation closed for good)."""
     # The outing first, then the leave: the order outings.mark_return locks them in.
     outing = await _outing_locked(session, leave_id)
-    leave = await session.get(HomeLeave, leave_id, with_for_update=True)
-    if leave is None or leave.student_id is None or not staff.covers_hostel(leave.hostel_id):
+    leave = await _locked(session, leave_id)
+    if leave is None or not _office_may_act(staff, leave):
         raise NotFound
     if leave.status is not LeaveStatus.APPROVED or leave.closed_at is not None:
         raise NotOpen
@@ -471,16 +491,17 @@ async def change_end(
     student = await session.get(User, leave.student_id)
     assert student is not None  # the leave's student_id is set
     new_due = await due(session, student, end_day)
+    settled = False
     if outing is not None:
-        if new_due <= outing.left_at:
-            raise Refused("That return time is before they left.")
+        if new_due <= now:  # also covers a time before they left
+            raise Refused("That return time has already passed.")
         outing.expected_return_at = new_due
         # The late alert runs again from the new time (its outbox key carries the due time).
         # A second escalation can't open (one per outing); the 9 AM reminders still run.
         outing.overdue_notified_at = None
         outing.late_reply = None
         outing.late_replied_at = None
-        await _settle_escalation(session, staff, outing.id, note, now)
+        settled = await _settle_escalation(session, staff, outing.id, note, now)
         await outbox.cancel(session, reminder_keys(leave.id))
     was = leave.end_day
     if leave.original_end_day is None:
@@ -490,7 +511,7 @@ async def change_end(
     leave.end_changed_at = now
     leave.due_reminded_at = None  # the new end day's morning reminder
     await session.flush()
-    return EndChanged(leave, student, was, new_due)
+    return EndChanged(leave, student, was, new_due, settled)
 
 
 def _in_view(view: View) -> tuple[ColumnElement[bool], tuple]:

@@ -14,10 +14,11 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.models import CampusSettings
+from app.models import CampusSettings, User
 from app.push import MemoryPushSender
 from app.services import alerts, home_leave
 from app.services.rules import IST, ist_date
+from app.services.safe_return import PER_STUDENT, reserve
 from tests.helpers import GATE, PASSWORD, create_gate, kiosk_qr, make_admin, set_rules, signup
 from tests.test_wardens import register_token, run_sweep, set_role, student, user_id
 
@@ -421,6 +422,64 @@ def test_staff_cannot_book_leave(client, db, on, admin, warden):
     assert leaves(db) == []
 
 
+def test_promoting_a_student_with_leave_open_is_refused(client, db, on, admin, anna, hostels):
+    """A student made staff with a leave open could decide it themselves: settle it first."""
+    got = booked(client, anna)
+    for role, ids in (("warden", [hostels["A"]]), ("head_warden", [])):
+        r = set_role(client, admin, "anna@geu.ac.in", role, ids)
+        assert r.status_code == 409 and "home leave" in r.json()["detail"], r.text
+    assert client.delete(f"/leave/{got['id']}", headers=anna).status_code == 204
+    r = set_role(client, admin, "anna@geu.ac.in", "warden", [hostels["A"]])
+    assert r.status_code == 200, r.text
+
+
+def make_warden_in_db(db, email: str, hostel_id: str) -> None:
+    """Staff with a leave of their own, as set_role no longer allows (an account changed before
+    it refused, or a role change racing a booking)."""
+    db.execute(
+        text("UPDATE users SET role = 'warden', hostel_id = NULL WHERE email = :e"), {"e": email}
+    )
+    db.execute(
+        text(
+            "INSERT INTO warden_hostels (user_id, hostel_id) "
+            "SELECT id, :h FROM users WHERE email = :e"
+        ),
+        {"e": email, "h": hostel_id},
+    )
+    db.commit()
+
+
+def test_staff_never_decide_move_or_start_their_own_leave(
+    client, db, on, gate, warden, anna, hostels
+):
+    got = approved(client, warden, anna)
+    make_warden_in_db(db, "anna@geu.ac.in", hostels["A"])
+    later = today() + timedelta(days=5)
+    assert end_day(client, anna, got["id"], later).status_code == 404  # as if it didn't exist
+    r = scan(client, anna, gate, purpose="leave")  # an ordinary outing, not their leave
+    assert r.status_code == 200 and r.json()["outing"]["home_leave"] is None, r.text
+    db.execute(text("UPDATE home_leaves SET status = 'pending', decided_by = NULL"))
+    db.commit()
+    assert decide(client, anna, got["id"]).status_code == 404
+    assert leaves(db) == [("pending", False)]
+
+
+def test_a_closed_leave_shows_no_family_contact(client, on, warden, anna):
+    """The contact is for calling about an open leave; a closed one's row leaves it out, so an
+    office the student has since left never reads the family's current number."""
+    got = booked(client, anna)
+    [row] = waiting(client, warden)
+    assert (row["emergency_name"], row["emergency_phone"]) == ("Sunita Sharma", STORED_PHONE)
+    client.delete(f"/leave/{got['id']}", headers=anna)
+    [row] = waiting(client, warden, "past")
+    assert (row["name"], row["status"]) == ("Anna", "cancelled")
+    assert (row["emergency_name"], row["emergency_relation"], row["emergency_phone"]) == (
+        None,
+        None,
+        None,
+    )
+
+
 def test_other_hostels_warden_gets_404_on_decide_and_list(client, db, on, warden, anna, bina):
     a, b = booked(client, anna), booked(client, bina)
     assert [x["id"] for x in waiting(client, warden)] == [a["id"]]
@@ -815,6 +874,101 @@ def test_scan_replay_within_60s_neither_double_starts_nor_ends(client, db, on, g
     assert leaves(db) == [("approved", False)]
 
 
+LEAVE_STARTED = "Your home leave has already started. Scan in at the gate when you're back."
+
+
+def test_a_gate_scan_just_after_the_app_start_does_not_end_the_leave(
+    client, db, on, gate, warden, anna
+):
+    """ "I've left for home" in the app, then a tap at the gate on the way out (or the answer
+    "leaving for home" to a question asked before the app start): not a return."""
+    got = approved(client, warden, anna)
+    assert start(client, anna, got["id"]).status_code == 201
+    for extra in ({}, {"purpose": "leave"}):
+        r = scan(client, anna, gate, **extra)
+        assert (r.status_code, r.json()["detail"]) == (409, LEAVE_STARTED)
+    assert (outings(db), gate_scans(db)) == ([(got["id"], False, "self", None)], [])
+    assert leaves(db) == [("approved", False)]
+    # Later on, a tap at the gate is the return.
+    db.execute(text("UPDATE outings SET left_at = left_at - interval '1 hour'"))
+    db.commit()
+    r = scan(client, anna, gate)
+    assert r.json()["direction"] == "in", r.text
+    assert leaves(db) == [("approved", True)]
+
+
+def test_answering_leave_again_after_a_gate_start_does_not_end_it(
+    client, db, on, gate, warden, anna
+):
+    got = approved(client, warden, anna)
+    assert scan(client, anna, gate, purpose="leave").status_code == 200
+    age_scans(db)
+    r = scan(client, anna, gate, purpose="leave")  # past the replay window: still no return
+    assert (r.status_code, r.json()["detail"]) == (409, LEAVE_STARTED)
+    assert outings(db) == [(got["id"], False, "gate", None)]
+
+
+def test_asking_leave_or_trip_gives_the_safe_return_slot_back(
+    client, db, on, gate, admin, warden, anna
+):
+    client.patch("/profile", json={"emergency_email": "sunita@example.com"}, headers=anna)
+    approved(client, warden, anna)
+    for _ in range(PER_STUDENT.max_hits + 1):
+        r = scan(client, anna, gate, safe_return=True)
+        assert r.json()["detail"]["code"] == "leave_or_trip"
+    anna_id = uuid.UUID(user_id(client, admin, "anna@geu.ac.in"))
+    assert client.portal.call(reserve, client.app.state.limiter, anna_id, "sunita@example.com")
+
+
+def test_start_reads_the_leave_as_it_is_under_the_lock(client, db, on, warden, anna):
+    """The gate reads the leave (startable) before start locks it: a change committed in
+    between, such as the office moving the end day, is what the outing gets."""
+    approved(client, warden, anna, start=0, nights=2)
+    later = today() + timedelta(days=4)
+    student_id = db.execute(text("SELECT student_id FROM home_leaves")).scalar_one()
+
+    async def run() -> datetime:
+        async with client.app.state.sessionmaker() as session:
+            student = await session.get(User, student_id)
+            now = datetime.now(UTC)
+            leave = await home_leave.startable(session, student, now)
+            assert leave is not None
+            db.execute(text("UPDATE home_leaves SET end_day = :d"), {"d": later})
+            db.commit()
+            outing = await home_leave.start(session, student, leave.id, now)
+            due = outing.expected_return_at
+            await session.rollback()
+            return due
+
+    assert client.portal.call(run).astimezone(IST).date() == later
+
+
+def test_the_sweep_skips_a_leave_being_started(client, db, on, warden, anna):
+    """A start at the last moment of its last start day, while the sweep expires leaves just
+    after midnight: the sweep must not close a leave whose outing is opening."""
+    got = approved(client, warden, anna, start=0, nights=1)
+    student_id = db.execute(text("SELECT student_id FROM home_leaves")).scalar_one()
+    midnight = ist_at(today() + timedelta(days=1), 0, 1)  # its end day: too late to start
+
+    async def run() -> int:
+        maker = client.app.state.sessionmaker
+        async with maker() as starting, maker() as sweeping:
+            student = await starting.get(User, student_id)
+            await home_leave.start(starting, student, uuid.UUID(got["id"]), datetime.now(UTC))
+            await sweeping.execute(text("SET LOCAL lock_timeout = '2s'"))
+            swept = await alerts.leave_sweep(
+                sweeping, midnight, await alerts.timings(sweeping), "https://x.test", enabled=True
+            )
+            await sweeping.commit()
+            await starting.commit()
+            return swept
+
+    assert client.portal.call(run) == 0
+    assert sweep_at(client, midnight) == 0  # started: its outing ends it
+    assert leaves(db) == [("approved", False)]
+    assert outings(db) == [(got["id"], False, "self", None)]
+
+
 def test_cannot_check_out_while_away(client, db, on, warden, anna):
     got = approved(client, warden, anna)
     start(client, anna, got["id"])
@@ -875,6 +1029,50 @@ def test_office_return_correction_closes_leave(client, db, on, warden, anna):
     assert r.status_code == 200, r.text
     assert outings(db) == [(got["id"], True, "self", "staff")]
     assert leaves(db) == [("approved", True)]
+
+
+def test_office_records_the_return_of_a_leave_begun_over_30_days_ago(client, db, on, warden, anna):
+    """15 nights and an overstay can pass the 30-day limit on corrections: the office can still
+    end a leave that is under way."""
+    got = approved(client, warden, anna)
+    outing = start(client, anna, got["id"]).json()
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = now() - interval '31 days', "
+            "expected_return_at = now() - interval '16 days'"
+        )
+    )
+    db.commit()
+    at = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    r = client.post(
+        f"/admin/outings/{outing['id']}/correction",
+        json={"kind": "return", "returned_at": at, "reason": "Came back without scanning"},
+        headers=warden,
+    )
+    assert r.status_code == 200, r.text
+    assert leaves(db) == [("approved", True)]
+    # Once ended, it is as old as any other outing: no more changes.
+    r = client.post(
+        f"/admin/outings/{outing['id']}/correction",
+        json={"kind": "return_time", "returned_at": at, "reason": "Wrong time"},
+        headers=warden,
+    )
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "Outings older than 30 days can't be changed.",
+    )
+
+
+def test_without_rules_a_leave_is_due_at_8_pm(client, db, on, warden, anna):
+    """Spec Q1: the end day's return-by, or 8 PM when no rules apply (here: the student's
+    hostel was removed and the campus has no default)."""
+    got = approved(client, warden, anna, start=0, nights=2)
+    db.execute(text("UPDATE users SET hostel_id = NULL WHERE email = 'anna@geu.ac.in'"))
+    db.execute(text("UPDATE campus_settings SET default_rule_set_id = NULL"))
+    db.commit()
+    outing = start(client, anna, got["id"]).json()
+    due = datetime.fromisoformat(outing["expected_return_at"]).astimezone(IST)
+    assert (due.date(), due.strftime("%H:%M")) == (today() + timedelta(days=2), "20:00")
 
 
 def test_running_late_refused_on_leave(client, db, on, warden, anna):
@@ -1112,6 +1310,11 @@ def test_end_day_change_resolves_open_escalation(client, db, push, on, warden, a
         text("SELECT resolved_at IS NOT NULL, resolved_by IS NOT NULL, note FROM escalations")
     ).one()
     assert tuple(escalation) == (True, True, "Leave end date changed by the office: Bus cancelled")
+    moved = f"{today().isoformat()} -> {(today() + timedelta(days=1)).isoformat()}"
+    assert audit(db)[-2:] == [
+        ("leave:end-day", f"anna@geu.ac.in (Anna): {moved}"),
+        ("escalation:resolve", "anna@geu.ac.in (Anna)"),  # as resolving it by hand is
+    ]
     # A second overstay: the late alert fires again, but no second escalation (one per outing).
     db.execute(
         text(
@@ -1124,6 +1327,36 @@ def test_end_day_change_resolves_open_escalation(client, db, push, on, warden, a
     db.execute(text("UPDATE outings SET overdue_notified_at = now() - interval '11 minutes'"))
     db.commit()
     assert run_sweep(client, push).escalated == 0
+
+
+def test_end_day_change_to_a_return_time_already_gone_is_refused(
+    client, db, push, on, warden, anna
+):
+    """Due back yesterday and escalated: moving the end day to today, after today's return-by,
+    would leave them still late with the escalation closed for good (one per outing)."""
+    got = approved(client, warden, anna, start=0, nights=1)
+    start(client, anna, got["id"])
+    away_two_days(db, timedelta(minutes=41), alerted_ago=timedelta(minutes=11))  # ended yesterday
+    assert run_sweep(client, push).escalated == 1
+    set_rules(db, "closed")  # today's return-by was a few minutes ago
+    r = end_day(client, warden, got["id"], today())
+    assert (r.status_code, r.json()["detail"]) == (422, "That return time has already passed.")
+    assert db.execute(text("SELECT resolved_at FROM escalations")).scalar_one() is None
+    assert [a for a, _ in audit(db) if a == "leave:end-day"] == []
+
+
+def test_end_day_change_brings_the_new_end_days_reminder(client, db, on, warden, anna):
+    got = approved(client, warden, anna, start=0, nights=2)
+    start(client, anna, got["id"])
+    end, later = today() + timedelta(days=2), today() + timedelta(days=3)
+    away_due(db, ist_at(end, 21, 30))
+    assert sweep_at(client, ist_at(end, 9, 30)) == 1
+    assert end_day(client, warden, got["id"], later).status_code == 200
+    assert sweep_at(client, ist_at(later, 9, 30)) == 1  # a second one, for the new day
+    assert queued(db, "leave_due") == [
+        (f"leave-due:{got['id']}:{later.isoformat()}", "anna@geu.ac.in")
+    ]
+    assert cancelled(db) == ["leave_due"]  # the old day's, given up
 
 
 def test_end_day_needs_an_approved_open_leave_in_scope(
@@ -1239,17 +1472,23 @@ def test_pending_reminded_then_backed_up_to_head_wardens(client, db, push, on, w
 
 
 def test_backup_comes_the_day_before_the_start(client, db, push, on, warden, head, anna):
-    """Starting tomorrow: the head wardens are told once it has waited the backup time,
-    without waiting a whole day."""
+    """Spec Q6: after 24 hours or the day before the start, whichever comes first, a fixed
+    rule. Starting tomorrow: the head wardens are told at the next sweep."""
     register_token(client, head, "ExponentPushToken[headPhone00001]")
     booked(client, anna, start=1)
-    leave_asked_ago(db, 20)
-    run_sweep(client, push)
-    assert titles(push, "ExponentPushToken[headPhone00001]") == []
-    leave_asked_ago(db, 31)
+    leave_asked_ago(db, 2)
     run_sweep(client, push)
     [m] = [m for _, m in push.outbox if m.title == "Backup decision needed"]
-    assert m.body == "Anna's home leave has waited 31 min. Approve or decline in Leave."
+    assert m.body == "Anna's home leave has waited 2 min. Approve or decline in Leave."
+
+
+def test_no_backup_before_the_day_before_the_start(client, db, push, on, warden, head, anna):
+    booked(client, anna, start=2)
+    leave_asked_ago(db, 2)
+    run_sweep(client, push)
+    assert queued(db, "leave_backup") == []
+    assert sweep_at(client, ist_at(today() + timedelta(days=1), 0, 5)) == 1
+    assert [email for _, email in queued(db, "leave_backup")] == ["head@geu.ac.in"]
 
 
 def test_backup_skips_head_wardens_already_deciders(client, db, push, on, head, bina):
@@ -1280,7 +1519,10 @@ def test_no_approval_reminders_while_flag_off(client, db, push, on, warden, anna
 def test_pending_expires_after_start_day(client, db, push, on, anna):
     register_token(client, anna, ANNA_PHONE)
     got = booked(client, anna, start=0, nights=3)
-    assert run_sweep(client, push).leave_swept == 0  # today is still its start day
+    # Today is still its start day: not expired. (The sweep may still count it: one starting
+    # today or tomorrow gets the head wardens' backup alert at once, spec Q6.)
+    run_sweep(client, push)
+    assert leaves(db) == [("pending", False)]
     db.execute(text("UPDATE home_leaves SET start_day = start_day - 1"))
     db.commit()
     leave_on(db, False)  # expiry runs with the flag off too

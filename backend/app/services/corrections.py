@@ -174,9 +174,16 @@ async def by_staff(
     outing = await session.get(Outing, outing_id)
     if outing is None or not staff.covers_hostel(outing.hostel_id):
         raise _not_found()
-    if outing.left_at < now - CORRECTABLE_FOR:
-        raise Refused(409, "Outings older than 30 days can't be changed.")
     kind = CorrectionKind(body.kind)
+    # A home leave under way can outlast the limit (15 nights and an overstay): recording its
+    # return is the only way the office can end it, and it changes no past record.
+    leave_under_way = (
+        kind is CorrectionKind.RETURN
+        and outing.home_leave_id is not None
+        and outing.returned_at is None
+    )
+    if outing.left_at < now - CORRECTABLE_FOR and not leave_under_way:
+        raise Refused(409, "Outings older than 30 days can't be changed.")
     _check_kind(kind, outing)
     if body.returned_at is not None and kind is not CorrectionKind.CANCEL:
         await _check_time(session, outing, body.returned_at, now)

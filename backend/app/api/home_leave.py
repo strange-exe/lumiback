@@ -238,6 +238,10 @@ async def leave_rows(
             name = u.name
         else:  # a deleted account: only a leave its outing used is kept, with the name on it
             name = student_name(o, u) if o is not None else "(deleted account)"
+        # The family contact is for calling about an open leave (the student can't change
+        # hostel or role while one is open). A closed one leaves it out: the office it was
+        # booked from may no longer look after them.
+        contact = u if u is not None and leave.closed_at is None else None
         out.append(
             AdminLeaveOut(
                 id=leave.id,
@@ -261,9 +265,9 @@ async def leave_rows(
                 created_at=leave.created_at,
                 outing_id=o.id if o else None,
                 expected_return_at=o.expected_return_at if o else None,
-                emergency_name=u.emergency_name if u else None,
-                emergency_relation=u.emergency_relation if u else None,
-                emergency_phone=u.emergency_phone if u else None,
+                emergency_name=contact.emergency_name if contact else None,
+                emergency_relation=contact.emergency_relation if contact else None,
+                emergency_phone=contact.emergency_phone if contact else None,
                 original_end_day=leave.original_end_day,
                 waiting_on=svc.waiting_on(leave, staffed),
             )
@@ -354,6 +358,9 @@ async def change_leave_end(
             student.email, student.name, student.roll_no, AUDIT_TARGET_MAX - len(moved)
         )
         audit(session, staff_.user, "leave:end-day", target + moved)
+        if changed.settled:  # in the log like any other resolved escalation
+            label = person_label(student.email, student.name, student.roll_no, AUDIT_TARGET_MAX)
+            audit(session, staff_.user, "escalation:resolve", label)
         ids = await alerts.leave_end_changed(
             session, changed.leave, student, changed.due, sender.web_url
         )

@@ -30,6 +30,7 @@ from app.models import (
     ScanDirection,
     ScanResult,
     User,
+    Via,
 )
 from app.schemas import GateScanIn, OutingCreateIn
 from app.security.gate_codes import (
@@ -46,6 +47,7 @@ from app.security.gate_codes import (
 from app.services import home_leave, outings, rules
 from app.services.audit_trail import audit
 from app.services.safe_return import Back
+from app.services.staff import staff_of
 
 EARTH_RADIUS_M = 6_371_000
 MAX_ACCURACY_M = 150  # worse than this, GPS cannot say which side of a gate you're on
@@ -55,6 +57,9 @@ REPLAY_WINDOW = timedelta(seconds=60)  # a second accepted scan this soon is a d
 # outing_is_stale).
 STALE_PAST_DUE = timedelta(hours=6)
 STALE_AFTER_LEAVING = timedelta(hours=18)
+# A home leave started with "I've left for home" this recently: a scan is the tap on the way
+# out, not the return (see LeaveStarted).
+LEAVE_START_GRACE = timedelta(minutes=30)
 
 
 class ScanRejected(Exception):
@@ -84,6 +89,21 @@ class LeaveOrTrip(Exception):
     def __init__(self, leave: HomeLeave) -> None:
         super().__init__("leave or trip")
         self.leave = leave
+
+
+class LeaveStarted(Exception):
+    """A scan while a home leave is under way that can't be its return: the answer "leaving for
+    home" (the leave started in the app after the gate asked), or a tap on the way out soon
+    after "I've left for home". Nothing is recorded, as for a double scan."""
+
+
+def leave_just_started(outing: Outing, body: GateScanIn, now: datetime) -> bool:
+    """`outing` (open) is a home leave this scan must not end (LeaveStarted)."""
+    if outing.home_leave_id is None:
+        return False
+    if body.purpose == "leave":
+        return True
+    return outing.out_via is Via.SELF and now - outing.left_at < LEAVE_START_GRACE
 
 
 @dataclass(frozen=True)
@@ -296,6 +316,8 @@ async def scan(
     ).scalar_one_or_none()
     if last is not None and now - last < REPLAY_WINDOW:
         raise AlreadyScanned  # nothing recorded: the earlier scan already did the work
+    if open_outing is not None and leave_just_started(open_outing, body, now):
+        raise LeaveStarted  # nothing recorded: the leave is under way
 
     # Left on an earlier day and never tapped in: probably back long ago. Counting this scan
     # as the return would mark them in while they walk out. A home leave lasts days, so its
@@ -313,7 +335,9 @@ async def scan(
     if going_out and await leave_enabled(session):
         student = await session.get(User, user_id)
         assert student is not None  # the caller is signed in as this user
-        leave = await home_leave.startable(session, student, now)
+        # Only a student's leave starts (staff never act on their own: see set_role).
+        if await staff_of(session, student) is None:
+            leave = await home_leave.startable(session, student, now)
         if leave is not None and body.purpose is None:
             raise LeaveOrTrip(leave)  # ask home leave or short trip (nothing recorded)
 

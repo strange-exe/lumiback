@@ -146,6 +146,12 @@ async def scan(
         raise HTTPException(
             status.HTTP_409_CONFLICT, detail="You just scanned. Check Today to see your status."
         ) from None
+    except svc.LeaveStarted:
+        await release_unused(limiter, slot, None)
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="Your home leave has already started. Scan in at the gate when you're back.",
+        ) from None
     except outings.AlreadyOut:  # a parallel request opened an outing first
         await release_unused(limiter, slot, None)
         raise HTTPException(
