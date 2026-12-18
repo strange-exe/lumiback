@@ -574,6 +574,24 @@ def test_retries_of_one_lost_answer_are_bounded(client, db):
     assert rows == RETRIES_PER_TOKEN + 2  # the sign-in's token, the rotation, one per retry
 
 
+def test_retries_of_a_token_rotated_just_before_it_expired_are_bounded(client, db):
+    """Audit run-21 NV-3: a token rotated in its last RETRY_WINDOW is past its own expiry when
+    retried, yet still a retry (rotate() accepts it). It must be counted per token like any
+    retry, not per IP only, or each retry from a new IP writes a row unbounded."""
+    register(client, "a@example.com")
+    first = login(client, "a@example.com")["refresh_token"]
+    _later(db, 30 * 86400 - 10)  # its 30 days are nearly up: 10 s left
+    _renewed(client, first)  # the rotation, its answer lost
+    _later(db, 20)  # retired 20 s ago, and past its own expiry
+    for i in range(RETRIES_PER_TOKEN):
+        r = _refresh(client, first, from_ip(client, f"198.51.102.{40 + i}"))
+        assert r.status_code == 200, (i, r.text)
+    r = _refresh(client, first, from_ip(client, "198.51.102.90"))
+    assert r.status_code == 429
+    rows = db.execute(text("SELECT count(*) FROM refresh_tokens")).scalar_one()
+    assert rows == RETRIES_PER_TOKEN + 2
+
+
 def test_a_retry_still_works_when_the_sign_ins_renewals_are_used_up(client):
     """Review 2026-12-10: a retry refused until its window closes turns into reuse and signs
     the phone out (ending a safe-return share), so retries never wait on the renewal limits."""

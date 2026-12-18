@@ -35,6 +35,11 @@ class AlreadyOut(Exception):
     pass
 
 
+class OnLeave(Exception):
+    """mark_return(refuse_leave=True) found a home-leave outing: it ends at the gate or by
+    the office's correction, never from the app."""
+
+
 def status_of(outing: Outing, now: datetime) -> str:
     if outing.returned_at is not None:
         return "returned"
@@ -233,6 +238,7 @@ async def mark_return(
     at: datetime | None = None,
     via: InVia | None = None,
     web_url: str | None = None,
+    refuse_leave: bool = False,
 ) -> Returned | None:
     """Atomic: two simultaneous 'I'm back' taps (or scans) close the outing once. Ends its
     safe-return share in the same transaction (`pepper`: the code pepper, which identifies
@@ -245,16 +251,22 @@ async def mark_return(
 
     Lock order: the safe-return share before the outing, as stopping a share and the sweep's
     expiry take them (share, then forget_address on the outing); the opposite order would
-    deadlock with them."""
+    deadlock with them.
+
+    `refuse_leave`: the student's own "I'm back" raises OnLeave for a home-leave outing. It is
+    read with the outing the update closes, so a leave started after an earlier check can't
+    be ended here."""
     open_outing = (
         await session.execute(
-            select(Outing.id, Outing.safe_return_session_id).where(
+            select(Outing.id, Outing.safe_return_session_id, Outing.home_leave_id).where(
                 Outing.student_id == student_id, Outing.returned_at.is_(None)
             )
         )
     ).one_or_none()
     if open_outing is None:
         return None
+    if refuse_leave and open_outing.home_leave_id is not None:  # set at start, never changed
+        raise OnLeave
     if open_outing.safe_return_session_id is not None:  # set at check-out, never changed
         await session.execute(
             select(ShareSession.id)

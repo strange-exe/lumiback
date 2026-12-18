@@ -176,19 +176,29 @@ async def _leave_upkeep(
     timings: alerts.Timings,
     web_url: str,
 ) -> int:
-    """Home leave's expiry and reminders (alerts.leave_sweep), in a savepoint of its own: a
-    failure here is logged and undone alone, never taking the late alerts and escalations
-    (a late leave's included) down with it. Returns how many leaves it acted on."""
+    """Home leave's expiry and reminders (alerts.leave_sweep), each step in a savepoint of its
+    own: a failure is logged and undone alone, never taking the other steps or the late alerts
+    and escalations (a late leave's included) down with it. Returns how many leaves it acted
+    on."""
+    failed: list[tuple[str, Exception]] = []
+    campus = None
     try:
         async with session.begin_nested():
             campus = await session.get(CampusSettings, 1)
-            return await alerts.leave_sweep(
-                session, now, timings, web_url, enabled=bool(campus and campus.leave_enabled)
-            )
-    except Exception as e:
-        logger.exception("home leave upkeep failed")  # tried again next sweep
-        await error_reports.record_server(sessionmaker, e, "sweep: home leave upkeep")
-        return 0
+    except Exception as e:  # the approval reminders wait (as if leave were off); the rest run
+        failed.append(("settings", e))
+    done = await alerts.leave_sweep(
+        session,
+        now,
+        timings,
+        web_url,
+        enabled=bool(campus and campus.leave_enabled),
+        failed=failed,
+    )
+    for step, e in failed:  # each tried again next sweep
+        logger.error("home leave %s failed", step, exc_info=e)
+        await error_reports.record_server(sessionmaker, e, f"sweep: home leave {step}")
+    return done
 
 
 async def sweep(

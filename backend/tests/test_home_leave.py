@@ -14,9 +14,13 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.models import CampusSettings, User
+from app.api import home_leave as home_leave_api
+from app.models import CampusSettings, User, UserRole
 from app.push import MemoryPushSender
+from app.schemas import LeaveIn
+from app.services import admin as admin_svc
 from app.services import alerts, home_leave
+from app.services import outings as outings_svc
 from app.services.rules import IST, ist_date
 from app.services.safe_return import PER_STUDENT, reserve
 from tests.helpers import GATE, PASSWORD, create_gate, kiosk_qr, make_admin, set_rules, signup
@@ -356,13 +360,28 @@ def test_booking_is_rate_limited(client, on, anna):
 def test_a_retry_with_the_same_key_books_once(client, db, push, on, warden, anna):
     register_token(client, warden, WARDEN_PHONE)
     headers = {**anna, "Idempotency-Key": str(uuid.uuid4())}
-    first = client.post("/leave", json=leave(), headers=headers)
-    again = client.post("/leave", json=leave(), headers=headers)
+    first = client.post("/leave", json=leave(reason="Exams over"), headers=headers)
+    again = client.post("/leave", json=leave(reason="Exams over"), headers=headers)
     assert (first.status_code, again.status_code) == (201, 201)
     assert first.json() == again.json()
     assert len(leaves(db)) == 1 and len(push.outbox) == 1
     other = client.post("/leave", json=leave(nights=3), headers=headers)
     assert other.status_code == 422 and "Idempotency-Key" in other.json()["detail"]
+    # What's kept for the retry is the leave's id, never what the student wrote (the privacy
+    # page: ids, counts and a hash only; audit run-21 hardening).
+    kept = db.execute(text("SELECT response::text FROM idempotent_requests")).scalar_one()
+    assert "Dehradun" not in kept and "Exams" not in kept
+
+
+def test_a_replayed_booking_answers_from_the_leave_as_it_is(client, db, on, warden, anna):
+    headers = {**anna, "Idempotency-Key": str(uuid.uuid4())}
+    first = client.post("/leave", json=leave(reason="Exams over"), headers=headers).json()
+    assert first["reason"] == "Exams over"
+    decide(client, warden, first["id"])
+    again = client.post("/leave", json=leave(reason="Exams over"), headers=headers)
+    assert again.status_code == 201, again.text
+    assert (again.json()["id"], again.json()["status"]) == (first["id"], "approved")
+    assert again.json()["destination"] == "Dehradun"
 
 
 # ---------- one open leave at a time ----------
@@ -557,6 +576,23 @@ def test_a_student_without_the_app_is_emailed_the_decision(client, on, warden, a
     assert [m.to for m in mail] == ["anna@geu.ac.in"]
     assert [m.subject for m in mail] == ["Lumiback: your home leave request was declined"]
     assert "Exams that week" in mail[0].body
+
+
+def test_office_notes_are_one_clean_line_or_none(client, db, on, warden, anna):
+    """The decision note goes to the student (push and email) and the end-day note onto an
+    escalation: no control or invisible formatting characters, and a blank note is no note
+    (audit run-21 hardening)."""
+    got = booked(client, anna)
+    flipped = "Approved" + chr(0x202E) + "denied"
+    for bad in (flipped, "line one\nline two"):
+        r = decide(client, warden, got["id"], approve=False, note=bad)
+        assert r.status_code == 422, (bad, r.text)
+    r = decide(client, warden, got["id"], approve=False, note="   ")
+    assert r.status_code == 200 and r.json()["note"] is None
+    assert db.execute(text("SELECT note FROM home_leaves")).scalar_one() is None
+    other = approved(client, warden, anna)
+    r = end_day(client, warden, other["id"], today() + timedelta(days=3), note=flipped)
+    assert r.status_code == 422
 
 
 def test_decision_scope_follows_booking_hostel(client, db, on, admin, warden, anna, hostels):
@@ -943,6 +979,25 @@ def test_start_reads_the_leave_as_it_is_under_the_lock(client, db, on, warden, a
     assert client.portal.call(run).astimezone(IST).date() == later
 
 
+def test_im_back_refuses_a_leave_outing_where_it_closes(client, db, on, warden, anna):
+    """The "I'm back" refusal comes from the same read of the open outing as the close (which
+    is pinned to that outing's id), not from a separate earlier check, so a leave started in
+    between can't be ended from the app (audit run-21 hardening). This checks the refusal at
+    the close; the pinning is mark_return's conditional update."""
+    got = approved(client, warden, anna, start=0)
+    assert start(client, anna, got["id"]).status_code == 201
+    student_id = db.execute(text("SELECT student_id FROM home_leaves")).scalar_one()
+
+    async def run() -> None:
+        async with client.app.state.sessionmaker() as session:
+            with pytest.raises(outings_svc.OnLeave):
+                await outings_svc.mark_return(session, student_id, pepper="p", refuse_leave=True)
+            await session.rollback()
+
+    client.portal.call(run)
+    assert outings(db) == [(got["id"], False, "self", None)]
+
+
 def test_the_sweep_skips_a_leave_being_started(client, db, on, warden, anna):
     """A start at the last moment of its last start day, while the sweep expires leaves just
     after midnight: the sweep must not close a leave whose outing is opening."""
@@ -967,6 +1022,99 @@ def test_the_sweep_skips_a_leave_being_started(client, db, on, warden, anna):
     assert sweep_at(client, midnight) == 0  # started: its outing ends it
     assert leaves(db) == [("approved", False)]
     assert outings(db) == [(got["id"], False, "self", None)]
+
+
+def test_a_booking_during_a_hostel_move_is_for_the_new_hostel(client, db, on, hostels, anna):
+    """The request read the student before a move committed: the booking waits for the move
+    and books from the hostel they are in now, not the one it read (audit run-21 hardening)."""
+    student_id = db.execute(
+        text("SELECT id FROM users WHERE email = 'anna@geu.ac.in'")
+    ).scalar_one()
+
+    async def run() -> uuid.UUID | None:
+        maker = client.app.state.sessionmaker
+        async with maker() as moving, maker() as booking:
+            student = await booking.get(User, student_id)  # as the request read it: Hostel A
+            moved = await moving.get(User, student_id, with_for_update=True)
+            assert moved is not None
+            moved.hostel_id = uuid.UUID(hostels["B"])
+            await moving.flush()
+            task = asyncio.create_task(
+                home_leave.book(booking, student, LeaveIn(**leave()), datetime.now(UTC))
+            )
+            await asyncio.sleep(0.5)  # the booking is waiting on the move
+            await moving.commit()
+            got = await task
+            await booking.commit()
+            return got.hostel_id
+
+    assert client.portal.call(run) == uuid.UUID(hostels["B"])
+
+
+def test_a_promotion_waits_for_a_booking_in_flight(client, db, on, admin, anna):
+    """A role change checks "no open leave" only after any booking in flight has committed,
+    so a student isn't made staff with a leave waiting (audit run-21 hardening)."""
+    student_id = db.execute(
+        text("SELECT id FROM users WHERE email = 'anna@geu.ac.in'")
+    ).scalar_one()
+    actor_id = db.execute(
+        text("SELECT id FROM users WHERE email = 'office@geu.ac.in'")
+    ).scalar_one()
+
+    async def run() -> None:
+        maker = client.app.state.sessionmaker
+        async with maker() as booking, maker() as promoting:
+            student = await booking.get(User, student_id)
+            await home_leave.book(booking, student, LeaveIn(**leave()), datetime.now(UTC))
+            actor = await promoting.get(User, actor_id)
+            target = await promoting.get(User, student_id)
+            task = asyncio.create_task(
+                admin_svc.set_role(promoting, actor, target, UserRole.HEAD_WARDEN)
+            )
+            await asyncio.sleep(0.5)  # the role change is waiting on the booking
+            await booking.commit()
+            with pytest.raises(admin_svc.LeaveOpen):
+                await task
+
+    client.portal.call(run)
+    role = db.execute(text("SELECT role FROM users WHERE id = :i"), {"i": student_id}).scalar_one()
+    assert (role, leaves(db)) == ("student", [("pending", False)])
+
+
+def test_a_hostel_with_open_leave_cannot_be_deleted(client, db, on, admin, hostels, anna):
+    """Its office decides and runs the leave: deleting the hostel would leave it with nobody
+    who looks after it (audit run-21 hardening). Closed leave doesn't stop it."""
+    got = booked(client, anna)
+    r = client.delete(f"/admin/hostels/{hostels['A']}", headers=admin)
+    assert r.status_code == 409, r.text
+    assert "home leave" in r.json()["detail"]
+    assert db.execute(text("SELECT count(*) FROM hostels")).scalar_one() == 2
+    assert client.delete(f"/leave/{got['id']}", headers=anna).status_code == 204
+    assert client.delete(f"/admin/hostels/{hostels['A']}", headers=admin).status_code == 200
+
+
+def test_deleting_a_hostel_waits_for_a_booking_in_flight(client, db, on, admin, hostels, anna):
+    """A booking holds its student's row; the delete takes its students' rows before looking
+    for open leave, so it waits, sees the booking and refuses, instead of deadlocking on the
+    hostel row (audit run-21 review)."""
+    student_id = db.execute(
+        text("SELECT id FROM users WHERE email = 'anna@geu.ac.in'")
+    ).scalar_one()
+
+    async def run() -> int:
+        async with client.app.state.sessionmaker() as booking:
+            student = await booking.get(User, student_id)
+            await home_leave.book(booking, student, LeaveIn(**leave()), datetime.now(UTC))
+            deleting = asyncio.create_task(
+                asyncio.to_thread(client.delete, f"/admin/hostels/{hostels['A']}", headers=admin)
+            )
+            await asyncio.sleep(1)  # the delete is waiting on Anna's row
+            assert not deleting.done()
+            await booking.commit()
+            return (await deleting).status_code
+
+    assert client.portal.call(run) == 409
+    assert db.execute(text("SELECT count(*) FROM hostels")).scalar_one() == 2
 
 
 def test_cannot_check_out_while_away(client, db, on, warden, anna):
@@ -1359,6 +1507,33 @@ def test_end_day_change_brings_the_new_end_days_reminder(client, db, on, warden,
     assert cancelled(db) == ["leave_due"]  # the old day's, given up
 
 
+def test_end_day_moves_are_limited_per_leave(client, db, on, head, warden, anna):
+    """Each move messages the student, so moving it back and forth can't flood them (audit
+    run-21 NV-2): a few moves an hour per leave, whoever makes them. A refused move changes
+    nothing, and the same day again (a no-op) doesn't count."""
+    got = approved(client, warden, anna, start=1, nights=2)
+    first = today() + timedelta(days=1)
+    for _ in range(home_leave_api.LEAVE_END_MOVES.max_hits + 1):  # refused moves give it back
+        r = end_day(client, warden, got["id"], first + timedelta(days=16))
+        assert r.status_code == 422, r.text
+    days = [first + timedelta(days=n) for n in (3, 2)]
+    for n in range(home_leave_api.LEAVE_END_MOVES.max_hits):
+        assert end_day(client, warden, got["id"], days[n % 2]).status_code == 200
+        assert end_day(client, warden, got["id"], days[n % 2]).status_code == 200  # no-op
+    last = days[(home_leave_api.LEAVE_END_MOVES.max_hits - 1) % 2]
+    other = days[home_leave_api.LEAVE_END_MOVES.max_hits % 2]
+    for who in (warden, head):  # per leave, not per staff member
+        r = end_day(client, who, got["id"], other)
+        assert r.status_code == 429, r.text
+    assert client.get("/leave", headers=anna).json()["open"]["end_day"] == last.isoformat()
+    moves = [a for a, _ in audit(db) if a == "leave:end-day"]
+    assert len(moves) == home_leave_api.LEAVE_END_MOVES.max_hits
+    sent = db.execute(
+        text("SELECT count(*) FROM alert_outbox WHERE kind = 'leave_end_changed'")
+    ).scalar_one()
+    assert sent == home_leave_api.LEAVE_END_MOVES.max_hits
+
+
 def test_end_day_needs_an_approved_open_leave_in_scope(
     client, db, on, gate, head, warden, anna, bina
 ):
@@ -1387,6 +1562,32 @@ def test_end_day_needs_an_approved_open_leave_in_scope(
 
 def ist_at(day: date, hour: int, minute: int = 0) -> datetime:
     return datetime.combine(day, time(hour, minute), tzinfo=IST)
+
+
+def test_one_failing_leave_step_does_not_stop_the_others(
+    client, db, push, on, warden, anna, bina, monkeypatch
+):
+    """Each part of the leave sweep (expiry, approval reminders, end-day and overdue reminders)
+    is undone alone when it fails, and the failure is reported (audit run-21 hardening)."""
+    booked(client, anna, start=1)
+    gone = booked(client, bina, start=1)  # its start day passes: only expiry may touch it
+    db.execute(text("UPDATE home_leaves SET created_at = now() - interval '2 days'"))
+    shift = "UPDATE home_leaves SET start_day = start_day - 3, end_day = end_day - 3 WHERE id = :i"
+    db.execute(text(shift), {"i": gone["id"]})
+    db.commit()
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("expiry blew up")
+
+    monkeypatch.setattr(alerts, "_expire_leaves", broken)
+    run_sweep(client, push)
+    reminded = dict(
+        db.execute(text("SELECT id::text, reminded_at IS NOT NULL FROM home_leaves")).all()
+    )
+    # The approval reminder still went, but not for a leave it's too late to approve.
+    assert reminded == {next(i for i in reminded if i != gone["id"]): True, gone["id"]: False}
+    where = db.execute(text("SELECT route FROM error_reports")).scalars().all()
+    assert where == ["sweep: home leave expiry"]
 
 
 def sweep_at(client, when: datetime) -> int:

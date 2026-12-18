@@ -686,9 +686,26 @@ class LeaveListOut(BaseModel):
     past: list[LeaveOut]  # the last few closed ones, newest first
 
 
+def _blank_to_none(value: object) -> object:
+    return None if isinstance(value, str) and not value.strip() else value
+
+
+# The office's note on a leave, read by the student (push, email) or kept on an escalation:
+# one line without control or invisible formatting characters; blank is no note.
+LeaveNote = Annotated[
+    Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, max_length=200),
+        BeforeValidator(_no_control_characters),
+    ]
+    | None,
+    BeforeValidator(_blank_to_none),
+]
+
+
 class LeaveDecisionIn(Input):
     approve: bool
-    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+    note: LeaveNote = None
     called_parent: bool = False  # the decider phoned the parent (optional)
 
 
@@ -696,7 +713,7 @@ class LeaveEndIn(Input):
     """The hostel office moves an approved leave's end day (the student phoned)."""
 
     end_day: date  # the new return day (IST); still 1 to 15 nights from the start day
-    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+    note: LeaveNote = None
 
 
 # ---------- gates (tap in / tap out) ----------

@@ -109,9 +109,10 @@ async def renewing_sign_in(session: AsyncSession, token: str) -> Renewal | None:
         await session.execute(
             select(presented.user_id, presented.family_id, presented.revoked_at).where(
                 presented.token_hash == hash_refresh_token(token),
-                presented.expires_at > now,
                 or_(
-                    presented.revoked_at.is_(None),
+                    and_(presented.revoked_at.is_(None), presented.expires_at > now),
+                    # A retry whatever the token's own expiry, as _retry decides it: one
+                    # rotated in its last RETRY_WINDOW is past it when retried (audit run-21).
                     and_(presented.revoked_at >= now - RETRY_WINDOW, family_on),
                 ),
             )

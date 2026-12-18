@@ -1047,6 +1047,8 @@ async def set_role(
     if target.role == role and current == wanted and not leaves_hostel:
         return target
     if target.role == UserRole.STUDENT and role != UserRole.STUDENT:
+        # A booking in flight holds their row (home_leave.book): wait for it, so it is seen.
+        await session.execute(select(User.id).where(User.id == target.id).with_for_update())
         open_leave = exists().where(
             HomeLeave.student_id == target.id, HomeLeave.closed_at.is_(None)
         )

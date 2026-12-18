@@ -1,4 +1,5 @@
-"""Idempotency-Key for the posts that notify every student (a board post, an office notice).
+"""Idempotency-Key for the posts that notify every student (a board post, an office notice)
+and for a home-leave booking (which notifies the hostel office).
 
 A phone that lost the answer to a post (a slow network, the app sent to the background) shows
 "try again", and the retry used to post and push to every student a second time. Now the client

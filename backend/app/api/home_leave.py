@@ -25,6 +25,7 @@ from app.api.deps import (
     SessionDep,
     StaffUser,
     enforce,
+    too_many,
 )
 from app.models import HomeLeave, Hostel, LeaveStatus, Outing, User
 from app.push import DAY, PushMessage
@@ -37,7 +38,7 @@ from app.schemas import (
     LeaveOut,
     OutingOut,
 )
-from app.security.rate_limit import Limit
+from app.security.rate_limit import Limit, RateLimited
 from app.services import alerts, idempotency, outings, staff
 from app.services import home_leave as svc
 from app.services.admin import person_label, student_name
@@ -50,6 +51,9 @@ office = APIRouter(prefix="/admin/leave", tags=["home leave"], dependencies=[Lea
 LEAVE_ASKS = Limit(max_hits=10, window_seconds=3600)
 # "I've left for home": one start per leave, so a few tries an hour is plenty.
 LEAVE_STARTS = Limit(max_hits=10, window_seconds=3600)
+# Every end-day move messages the student (push, or email without the app), each its own
+# message: a few an hour per leave, whoever moves it, so back and forth can't flood them.
+LEAVE_END_MOVES = Limit(max_hits=5, window_seconds=3600)
 LEAVE_ROUTE = "leave:book"  # services/idempotency.py
 CALLED_PARENT = ", called parent"  # added to a decision's audit target
 
@@ -84,6 +88,21 @@ def _leave_out(leave: HomeLeave, outing: Outing | None, now: datetime) -> LeaveO
     )
 
 
+async def _replayed(session: AsyncSession, first: dict, student_id: uuid.UUID) -> LeaveOut:
+    """The answer to a retried booking, read from the leave as it is now. Only its id is kept
+    with the key: never what the student wrote (services/idempotency.py, the privacy page)."""
+    found = (
+        await session.execute(
+            select(HomeLeave, Outing)
+            .outerjoin(Outing, Outing.home_leave_id == HomeLeave.id)
+            .where(HomeLeave.id == uuid.UUID(first["id"]), HomeLeave.student_id == student_id)
+        )
+    ).first()
+    if found is None:  # gone since (kept a day, leaves far longer): as for any unknown leave
+        raise NOT_FOUND
+    return _leave_out(found[0], found[1], datetime.now(UTC))
+
+
 # ---------- the student ----------
 
 
@@ -109,14 +128,14 @@ async def book_leave(
     key: IdempotencyKey = None,
 ) -> LeaveOut:
     """Books home leave for the hostel's office to decide, and tells its wardens. A retry with
-    the same Idempotency-Key gets the first answer, with no second booking or push."""
+    the same Idempotency-Key gets that leave as it is now, with no second booking or push."""
     await _student_only(session, me)
-    student_id, name, hostel_id = me.id, me.name, me.hostel_id  # readable after a rollback
+    student_id, name = me.id, me.name  # readable after a rollback
     digest = idempotency.fingerprint(body)
     if (
         first := await idempotency.replay(session, student_id, LEAVE_ROUTE, key, digest)
     ) is not None:
-        return LeaveOut(**first)
+        return await _replayed(session, first, student_id)
     await enforce(limiter, "leave:user", str(student_id), LEAVE_ASKS)
     now = datetime.now(UTC)
     try:
@@ -127,14 +146,15 @@ async def book_leave(
         # A copy of this request (same key) that got there first: its answer, not a 409.
         first = await idempotency.replay(session, student_id, LEAVE_ROUTE, key, digest)
         if first is not None:
-            return LeaveOut(**first)
+            return await _replayed(session, first, student_id)
         raise ALREADY_OPEN from None
+    hostel_id = leave.hostel_id  # as booked, under the lock (a move may have just committed)
     out = _leave_out(leave, None, now)
-    idempotency.remember(session, student_id, LEAVE_ROUTE, key, digest, out.model_dump(mode="json"))
+    idempotency.remember(session, student_id, LEAVE_ROUTE, key, digest, {"id": str(out.id)})
     if (
         first := await idempotency.commit(session, student_id, LEAVE_ROUTE, key, digest)
     ) is not None:
-        return LeaveOut(**first)
+        return await _replayed(session, first, student_id)
     asked = (
         f"{svc.day_text(out.start_day)} to {svc.day_text(out.end_day)} "
         f"({svc.nights_text(out.nights)})"
@@ -336,13 +356,40 @@ async def change_leave_end(
     staff_: StaffUser,
     session: SessionDep,
     sender: OutboxDep,
+    limiter: LimiterDep,
 ) -> AdminLeaveOut:
     """Moves an approved leave's end day (booked or away): once away, its return time moves
     and the late alert runs from the new time. Audited, and the student is told. The same
-    end day again changes nothing."""
+    end day again changes nothing. Only saved moves count against LEAVE_END_MOVES: the hit is
+    taken before any row is locked (never waiting on the limiter while holding the outing) and
+    given back when nothing is saved (refused, a no-op after all, or a failed commit)."""
     now = datetime.now(UTC)
+    hits: list[int] = []
+    current = await session.scalar(select(HomeLeave.end_day).where(HomeLeave.id == leave_id))
+    if current is not None and current != body.end_day:  # a move: unknown ids are refused below
+        try:
+            hits = await limiter.hit_all([("leave-end:leave", str(leave_id), LEAVE_END_MOVES)])
+        except RateLimited as e:
+            raise too_many(e) from None
+    saved = False
     try:
-        changed = await svc.change_end(session, staff_, leave_id, body.end_day, body.note, now)
+        changed = await _change_end(session, staff_, leave_id, body, now)
+        if changed is not None:
+            ids = await _record_end_change(session, staff_, changed, sender.web_url)
+            await session.commit()
+            saved = True
+            sender.send_now(ids)
+    finally:
+        if not saved:
+            await limiter.undo(hits)
+    return (await leave_rows(session, [await svc.one(session, leave_id)], now))[0]
+
+
+async def _change_end(
+    session: AsyncSession, staff_: staff.Staff, leave_id: uuid.UUID, body: LeaveEndIn, now: datetime
+) -> svc.EndChanged | None:
+    try:
+        return await svc.change_end(session, staff_, leave_id, body.end_day, body.note, now)
     except svc.NotFound:
         raise NOT_FOUND from None
     except svc.NotOpen:
@@ -351,19 +398,19 @@ async def change_leave_end(
         ) from None
     except svc.Refused as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=e.message) from None
-    if changed is not None:
-        student = changed.student
-        moved = f": {changed.was.isoformat()} -> {changed.leave.end_day.isoformat()}"
-        target = person_label(
-            student.email, student.name, student.roll_no, AUDIT_TARGET_MAX - len(moved)
-        )
-        audit(session, staff_.user, "leave:end-day", target + moved)
-        if changed.settled:  # in the log like any other resolved escalation
-            label = person_label(student.email, student.name, student.roll_no, AUDIT_TARGET_MAX)
-            audit(session, staff_.user, "escalation:resolve", label)
-        ids = await alerts.leave_end_changed(
-            session, changed.leave, student, changed.due, sender.web_url
-        )
-        await session.commit()
-        sender.send_now(ids)
-    return (await leave_rows(session, [await svc.one(session, leave_id)], now))[0]
+
+
+async def _record_end_change(
+    session: AsyncSession, staff_: staff.Staff, changed: svc.EndChanged, web_url: str
+) -> list[int]:
+    """Audits a saved end-day move and queues the student's message (sent after the commit)."""
+    student = changed.student
+    moved = f": {changed.was.isoformat()} -> {changed.leave.end_day.isoformat()}"
+    target = person_label(
+        student.email, student.name, student.roll_no, AUDIT_TARGET_MAX - len(moved)
+    )
+    audit(session, staff_.user, "leave:end-day", target + moved)
+    if changed.settled:  # in the log like any other resolved escalation
+        label = person_label(student.email, student.name, student.roll_no, AUDIT_TARGET_MAX)
+        audit(session, staff_.user, "escalation:resolve", label)
+    return await alerts.leave_end_changed(session, changed.leave, student, changed.due, web_url)

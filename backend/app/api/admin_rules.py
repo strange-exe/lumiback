@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 from pydantic import AwareDatetime
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.admin import day_range, own_hostel
@@ -34,6 +34,7 @@ from app.models import (
     DayRule,
     DayType,
     Holiday,
+    HomeLeave,
     Hostel,
     OutingRequest,
     RuleSet,
@@ -460,10 +461,25 @@ async def update_hostel(
 async def delete_hostel(
     hostel_id: uuid.UUID, me: RulesUser, session: SessionDep
 ) -> list[HostelOut]:
-    """Its students go back to the default rules until they pick another hostel."""
+    """Its students go back to the default rules until they pick another hostel. Refused
+    while a leave booked from it is open: its office decides and runs that leave."""
     hostel = await session.get(Hostel, hostel_id)
     if hostel is None:
         raise NOT_FOUND
+    # Its students' rows first, in the order bookings, moves and role changes take them (user
+    # before hostel): a booking in flight (holding its student's row) commits first and is
+    # seen below; one that comes later waits, then finds them without a hostel. Locking the
+    # hostel row here instead would deadlock with that booking (audit run-21 review).
+    await session.execute(
+        select(User.id).where(User.hostel_id == hostel_id).order_by(User.id).with_for_update()
+    )
+    open_leave = exists().where(HomeLeave.hostel_id == hostel_id, HomeLeave.closed_at.is_(None))
+    if await session.scalar(select(open_leave)):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="Students of this hostel have home leave waiting, booked or under way. "
+            "Delete it once those leaves are over.",
+        )
     # Deleting a hostel also drops its wardens' assignments (the rows cascade), and assigning
     # wardens is an admin's job: a head warden must ask an admin to move the wardens first.
     if not me.is_admin:

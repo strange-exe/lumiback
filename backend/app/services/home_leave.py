@@ -296,7 +296,17 @@ async def close_with_outing(session: AsyncSession, leave_id: uuid.UUID) -> None:
 async def book(session: AsyncSession, student: User, body: LeaveIn, now: datetime) -> HomeLeave:
     """A pending leave for the student's hostel's office to decide (flushed, not committed).
     AlreadyOpen (after a rollback) when they have one open, even from a request at the same
-    moment."""
+    moment.
+
+    Holds the student's row (FOR SHARE) and reads it afresh first: a hostel move or role change
+    (which lock it to check for an open leave) waits for this booking, and one that committed
+    after the request read the student is what the booking sees (audit run-21)."""
+    locked = await session.get(
+        User, student.id, with_for_update={"read": True}, populate_existing=True
+    )
+    if locked is None:
+        raise Refused(NO_HOSTEL)
+    student = locked
     if student.hostel_id is None:
         raise Refused(NO_HOSTEL)
     if not student.emergency_phone:

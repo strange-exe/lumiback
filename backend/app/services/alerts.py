@@ -814,6 +814,8 @@ async def _leave_approval_reminders(
             .where(
                 HomeLeave.status == LeaveStatus.PENDING,
                 HomeLeave.closed_at.is_(None),
+                # Still decidable: never relies on expiry having run first (its own step).
+                HomeLeave.start_day >= ist_date(now),
                 or_(
                     and_(
                         HomeLeave.reminded_at.is_(None),
@@ -970,18 +972,41 @@ def _reminder_hours(now: datetime) -> bool:
 
 
 async def leave_sweep(
-    session: AsyncSession, now: datetime, t: Timings, web_url: str, *, enabled: bool
+    session: AsyncSession,
+    now: datetime,
+    t: Timings,
+    web_url: str,
+    *,
+    enabled: bool,
+    failed: list[tuple[str, Exception]] | None = None,
 ) -> int:
     """Home leave's part of the sweep, at `now` (a parameter, so tests can set 9 AM): expiry
     (always), the approval reminders (only while leave is on: nobody can decide one while it's
     off), and between 9 AM and noon the end-day and overdue reminders (always: a leave under
     way still returns and escalates with leave off). Every step is a conditional update or a
     SKIP LOCKED read with one-time outbox keys, so running it twice changes nothing. Returns
-    how many leaves were expired, reminded or chased."""
-    done = await _expire_leaves(session, now, web_url)
+    how many leaves were expired, reminded or chased.
+
+    `failed`: each step runs in a savepoint of its own, and one that raises is undone alone and
+    added here as (step, error) while the others go on (the sweep reports them). Without it, a
+    failure raises."""
+    steps: list[tuple[str, Callable[[], Awaitable[int]]]] = [
+        ("expiry", lambda: _expire_leaves(session, now, web_url))
+    ]
     if enabled:
-        done += await _leave_approval_reminders(session, now, t, web_url)
+        steps.append(
+            ("approval reminders", lambda: _leave_approval_reminders(session, now, t, web_url))
+        )
     if _reminder_hours(now):
-        done += await _leave_due_reminders(session, now, web_url)
-        done += await _leave_overdue_reminders(session, now, web_url)
+        steps.append(("end-day reminders", lambda: _leave_due_reminders(session, now, web_url)))
+        steps.append(("overdue reminders", lambda: _leave_overdue_reminders(session, now, web_url)))
+    done = 0
+    for name, step in steps:
+        try:
+            async with session.begin_nested():
+                done += await step()
+        except Exception as e:
+            if failed is None:
+                raise
+            failed.append((name, e))
     return done

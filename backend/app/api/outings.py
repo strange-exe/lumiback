@@ -318,12 +318,16 @@ async def mark_return(
     tasks: BackgroundTasks,
     sender: OutboxDep,
 ) -> OutingOut:
-    open_ = await svc.current(session, me.id)
-    if open_ is not None and open_.home_leave_id is not None:
-        raise ON_LEAVE  # checked before anything changes
-    returned = await svc.mark_return(
-        session, me.id, pepper=settings.code_pepper.get_secret_value(), web_url=sender.web_url
-    )
+    try:
+        returned = await svc.mark_return(
+            session,
+            me.id,
+            pepper=settings.code_pepper.get_secret_value(),
+            web_url=sender.web_url,
+            refuse_leave=True,  # checked on the outing it closes, before anything changes
+        )
+    except svc.OnLeave:
+        raise ON_LEAVE from None
     if returned is None:
         raise NOT_OUT
     sender.send_now(returned.alerts)
