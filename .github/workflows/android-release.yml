@@ -1,19 +1,27 @@
 name: android release
 
 # Builds the Android app on EAS, publishes its three APKs as the GitHub release build-N, and points
-# the in-app update feed (apps/web/public/app/android.json) at them. Run it by hand from main once
-# the new build's runtime is in NATIVE_BUILDS and changelog.json has its "Install build N: ..."
-# entry. EAS deletes internal builds' files after about two weeks, so a build is released in the
-# same run that makes it.
+# the in-app update feed (apps/web/public/app/android.json) at them. It starts by itself after the
+# mobile checks pass on a push to main, and builds only when main's runtime is listed in
+# NATIVE_BUILDS (with its "Install build N: ..." changelog entry) and not released yet; otherwise
+# it ends there. It can also be run by hand. EAS deletes internal builds' files after about two
+# weeks, so a build is released in the same run that makes it.
 #
 # Jobs: build and verify hold EXPO_TOKEN and run npm code with a read-only token; publish holds the
 # write token and installs nothing.
 #
-# Secrets: EXPO_TOKEN (an Expo robot token for this project) and GOOGLE_SERVICES_JSON_BASE64
+# Secrets: EXPO_TOKEN (an Expo robot token for this project), GOOGLE_SERVICES_JSON_BASE64
 # (apps/mobile/google-services.json, base64: the file is part of the runtime fingerprint, so it
-# must be byte for byte the one the build's runtime was computed with).
+# must be byte for byte the one the build's runtime was computed with), and optionally
+# RELEASE_TOKEN (the owner's fine-grained token, Contents and Workflows read/write on this repo):
+# with it, releases and feed commits are the owner's and may tag any commit; without it,
+# github-actions makes them.
 
 on:
+  workflow_run:
+    workflows: [mobile]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       build_id:
@@ -31,12 +39,22 @@ permissions:
 concurrency:
   group: android-release
   cancel-in-progress: false
+  # Keep every waiting run (the default keeps only the newest), so a push never drops a hand-started one.
+  queue: max
 
 jobs:
   build:
+    # By itself: only after the mobile checks passed on a push to main (not a scheduled audit).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     # EAS's free queue can be slow. If this times out, run again with the build's ID.
     timeout-minutes: 240
+    env:
+      # The commit to build: the one the mobile checks passed on, or main when run by hand.
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      AUTO: ${{ github.event_name == 'workflow_run' }}
     outputs:
       build_id: ${{ steps.pick.outputs.build_id }}
     steps:
@@ -48,6 +66,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: inputs.build_id == ''
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: inputs.build_id == ''
@@ -71,31 +90,74 @@ jobs:
           test -n "$GOOGLE_SERVICES_JSON_BASE64" || { echo "::error::GOOGLE_SERVICES_JSON_BASE64 is not set"; exit 1; }
           printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > google-services.json
           python3 -m json.tool google-services.json > /dev/null
-      - name: Check the runtime is a known build, not yet released
+      - name: Check the runtime is a listed build, not yet released
+        id: check
         if: inputs.build_id == ''
         working-directory: apps/mobile
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Started by itself, "nothing to build" ends the run quietly; started by hand, it's an error.
+          stop() { if [ "$AUTO" = true ]; then echo "$1"; exit 0; fi; echo "::error::$1"; exit 1; }
+          if [ "$AUTO" = true ]; then
+            # If main has moved on with files that start the mobile checks (mobile.yml's paths), the
+            # run for that commit decides. Commits that don't (say web only) start no run, so this
+            # one must still release, or a build pushed just before them would never be released.
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)
+            case "$status" in
+              identical) ;;
+              ahead)
+                if gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq '.files[].filename' |
+                  grep -qE '^(apps/mobile/|apps/web/public/app/android\.json$|apps/web/src/lib/changelog\.json$|\.github/workflows/mobile\.yml$)'; then
+                  stop "main has moved on from ${SHA::7} with mobile changes; the run for the newer commit decides."
+                fi ;;
+              *) stop "${SHA::7} is no longer on main ($status)." ;;
+            esac
+          fi
           runtime=$(npx expo-updates fingerprint:generate --platform android | python3 -c 'import json,sys; print(json.load(sys.stdin)["hash"])')
           echo "Runtime: $runtime"
-          tag=$(python3 scripts/release/android_release.py plan --runtime "$runtime" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag"])')
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "::error::$tag is already released. A new native build needs a new runtime in NATIVE_BUILDS."
-            exit 1
+          build=$(python3 scripts/release/android_release.py known --runtime "$runtime")
+          [ -n "$build" ] || stop "Runtime $runtime is not in NATIVE_BUILDS: no new build to make. To make one, add it there with its 'Install build N:' changelog entry."
+          if gh release view "build-$build" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            stop "build-$build is already released."
           fi
+          # A listed, unreleased build: from here a missing changelog entry is an error either way.
+          tag=$(python3 scripts/release/android_release.py plan --runtime "$runtime" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag"])')
           echo "Building $tag"
+          echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
+          echo "go=true" >> "$GITHUB_OUTPUT"
       - name: Build on EAS
-        if: inputs.build_id == ''
+        id: eas
+        if: steps.check.outputs.go == 'true'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          RUNTIME: ${{ steps.check.outputs.runtime }}
         run: |
-          # verify accepts only builds carrying this message: ones this workflow made from a clean checkout.
-          "$GITHUB_WORKSPACE/.github/tools/eas-cli/node_modules/.bin/eas" build --platform android \
-            --profile production-apk --non-interactive --wait --json \
-            --message "android release ${GITHUB_SHA::7}" > "$RUNNER_TEMP/build.json"
+          eas="$GITHUB_WORKSPACE/.github/tools/eas-cli/node_modules/.bin/eas"
+          # A run that failed after its build leaves that build on EAS: use it rather than pay for another.
+          "$eas" build:list --platform android --build-profile production-apk --runtime-version "$RUNTIME" \
+            --limit 20 --json --non-interactive > "$RUNNER_TEMP/earlier.json"
+          read -r action id < <(python3 scripts/release/android_release.py existing --builds "$RUNNER_TEMP/earlier.json")
+          case "$action" in
+            reuse)
+              echo "Using finished build $id of this runtime."
+              printf '{"id": "%s"}' "$id" > "$RUNNER_TEMP/build.json" ;;
+            wait)
+              msg="Build $id of this runtime is still on EAS. When it finishes, run this workflow with build_id $id."
+              if [ "$AUTO" = true ]; then echo "$msg"; exit 0; fi
+              echo "::error::$msg"; exit 1 ;;
+            build)
+              # verify accepts only builds carrying this message: ones this workflow made from a clean checkout.
+              "$eas" build --platform android \
+                --profile production-apk --non-interactive --wait --json \
+                --message "android release ${SHA::7}" > "$RUNNER_TEMP/build.json" ;;
+            *)
+              echo "::error::Unexpected answer: $action $id"; exit 1 ;;
+          esac
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - id: pick
+        if: inputs.build_id != '' || steps.eas.outputs.ready == 'true'
         env:
           BUILD_ID: ${{ inputs.build_id }}
         run: |
@@ -108,6 +170,7 @@ jobs:
 
   verify:
     needs: build
+    if: needs.build.outputs.build_id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -286,7 +349,8 @@ jobs:
           python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["body"])' "$RUNNER_TEMP/release/plan.json" > "$RUNNER_TEMP/notes.md"
       - name: Publish the release
         env:
-          GH_TOKEN: ${{ github.token }}
+          # The owner's token makes the release theirs; github.token makes it github-actions'.
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           dist="$RUNNER_TEMP/release"
           # A rerun (say the feed push failed) finds the release made: it only re-checks the files.
@@ -317,29 +381,47 @@ jobs:
           for f in lumiback.apk lumiback-arm64-v8a.apk lumiback-armeabi-v7a.apk; do
             cmp "$dist/$f" "$RUNNER_TEMP/published/$f" || { echo "::error::$f on the release differs from the checked file"; exit 1; }
           done
+      - name: Who signs the feed commit
+        id: who
+        if: inputs.update_feed || github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          # The owner of RELEASE_TOKEN, by their noreply address; github.token can't read /user.
+          if who=$(gh api user --jq '"\(.login) \(.id)"' 2>/dev/null) && [[ $who =~ ^[A-Za-z0-9-]+\ [0-9]+$ ]]; then
+            login=${who% *}; id=${who#* }
+            echo "name=$login" >> "$GITHUB_OUTPUT"
+            echo "email=$id+$login@users.noreply.github.com" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=github-actions[bot]" >> "$GITHUB_OUTPUT"
+            echo "email=41898282+github-actions[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
+          fi
       - name: Update the feed
         id: feed
-        if: inputs.update_feed
+        if: inputs.update_feed || github.event_name == 'workflow_run'
+        env:
+          NAME: ${{ steps.who.outputs.name }}
+          EMAIL: ${{ steps.who.outputs.email }}
         run: |
           dist="$RUNNER_TEMP/release"
           notes=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["notes"])' "$dist/plan.json")
           python3 apps/mobile/scripts/release/android_release.py feed --feed apps/web/public/app/android.json \
             --build "$BUILD" --notes "$notes" --apks "$dist" --repo "$GITHUB_REPOSITORY"
-          # The push below comes from github.token, which starts no workflows, so test the feed here.
+          # A push with github.token starts no workflows, so the feed is tested here either way.
           (cd apps/web && node --test src/lib/app-builds.test.ts)
           if git diff --quiet; then
             echo "The feed already offers build $BUILD"
           else
             git diff --stat
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git config user.name "$NAME"
+            git config user.email "$EMAIL"
             git commit -am "chore(app): Offer build $BUILD in the update feed" -m "Released as $TITLE by the android release workflow (run $GITHUB_RUN_ID)."
             echo "push=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Offer it to installed apps
-        if: inputs.update_feed && steps.feed.outputs.push == 'true'
+        if: steps.feed.outputs.push == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           for attempt in 1 2 3; do

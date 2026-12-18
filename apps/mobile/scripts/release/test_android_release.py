@@ -8,6 +8,7 @@ import tarfile
 import tempfile
 import unittest
 import zipfile
+from contextlib import redirect_stdout
 from pathlib import Path
 
 import android_release as rel
@@ -81,6 +82,17 @@ class Plan(unittest.TestCase):
         self.assertEqual((plan["build"], plan["version"]), (6, "1.25.0"))
         self.assertTrue(plan["notes"].startswith("The re-cut lantern"))
 
+    def test_known_names_the_build_or_nothing(self):
+        self.assertEqual(rel.known(BUILD_6, MOBILE), 6)
+        self.assertIsNone(rel.known("0" * 40, MOBILE))
+
+    def test_known_prints_the_build_number_or_an_empty_line(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(rel.main(["known", "--runtime", BUILD_6, "--mobile", str(MOBILE)]), 0)
+            self.assertEqual(rel.main(["known", "--runtime", "0" * 40, "--mobile", str(MOBILE)]), 0)
+        self.assertEqual(out.getvalue(), "6\n\n")
+
     def test_an_unknown_runtime_is_refused(self):
         with self.assertRaisesRegex(rel.ReleaseError, "NATIVE_BUILDS"):
             rel.plan("0" * 40, MOBILE)
@@ -97,6 +109,45 @@ class Plan(unittest.TestCase):
             )
             with self.assertRaisesRegex(rel.ReleaseError, "Install build 7"):
                 rel.plan("a" * 40, root)
+
+
+def eas(id, status, sha="a" * 40, message=None, expires="2027-01-01T00:00:00.000Z"):
+    build = {"id": id, "status": status, "gitCommitHash": sha, "expirationDate": expires}
+    if message is not None:
+        build["message"] = message
+    return build
+
+
+NOW = "2026-12-19T12:00:00Z"
+OURS = "android release aaaaaaa"
+
+
+class Existing(unittest.TestCase):
+    """What to do before starting an EAS build: a failed release run must not cost a second one."""
+
+    def test_nothing_earlier_means_build(self):
+        self.assertEqual(rel.existing([], NOW), ("build", None))
+
+    def test_a_finished_build_of_ours_is_reused(self):
+        builds = [eas("old", "FINISHED", message=OURS, expires="2026-12-30T00:00:00Z"),
+                  eas("new", "FINISHED", message=OURS)]
+        self.assertEqual(rel.existing(builds, NOW), ("reuse", "new"))
+
+    def test_one_still_building_means_wait(self):
+        for status in ("NEW", "IN_QUEUE", "IN_PROGRESS"):
+            self.assertEqual(rel.existing([eas("b", status, message=OURS)], NOW), ("wait", "b"))
+
+    def test_builds_not_made_by_the_workflow_are_ignored(self):
+        builds = [eas("local", "FINISHED"), eas("other", "FINISHED", message="testing")]
+        self.assertEqual(rel.existing(builds, NOW), ("build", None))
+
+    def test_a_message_for_another_commit_is_ignored(self):
+        self.assertEqual(rel.existing([eas("x", "FINISHED", message="android release bbbbbbb")], NOW), ("build", None))
+
+    def test_expired_or_nearly_expired_and_failed_builds_are_ignored(self):
+        builds = [eas("gone", "FINISHED", message=OURS, expires="2026-12-19T12:30:00Z"),
+                  eas("bad", "ERRORED", message=OURS), eas("stop", "CANCELED", message=OURS)]
+        self.assertEqual(rel.existing(builds, NOW), ("build", None))
 
 
 class Extract(unittest.TestCase):
