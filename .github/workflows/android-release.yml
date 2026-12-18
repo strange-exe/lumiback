@@ -209,9 +209,20 @@ jobs:
           VERSION_CODE: ${{ steps.plan.outputs.version_code }}
         run: |
           dist="$RUNNER_TEMP/release"
-          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          # 36.0.0's apksigner output is the one this check was tested on; else the newest there is.
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          [ -x "$bt/apksigner" ] || bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           package=$(python3 -c 'import json; print(json.load(open("apps/mobile/app.json"))["expo"]["android"]["package"])')
-          cert() { "$bt/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+          echo "apksigner from $bt"
+          # The signer's certificate SHA-256, as 64 lowercase hex digits, whatever case or colons
+          # this apksigner prints it with. On anything else, show its output (certificates are public).
+          cert() {
+            local out digest
+            out=$("$bt/apksigner" verify --print-certs "$1" 2>&1) || { printf '%s\n' "$out" | grep -v '^WARNING' >&2; return 1; }
+            digest=$(printf '%s\n' "$out" | grep -m1 -i 'certificate SHA-256 digest' | sed -E 's/.*[Dd]igest:?[[:space:]]*//' | tr -d ' :\r' | tr 'A-F' 'a-f')
+            [[ $digest =~ ^[0-9a-f]{64}$ ]] || { echo "No SHA-256 digest in apksigner's output for $1:" >&2; printf '%s\n' "$out" | grep -v '^WARNING' >&2; return 1; }
+            printf '%s\n' "$digest"
+          }
           # Same key as the last release, so phones install it over the app they have.
           previous=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' \
             | grep -E '^build-[0-9]+$' | grep -vx "$TAG" | sort -t- -k2 -n | tail -n 1)
@@ -223,7 +234,7 @@ jobs:
             [ "$(cert "$file")" = "$expected" ] || { echo "::error::$file is not signed with $previous's key"; exit 1; }
             badging=$("$bt/aapt2" dump badging "$file")
             printf '%s\n' "$badging" | grep -q "^package: name='$package' versionCode='$VERSION_CODE' " \
-              || { echo "::error::$file is not $package versionCode $VERSION_CODE"; exit 1; }
+              || { echo "::error::$file is not $package versionCode $VERSION_CODE"; printf '%s\n' "$badging" | grep -m1 '^package:'; exit 1; }
             native=$(printf '%s\n' "$badging" | sed -n "s/^native-code: //p")
             if [ "$abi" != universal ]; then
               [ "$native" = "'$abi'" ] || { echo "::error::$file has native code for $native, not $abi"; exit 1; }
