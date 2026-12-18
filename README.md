@@ -67,14 +67,17 @@ To release a new build:
 1. Add its runtime (`npx expo-updates fingerprint:generate --platform android` in `apps/mobile`) to
    `NATIVE_BUILDS` in `src/updates/changelog.ts`, and a `changelog.json` entry whose summary starts
    `Install build N:`. That entry becomes the release's title and notes.
-2. Push to main, then run the **android release** workflow from the Actions tab. It builds on EAS,
+2. Push to main. Once the mobile checks pass, the **android release** workflow builds on EAS,
    checks the APKs (signing key, version code, processor), publishes the GitHub release `build-N`
-   and points `android.json` at it. EAS deletes these builds' files after about two weeks, so
-   the release happens in the same run as the build.
+   and points `android.json` at it. On pushes that list no new build it stops after one check.
+   It can also be run by hand from the Actions tab. EAS deletes these builds' files after about
+   two weeks, so the release happens in the same run as the build.
 
 The workflow needs two repository secrets: `EXPO_TOKEN` (an Expo robot token) and
 `GOOGLE_SERVICES_JSON_BASE64` (`apps/mobile/google-services.json`, base64-encoded, unchanged byte for
-byte, because it is part of the runtime fingerprint).
+byte, because it is part of the runtime fingerprint). With a third, `RELEASE_TOKEN` (a fine-grained
+token with Contents and Workflows read and write on this repository), releases and feed commits are
+made under that token's owner instead of `github-actions`.
 
 ## Hosting
 
