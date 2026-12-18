@@ -180,6 +180,39 @@ export function rescanMessage(answer: ScanIntent | ScanPurpose): string {
   return `The gate code changed while you chose. Scan the gate screen again to ${to}.`;
 }
 
+/** The rescan prompt: the only refusal whose Scan again sends the student's answers along. */
+export function rescanPrompt(answer: ScanIntent | ScanPurpose): Refusal {
+  return {
+    kind: "refused",
+    message: rescanMessage(answer),
+    retry: true,
+    fallback: false,
+    carry: true,
+  };
+}
+
+/**
+ * Whether the stale and leave answers go with the next scan from this phase: only from the
+ * rescan prompt. After any other refusal, a new link, or a finished scan they are dropped and
+ * asked again, so an old answer can never start a leave or end a trip the student didn't
+ * choose for this scan.
+ */
+export function answersCarry(phase: { kind: string; carry?: boolean }): boolean {
+  return phase.kind === "refused" && phase.carry === true;
+}
+
+/**
+ * What the scan screen does with the kept answers at each event: a scan that went through, a
+ * refusal, no location, or a new link drop them; Scan again keeps them only from the rescan
+ * prompt (answersCarry, where `shown` is the phase it was pressed on).
+ */
+export function answersAfter(
+  event: "scanned" | "refused" | "noFix" | "newLink" | "scanAgain",
+  shown: { kind: string; carry?: boolean },
+): "keep" | "drop" {
+  return event === "scanAgain" && answersCarry(shown) ? "keep" : "drop";
+}
+
 /** The done panel's words: a trip or a home leave, out or back in. `stamp` shows a day with the
  * time (a leave is due back on another day); `time` only the time. */
 export function doneCopy(
@@ -240,6 +273,8 @@ export interface Refusal {
    * its reasons include the outing rules, which logging the trip can't get around.
    */
   fallback: boolean;
+  /** Set only by rescanPrompt: the answers given go with the next scan (answersCarry). */
+  carry?: boolean;
 }
 
 /** Map an API failure (status + detail) to what the student sees and whether scanning again helps. */

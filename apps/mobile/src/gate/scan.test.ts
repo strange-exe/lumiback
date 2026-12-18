@@ -1,5 +1,7 @@
 import {
   afterStaleAnswer,
+  answersAfter,
+  answersCarry,
   blockedTapCopy,
   confirmCopy,
   doneCopy,
@@ -7,6 +9,7 @@ import {
   phaseForNewLink,
   refusal,
   rescanMessage,
+  rescanPrompt,
   scanBody,
   scanQuestion,
   STALE_RESEND_MS,
@@ -14,6 +17,39 @@ import {
   startPhase,
   toFix,
 } from "@/gate/scan";
+
+describe("answers kept for the next scan (audit run-21 hardening)", () => {
+  it("carry only from the rescan prompt, when the code ran out while the student chose", () => {
+    expect(answersCarry(rescanPrompt("leave"))).toBe(true);
+  });
+
+  it("never from any other refusal, a new link, a finished scan or the camera", () => {
+    expect(answersCarry(refusal(422, "Too far from the gate."))).toBe(false);
+    expect(answersCarry(refusal(0, ""))).toBe(false);
+    expect(answersCarry(startPhase("not a gate"))).toBe(false);
+    expect(answersCarry({ kind: "camera" })).toBe(false);
+    expect(answersCarry({ kind: "done" })).toBe(false);
+  });
+
+  it("every event drops them except Scan again from the rescan prompt", () => {
+    const prompt = rescanPrompt("in");
+    expect(answersAfter("scanAgain", prompt)).toBe("keep");
+    expect(answersAfter("scanAgain", refusal(422, "Outside outing hours."))).toBe("drop");
+    expect(answersAfter("scanAgain", { kind: "done" })).toBe("drop");
+    for (const event of ["scanned", "refused", "noFix", "newLink"] as const) {
+      expect(answersAfter(event, prompt)).toBe("drop");
+    }
+  });
+
+  it("the prompt says what the kept answer will do", () => {
+    expect(rescanPrompt("leave")).toMatchObject({
+      kind: "refused",
+      message: rescanMessage("leave"),
+      retry: true,
+      fallback: false,
+    });
+  });
+});
 
 describe("stale outing at the gate", () => {
   const fix = { lat: 30.27, lng: 78.0, accuracy_m: 8, mocked: false };

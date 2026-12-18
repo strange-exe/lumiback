@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Location from "expo-location";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator, Linking, ScrollView, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -10,13 +10,14 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { consumeSafeReturn, safeReturnFor } from "@/gate/intent";
 import {
   afterStaleAnswer,
+  answersAfter,
   blockedTapCopy,
   confirmCopy,
   doneCopy,
   gateCode,
   phaseForNewLink,
   refusal,
-  rescanMessage,
+  rescanPrompt,
   scanBody,
   scanQuestion,
   startPhase,
@@ -77,6 +78,18 @@ class NoFix extends Error {
  * Out of the scanner. Opened from a link while the app wasn't running, it is the only screen
  * in the stack, so going back would do nothing: open Today instead.
  */
+/** Keeps or drops the student's kept answers for this event (answersAfter decides). */
+function settleAnswers(
+  intent: RefObject<ScanIntent | null>,
+  purpose: RefObject<ScanPurpose | null>,
+  event: Parameters<typeof answersAfter>[0],
+  shown: Parameters<typeof answersAfter>[1] = { kind: "camera" },
+): void {
+  if (answersAfter(event, shown) === "keep") return;
+  intent.current = null;
+  purpose.current = null;
+}
+
 function leaveScanner(): void {
   if (router.canGoBack()) router.back();
   else router.replace("/today");
@@ -167,6 +180,13 @@ export default function Scan(): ReactNode {
   const lastIgnored = useRef<string | null>(null);
   const insets = useSafeAreaInsets();
 
+  // The student's answers to the stale-outing and home leave questions, kept for a fresh scan if
+  // the code ran out while they read it. Both can be needed: the stale question comes first,
+  // then (going out) the leave one, and the second resend carries both. Cleared once a scan
+  // goes through, and whenever the next scan isn't the one they answered for (answersAfter).
+  const intent = useRef<ScanIntent | null>(null);
+  const purpose = useRef<ScanPurpose | null>(null);
+
   // A new link can arrive while this screen is open (expo-router keeps it and swaps the params):
   // that code gets its own confirm step, with safe return off, instead of an endless spinner.
   const shownLink = useRef(linked);
@@ -178,17 +198,11 @@ export default function Scan(): ReactNode {
     if (!next) return;
     busy.current = false;
     lastIgnored.current = null;
+    settleAnswers(intent, purpose, "newLink"); // asked again for the new code
     setNotGate(false);
     setSafeReturn(next.safeReturn);
     setPhase(next.phase);
   }, [linked, phase.kind]);
-
-  // The student's answers to the stale-outing and home leave questions, kept for a fresh scan if
-  // the code ran out while they read it. Both can be needed: the stale question comes first,
-  // then (going out) the leave one, and the second resend carries both. Cleared once a scan
-  // goes through.
-  const intent = useRef<ScanIntent | null>(null);
-  const purpose = useRef<ScanPurpose | null>(null);
 
   const send = useCallback(
     async (qr: string, fix: Fix, readAt: number): Promise<void> => {
@@ -206,6 +220,7 @@ export default function Scan(): ReactNode {
           setPhase({ kind: question.kind, qr, fix, readAt, message: question.message });
           return;
         }
+        settleAnswers(intent, purpose, "refused"); // the next scan asks again
         haptic.warning();
         setPhase(
           e instanceof ApiError
@@ -214,8 +229,7 @@ export default function Scan(): ReactNode {
         );
         return;
       }
-      intent.current = null;
-      purpose.current = null;
+      settleAnswers(intent, purpose, "scanned");
       haptic.success();
       const sessionId = result.outing.safe_return_session_id;
       let notice: string | null = null;
@@ -240,6 +254,7 @@ export default function Scan(): ReactNode {
       try {
         await send(qr, await freshFix(), readAt);
       } catch (e) {
+        settleAnswers(intent, purpose, "noFix"); // the next scan asks again
         haptic.warning();
         setPhase({
           kind: "refused",
@@ -303,7 +318,7 @@ export default function Scan(): ReactNode {
       void send(phase.qr, phase.fix, phase.readAt);
       return;
     }
-    setPhase({ kind: "refused", message: rescanMessage(answer), retry: true, fallback: false });
+    setPhase(rescanPrompt(answer)); // the one phase whose Scan again keeps the answers
   };
 
   const leave = leaveScanner;
@@ -311,6 +326,7 @@ export default function Scan(): ReactNode {
   const scanAgain = (): void => {
     busy.current = false;
     lastIgnored.current = null;
+    settleAnswers(intent, purpose, "scanAgain", phase);
     if (linked) router.setParams({ qr: undefined });
     setPhase({ kind: "camera" });
   };
