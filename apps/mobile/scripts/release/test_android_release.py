@@ -1,0 +1,235 @@
+"""Tests for android_release.py. Run: python3 -m unittest discover -s scripts/release (in apps/mobile)."""
+
+import gzip
+import hashlib
+import io
+import json
+import tarfile
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+import android_release as rel
+
+MOBILE = Path(__file__).resolve().parents[2]
+REPO = MOBILE.parents[1]
+BUILD_5 = "436637811e98372663d9dfefc975ca677157676f"
+BUILD_6 = "cc8f700acdc2dfe5a39902ebb8f7193ad17fab2d"
+
+# The build-5 GitHub release, written by hand on 2026-11-17: the plan must reproduce it.
+BUILD_5_BODY = (
+    "Sheets you can swipe away\n\n"
+    "Install build 5: pull a sheet down by its handle to close it, and the screen behind fades"
+    " instead of sliding.\n\n"
+    "- Pull any sheet down by its handle or title to close it. A quick flick is enough; let go"
+    " early and it settles back.\n"
+    "- When a sheet opens or closes, the dimmed screen behind it fades instead of sliding up"
+    " with it.\n"
+    "- With animations turned off in Android's settings, sheets simply fade in and out.\n"
+    "- Starting two shares at the same moment keeps both, and after you sign out this phone no"
+    " longer gets your notifications."
+)
+
+FAKE_APK = b"PK\x03\x04" + b"apk bytes "  # contents don't matter outside the zip check
+
+
+def tar_gz(members: dict[str, bytes], links: dict[str, str] | None = None) -> bytes:
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w:gz") as tar:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        for name, target in (links or {}).items():
+            info = tarfile.TarInfo(name)
+            info.type = tarfile.SYMTYPE
+            info.linkname = target
+            tar.addfile(info)
+    return raw.getvalue()
+
+
+def zipped(members: dict[str, bytes]) -> bytes:
+    raw = io.BytesIO()
+    with zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in members.items():
+            z.writestr(name, data)
+    return raw.getvalue()
+
+
+OUT = "android/app/build/outputs/apk/release/"
+BOTH = {OUT + "app-arm64-v8a-release.apk": FAKE_APK + b"64", OUT + "app-armeabi-v7a-release.apk": FAKE_APK + b"32"}
+
+
+class Plan(unittest.TestCase):
+    def test_build_5_reproduces_its_hand_written_release(self):
+        plan = rel.plan(BUILD_5, MOBILE)
+        self.assertEqual(plan["build"], 5)
+        self.assertEqual(plan["tag"], "build-5")
+        self.assertEqual(plan["version"], "1.22.0")
+        self.assertEqual(plan["title"], "Lumiback 1.22.0 ( build 5 )")
+        self.assertEqual(plan["body"], BUILD_5_BODY)
+        # android.json's notes for build 5, as published.
+        self.assertEqual(
+            plan["notes"],
+            "Pull a sheet down by its handle to close it, and the screen behind fades instead of"
+            " sliding.",
+        )
+
+    def test_build_6_is_found_by_its_runtime(self):
+        plan = rel.plan(BUILD_6, MOBILE)
+        self.assertEqual((plan["build"], plan["version"]), (6, "1.25.0"))
+        self.assertTrue(plan["notes"].startswith("The re-cut lantern"))
+
+    def test_an_unknown_runtime_is_refused(self):
+        with self.assertRaisesRegex(rel.ReleaseError, "NATIVE_BUILDS"):
+            rel.plan("0" * 40, MOBILE)
+
+    def test_a_build_without_its_install_entry_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "src/updates").mkdir(parents=True)
+            (root / "src/updates/changelog.ts").write_text(
+                'export const NATIVE_BUILDS = {\n  "' + "a" * 40 + '": 7,\n};\n'
+            )
+            (root / "src/updates/changelog.json").write_text(
+                json.dumps([{"version": "2.0.0", "title": "T", "summary": "Nothing", "points": ["p"]}])
+            )
+            with self.assertRaisesRegex(rel.ReleaseError, "Install build 7"):
+                rel.plan("a" * 40, root)
+
+
+class Extract(unittest.TestCase):
+    def run_extract(self, archive: bytes) -> dict[str, bytes]:
+        with tempfile.TemporaryDirectory() as d:
+            src, out = Path(d) / "artifacts", Path(d) / "out"
+            src.write_bytes(archive)
+            out.mkdir()
+            names = rel.extract(src, out)
+            return {n: (out / n).read_bytes() for n in names}
+
+    def test_tar_gz_gives_both_apks_under_release_names(self):
+        got = self.run_extract(tar_gz(BOTH))
+        self.assertEqual(
+            got,
+            {"lumiback-arm64-v8a.apk": FAKE_APK + b"64", "lumiback-armeabi-v7a.apk": FAKE_APK + b"32"},
+        )
+
+    def test_zip_gives_both_apks(self):
+        self.assertEqual(len(self.run_extract(zipped(BOTH))), 2)
+
+    def test_a_missing_apk_is_refused(self):
+        with self.assertRaisesRegex(rel.ReleaseError, "armeabi-v7a"):
+            self.run_extract(tar_gz({OUT + "app-arm64-v8a-release.apk": FAKE_APK}))
+
+    def test_two_apks_for_one_processor_are_refused(self):
+        twice = dict(BOTH, **{"other/app-arm64-v8a-release.apk": FAKE_APK})
+        with self.assertRaisesRegex(rel.ReleaseError, "more than one"):
+            self.run_extract(tar_gz(twice))
+
+    def test_a_link_in_place_of_an_apk_is_refused(self):
+        archive = tar_gz(
+            {OUT + "app-armeabi-v7a-release.apk": FAKE_APK},
+            links={OUT + "app-arm64-v8a-release.apk": "/etc/passwd"},
+        )
+        with self.assertRaisesRegex(rel.ReleaseError, "not a regular file"):
+            self.run_extract(archive)
+
+    def test_paths_never_leave_the_output_folder(self):
+        archive = tar_gz({"../../app-arm64-v8a-release.apk": FAKE_APK, OUT + "app-armeabi-v7a-release.apk": FAKE_APK})
+        with tempfile.TemporaryDirectory() as d:
+            src, out = Path(d) / "a", Path(d) / "out"
+            src.write_bytes(archive)
+            out.mkdir()
+            with self.assertRaisesRegex(rel.ReleaseError, "unsafe path"):
+                rel.extract(src, out)
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["a", "out"])
+
+    def test_an_oversized_member_is_refused_before_reading(self):
+        with self.assertRaisesRegex(rel.ReleaseError, "too large"):
+            with tempfile.TemporaryDirectory() as d:
+                src, out = Path(d) / "a", Path(d) / "out"
+                src.write_bytes(tar_gz(BOTH))
+                out.mkdir()
+                rel.extract(src, out, max_member=4)
+
+    def test_too_many_entries_are_refused(self):
+        many = {f"junk/{i}.txt": b"x" for i in range(rel.MAX_ENTRIES + 1)}
+        with self.assertRaisesRegex(rel.ReleaseError, "entries"):
+            self.run_extract(tar_gz(dict(BOTH, **many)))
+
+    def test_a_highly_compressed_zip_member_is_refused(self):
+        bomb = zipped(dict(BOTH, **{"pad.bin": b"\0" * 2_000_000}))
+        with self.assertRaisesRegex(rel.ReleaseError, "compression ratio"):
+            self.run_extract(bomb)
+
+    def test_a_bare_apk_is_not_an_artifacts_archive(self):
+        with self.assertRaisesRegex(rel.ReleaseError, "a single APK"):
+            self.run_extract(zipped({"AndroidManifest.xml": b"x", "classes.dex": b"y"}))
+
+    def test_an_unknown_format_is_refused(self):
+        with self.assertRaisesRegex(rel.ReleaseError, "format"):
+            self.run_extract(b"<html>expired</html>")
+
+    def test_gzip_that_is_not_tar_is_refused(self):
+        with self.assertRaisesRegex(rel.ReleaseError, "format"):
+            self.run_extract(gzip.compress(b"plain text, no tar headers" * 40))
+
+
+class Feed(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+        self.feed = self.root / "android.json"
+        self.feed.write_text((REPO / "apps/web/public/app/android.json").read_text())
+        self.apks = self.root / "dist"
+        self.apks.mkdir()
+        for name, data in {
+            "lumiback.apk": b"universal",
+            "lumiback-arm64-v8a.apk": b"sixty-four",
+            "lumiback-armeabi-v7a.apk": b"thirty-two",
+        }.items():
+            (self.apks / name).write_bytes(data)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_both_channels_point_at_the_new_build(self):
+        rel.update_feed(self.feed, 6, "New notes.", self.apks, "strange-exe/lumiback")
+        feed = json.loads(self.feed.read_text())
+        md5 = hashlib.md5(b"universal").hexdigest()
+        for channel in ("preview", "production"):
+            info = feed[channel]
+            self.assertEqual(info["build"], 6)
+            self.assertEqual(info["min_build"], 1)  # kept, never raised here
+            self.assertEqual(info["url"], "https://lumiback.abhinesh.codes/download")
+            self.assertEqual(info["notes"], "New notes.")
+            self.assertEqual((info["size"], info["md5"]), (9, md5))
+            self.assertEqual(info["apks"]["universal"], {
+                "url": "https://github.com/strange-exe/lumiback/releases/download/build-6/lumiback.apk",
+                "size": 9,
+                "md5": md5,
+            })
+            self.assertEqual(
+                info["apks"]["arm64-v8a"]["url"],
+                "https://github.com/strange-exe/lumiback/releases/download/build-6/lumiback-arm64-v8a.apk",
+            )
+            self.assertEqual(info["apks"]["armeabi-v7a"]["size"], len(b"thirty-two"))
+        self.assertTrue(self.feed.read_text().endswith("}\n"))
+
+    def test_an_older_build_than_the_feed_is_refused(self):
+        with self.assertRaisesRegex(rel.ReleaseError, "older"):
+            rel.update_feed(self.feed, 4, "x", self.apks, "strange-exe/lumiback")
+
+    def test_the_written_file_keeps_the_feeds_formatting(self):
+        original = self.feed.read_text()
+        before = json.loads(original)
+        rel.update_feed(self.feed, before["production"]["build"], before["production"]["notes"], self.apks, "strange-exe/lumiback")
+        # Same layout as the hand-written file: 2-space indent, keys in the same order.
+        self.assertEqual(list(json.loads(self.feed.read_text())["production"]), list(before["production"]))
+        self.assertIn('\n  "preview": {\n    "build": ', self.feed.read_text())
+        self.assertNotIn(b"\r", self.feed.read_bytes())  # LF, also when run on Windows
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -62,6 +62,20 @@ the download. Each build ships three APKs: 64-bit ARM (the default), 32-bit ARM,
 one. Phones pick the APK for their processor. The version people see comes from
 `apps/mobile/src/updates/changelog.json`.
 
+To release a new build:
+
+1. Add its runtime (`npx expo-updates fingerprint:generate --platform android` in `apps/mobile`) to
+   `NATIVE_BUILDS` in `src/updates/changelog.ts`, and a `changelog.json` entry whose summary starts
+   `Install build N:`. That entry becomes the release's title and notes.
+2. Push to main, then run the **android release** workflow from the Actions tab. It builds on EAS,
+   checks the APKs (signing key, version code, processor), publishes the GitHub release `build-N`
+   and points `android.json` at it. EAS deletes these builds' files after about two weeks, so
+   the release happens in the same run as the build.
+
+The workflow needs two repository secrets: `EXPO_TOKEN` (an Expo robot token) and
+`GOOGLE_SERVICES_JSON_BASE64` (`apps/mobile/google-services.json`, base64-encoded, unchanged byte for
+byte, because it is part of the runtime fingerprint).
+
 ## Hosting
 
 The API and the website run as two free Render web services. Cloudflare serves

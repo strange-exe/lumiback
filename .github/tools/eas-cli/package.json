@@ -1,0 +1,8 @@
+{
+  "name": "lumiback-eas-cli",
+  "private": true,
+  "description": "EAS CLI for .github/workflows/android-release.yml, locked so its dependencies don't change between runs. Kept out of apps/mobile so it isn't part of the app's runtime fingerprint.",
+  "dependencies": {
+    "eas-cli": "28.5.0"
+  }
+}
