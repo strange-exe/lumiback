@@ -14,6 +14,7 @@ import {
   type BulkOutcome,
 } from "@/features/admin/bulk";
 import { attempt, number, pathId, text, tokenOrSignIn } from "@/features/admin/form";
+import { leaveSwitch } from "@/features/admin/leave-switch";
 import { afterCancelHref } from "@/features/admin/people-roles";
 import { readQuietHours } from "@/features/admin/quiet-hours";
 import { correctionBody } from "@/features/outings/corrections";
@@ -156,9 +157,11 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
   const typedTimings = Object.fromEntries(
     TIMING_FIELDS.map(({ name }) => [name, text(form, name)]),
   ) as Record<TimingName, string>;
-  // Home leave: only when the page showed the box (the API answered it); left out, it's kept.
+  // Home leave: only when the page showed the box (the API answered it) and its box was
+  // changed here; left out, it's kept (leave-switch.ts).
   const leaveShown = text(form, "leave_field") === "1";
   const leaveOn = form.get("leave") === "on";
+  const leaveSent = leaveSwitch({ shown: leaveShown, on: leaveOn, was: text(form, "leave_was") });
   const fields = {
     retention: text(form, "retention"),
     quiet: quietOn ? "on" : "",
@@ -185,7 +188,7 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
           kiosk_quiet_from: quiet.from,
           kiosk_quiet_until: quiet.until,
           ...timings.values,
-          ...(leaveShown ? { leave_enabled: leaveOn } : {}),
+          ...(leaveSent !== undefined ? { leave_enabled: leaveSent } : {}),
         },
       }),
     fields,
@@ -193,7 +196,7 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
   if ("error" in result) return result.error;
   revalidatePath("/admin/settings");
   // The Leave tab and the students' booking panel follow the switch.
-  if (leaveShown) revalidatePath("/", "layout");
+  if (leaveSent !== undefined) revalidatePath("/", "layout");
   return { error: null, notice: "Saved." };
 }
 

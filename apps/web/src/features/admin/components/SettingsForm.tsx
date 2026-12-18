@@ -76,6 +76,8 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
         <fieldset className="flex flex-col gap-2 border-t border-line pt-5">
           <legend className="float-left mb-1 w-full font-bold text-ink">Home leave</legend>
           <input type="hidden" name="leave_field" value="1" />
+          {/* As loaded: only a change made here is sent (leave-switch.ts). */}
+          <input type="hidden" name="leave_was" value={current.leave_enabled ? "1" : "0"} />
           <label className="clear-left flex min-h-11 cursor-pointer items-center gap-3 text-ink">
             <input
               type="checkbox"

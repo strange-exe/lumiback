@@ -25,6 +25,7 @@ const PARTS: Part[] = [
       "Your hostel (it decides your outing hours), and, if you add them, your phone number and an emergency contact's name, relation, phone number and email.",
       "Outing requests for days that need approval (the hostel office chooses which days, such as Sundays and holidays): where and why, how long, and the phone numbers on the form, with the hostel office's decision.",
       "If you're late: your answer to the “Are you OK?” alert, and whether the hostel office followed it up.",
+      "Home leave, when the hostel office has switched it on: the days you'll be away (1 to 15 nights), where you're going, the optional reason you give, and the time you confirmed your parent or guardian knows. Then the hostel office's decision, who made it and when, its optional note, whether they called your parent, and, if they change your return day, the day before the change and who made it when. Once you leave, it is an outing like any other.",
       "If you say you're running late: how much later (15, 30 or 60 minutes), when you said it, the due-back time before and after, and the optional reason you give.",
       "Your location, only while you are sharing it. We keep just your latest position, never a trail.",
       "Who looked at your share and when, so you can see it. Guests who follow you give a name for you to recognise.",
@@ -42,6 +43,7 @@ const PARTS: Part[] = [
       "Hostel admins (wardens and security staff given admin access) see the outing register: your name, email, roll number, hostel, destination, when you left, when you're due and when you returned, and whether each was scanned at a gate or self-reported. They also see gate scans, including refused ones, and can download the register as a spreadsheet.",
       "Admins can also download the People list: students and staff (wardens, head wardens and admins), with each person's name, email, roll number, role, hostel, whether the account is set up, and phone number, never an emergency contact. Wardens and head wardens can download only the students in the hostels they look after, for example to follow up with students who haven't set up yet.",
       "Admins see your outing requests, including the phone numbers on them, so they can decide and call if needed.",
+      "Home leave goes to the hostel office of the hostel you booked it from (its wardens; head wardens and admins see every hostel's). They see your booking, your email and roll number, and, while the leave is open, your emergency contact, so they can call about it. Their phone notifications show your name and your dates or due-back time (they pass through Expo and Google's push service, and may show on a locked screen). You're told their decision, or a change to your return day, in the app or by email.",
       "Running late: the hostel office is told (your hostel's wardens; if it has none, the head wardens, or else the admins). Hostel admins see the new due-back time, the earlier one and your reason in the outing register, and the wardens' phone notification shows your name and reason (it passes through Expo and Google's push service, and may show on a locked screen). The people you share your location with see only the times, never the reason.",
       "While you share your location and are out on an outing, the people following you see when you're due back (and the earlier time if you said you're running late). People who follow you with a Lumiback account are also notified, in the app or by email if they don't use it, when you're back, when you're 30 minutes late, when you say you're running late, and when a share with them times out while you're still out (its time ran out, or your phone or tab stopped sending your location). That last notice says only that it timed out, not that you're out or when you're due. If you stop sharing yourself, nobody is told.",
       "App update notices: when a new version of Lumiback is released, the team may send one notification to every phone with the app. It contains no personal data.",
@@ -62,12 +64,13 @@ const PARTS: Part[] = [
       "Your location is deleted as soon as you stop sharing or close the tab. If a share ends on its own (its time runs out, or your tab goes quiet for 5 minutes), it is deleted within a minute.",
       "Outings and records of your past shares stay until you delete your account. After that, the hostel keeps your outing and late follow-up records for the campus retention period below, then they are deleted.",
       "Gate scans, outing requests, records of who viewed your share, and handled late follow-ups are deleted automatically after 180 days (admins can set this between 7 and 730 days). A late follow-up still open stays until the hostel office handles it.",
+      "Home leave you never went on (declined, cancelled or expired) is deleted that same period after it closed. Leave you went on stays with its outing.",
       "Join codes are deleted a day after they expire. You are signed out after 30 days without using the app.",
       "A phone's push token is deleted when you sign out on it, or after 90 days without the app being opened on it.",
       "Hostel board posts, and the records of who they were for and who they were shown to, are deleted 180 days after the post ends or is taken down.",
       "Records of changes staff make in the admin area (roles, gates, kiosk links and tablet pairing codes, settings, and who put up or took down a hostel board post, without its text) are deleted after 365 days, even if the account a record is about was deleted before then.",
       "When one of those records is about a student (staff editing their account, or the hostel office claiming, calling about or closing their late follow-up, or handling their help request), it names them by email, name and roll number. An account edit also keeps the name, roll number or email from before the change; a new phone number is recorded only as changed, never the number.",
-      "When staff send a hostel board post or a notice to students who are out, the app keeps a one-time request number with a fingerprint of what was sent (a SHA-256 hash, from which the text can't be read back) and the result (the post number and how many students it reached, never the text), so a retry doesn't send it twice and a reused number with different content is refused. It is deleted after a day.",
+      "When staff send a hostel board post or a notice to students who are out, the app keeps a one-time request number with a fingerprint of what was sent (a SHA-256 hash, from which the text can't be read back) and the result (the post number and how many students it reached, never the text), so a retry doesn't send it twice and a reused number with different content is refused. Booking home leave keeps a request number too, with a fingerprint of the booking and the leave's number, never what you wrote. It is deleted after a day.",
       "A code for pairing a gate tablet is kept only in scrambled (hashed) form, works once for 10 minutes, and is deleted when used or soon after it expires.",
       "Error reports are deleted 30 days after that error was last seen. Deleting your account removes its link to any of them.",
     ],
@@ -86,19 +89,19 @@ const PARTS: Part[] = [
       "Stop a share or remove a viewer at any time; they lose access at once.",
       <>
         Download a copy of your data from the <Link href="/account">Account</Link> page, or Profile
-        in the app: a JSON file with your account, contacts, outings, requests, shares and who
-        viewed them, gate scans, phones, the hostel board posts shown to you (title and category)
-        and the error reports last sent while you were signed in. It holds only your own records,
-        plus the names of the people who viewed your shares.
+        in the app: a JSON file with your account, contacts, outings, requests, home leave, shares
+        and who viewed them, gate scans, phones, the hostel board posts shown to you (title and
+        category) and the error reports last sent while you were signed in. It holds only your own
+        records, plus the names of the people who viewed your shares.
       </>,
       <>
         Delete your account from the <Link href="/account">Account</Link> page. Your account,
-        contacts, shares, requests, gate scans, phones and the record of which board posts you saw
-        are erased immediately and can&apos;t be recovered. The hostel keeps your outing records and
-        any late follow-ups, with your name and roll number, for the campus retention period (180
-        days by default), so the office can still account for past trips; then they are deleted too.
-        You can&apos;t delete your account while you are out or a late follow-up is still open, and
-        the last admin can&apos;t delete theirs.
+        contacts, shares, requests, home leave you never went on, gate scans, phones and the record
+        of which board posts you saw are erased immediately and can&apos;t be recovered. The hostel
+        keeps your outing records and any late follow-ups, with your name and roll number, for the
+        campus retention period (180 days by default), so the office can still account for past
+        trips; then they are deleted too. You can&apos;t delete your account while you are out or a
+        late follow-up is still open, and the last admin can&apos;t delete theirs.
       </>,
     ],
   },
@@ -117,7 +120,7 @@ export default function PrivacyPage(): ReactNode {
           <h1 className="font-display text-title text-ink">Privacy</h1>
           <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">
             Lumiback exists to share your location with people you choose, so this page says exactly
-            what is kept, who can see it, and for how long. Last updated 7 December 2026.
+            what is kept, who can see it, and for how long. Last updated 18 December 2026.
           </p>
         </div>
         {PARTS.map((part) => (
