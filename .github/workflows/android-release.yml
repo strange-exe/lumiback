@@ -297,8 +297,20 @@ jobs:
               grep -qx "$f" <<< "$have" || { echo "::error::$TAG exists without $f (a half-made release?): delete it and run again"; exit 1; }
             done
           else
-            gh release create "$TAG" "$dist/lumiback.apk" "$dist/lumiback-arm64-v8a.apk" "$dist/lumiback-armeabi-v7a.apk" \
-              --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" --latest
+            files=("$dist/lumiback.apk" "$dist/lumiback-arm64-v8a.apk" "$dist/lumiback-armeabi-v7a.apk")
+            # github.token may not create a tag at a commit whose .github/workflows differs from
+            # main's (docs.github.com/en/rest/releases/releases), e.g. when main's workflows changed
+            # during the build. A tag pushed by hand is used as it is, once it points at the build.
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+              tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+              [ "$tagged" = "$COMMIT" ] || { echo "::error::Tag $TAG points at $tagged, not the build's commit $COMMIT"; exit 1; }
+              gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag \
+                --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" --latest
+            elif ! gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
+                --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" --latest; then
+              echo "::error::GitHub refused to tag $COMMIT (its workflow files differ from main's). Tag it yourself, then run this workflow again with build_id: git tag $TAG $COMMIT && git push origin $TAG"
+              exit 1
+            fi
           fi
           # What phones download must be what was checked.
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/published"
