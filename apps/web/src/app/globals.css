@@ -365,6 +365,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* A form with a save bar stuck to the bottom (SettingsForm): a field scrolled into view on focus
+   stops above the bar, not behind it. */
+html:has([data-sticky-save]) {
+  scroll-padding-bottom: 5rem;
+}
+
 /* The focus role: the caret and selected text follow the theme too. */
 input,
 textarea {

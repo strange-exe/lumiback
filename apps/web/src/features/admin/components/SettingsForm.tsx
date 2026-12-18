@@ -91,9 +91,8 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
             Let students book home leave
           </label>
           <p id="leave-hint" className="text-sm text-muted">
-            Students book 1 to 15 nights, up to 30 days ahead, and their hostel&apos;s wardens
-            approve or decline it on the Leave page. Switching it off stops new bookings and
-            decisions; anyone already away still comes back through the gate as usual.
+            1 to 15 nights, approved by wardens on the Leave page. Off stops bookings and decisions,
+            not returns.
           </p>
         </fieldset>
       ) : null}
@@ -140,7 +139,13 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
         </div>
       </details>
       <FormError message={state.error} />
-      <div className="flex flex-wrap items-center gap-3">
+      {/* Sticks to the bottom of the screen while the form scrolls, so Save is always in reach on
+          a phone (the form outgrew one screen with Home leave); globals.css keeps focused fields
+          clear of it (data-sticky-save). */}
+      <div
+        data-sticky-save
+        className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 -mx-5 border-t border-line bg-surface px-5 py-3 sm:-mx-6 sm:px-6"
+      >
         <SubmitButton pendingLabel="Saving…">Save settings</SubmitButton>
         <p aria-live="polite" className="text-sm text-good">
           {state.notice ?? ""}

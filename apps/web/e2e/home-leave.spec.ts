@@ -18,7 +18,11 @@ async function contextPage(
   browser: Browser,
   storageState?: string,
 ): Promise<{ page: Page; close: () => Promise<void> }> {
-  const context = await browser.newContext(storageState ? { storageState } : {});
+  // browser.newContext() inside a test takes the project's `use` options, the seeded student's
+  // session included: a context for someone else starts explicitly signed out.
+  const context = await browser.newContext({
+    storageState: storageState ?? { cookies: [], origins: [] },
+  });
   const page = await context.newPage();
   return { page, close: () => context.close() };
 }
