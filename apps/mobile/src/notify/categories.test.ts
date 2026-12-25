@@ -88,8 +88,9 @@ const response = (action: string, identifier = `late:${OUTING}`) =>
 
 /**
  * With the app open, Android hands a late check's button to the app's listener, not to the
- * background task: the listener answers it. A press that reaches the app later (Expo keeps
- * the last one for the next launch) was answered by the task then: it only opens Today.
+ * background task: the listener answers it. On my way reaching the app later (Expo keeps the
+ * last press for the next launch) was answered by the task then: it only opens Today. I'm safe
+ * opens the app, so the press that launched it is answered there.
  */
 it("answers a late check's button pressed with the app open, without leaving the screen", async () => {
   api.mockClear();
@@ -104,10 +105,24 @@ it("answers a late check's button pressed with the app open, without leaving the
   expect(router.navigate).not.toHaveBeenCalled();
 });
 
-it("never answers a press again at the next launch, and taps still open their screen", () => {
+it("answers I'm safe from the press that opened the app, on Today", async () => {
   api.mockClear();
   router.navigate.mockClear();
   openResponse(response("safe"), false);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(api).toHaveBeenCalledWith("/outings/current/late-reply", {
+    method: "POST",
+    body: { reply: "safe", outing_id: OUTING },
+    self: true,
+  });
+  expect(router.navigate).toHaveBeenCalledWith("/today");
+});
+
+it("never answers On my way again at the next launch, and taps still open their screen", () => {
+  api.mockClear();
+  router.navigate.mockClear();
+  openResponse(response("on_my_way"), false);
   expect(api).not.toHaveBeenCalled();
   expect(router.navigate).toHaveBeenCalledWith("/today");
   openResponse(response(DEFAULT_TAP), true); // a plain tap on the late check

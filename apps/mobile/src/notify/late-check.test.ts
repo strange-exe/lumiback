@@ -10,15 +10,16 @@ import {
   lateAnswerFromTask,
   lateAnswerOutcome,
   lateCheckFromTask,
+  opensApp,
   SAFETY_CHANNEL,
 } from "@/notify/plan";
 
 /**
- * The late check ("Are you OK?" at 30 minutes late) with On my way and I'm safe buttons that
- * answer it without opening the app (Uber RideCheck, Life360 check-ins). With the server's
- * LATE_CHECK_DRAWN_BY_APP on, it sends it data-only to apps that draw it (draws_checks), the
- * background task draws it on Safety alerts, and a button press posts the existing late-reply
- * for the alert's own outing.
+ * The late check ("Are you OK?" at 30 minutes late) with On my way, which answers it without
+ * opening the app (Uber RideCheck, Life360 check-ins), and I'm safe, which opens it. With the
+ * server's LATE_CHECK_DRAWN_BY_APP on, it sends it data-only to apps that draw it
+ * (draws_checks), the background task draws it on Safety alerts, and a button press posts the
+ * existing late-reply for the alert's own outing.
  */
 
 // jest.mock factories are hoisted: they may read only `mock`-prefixed variables, when called.
@@ -112,11 +113,13 @@ describe("reading what Expo hands over", () => {
     expect(lateAnswerFromTask(undefined)).toBeNull();
   });
 
-  it("buttons answer in the background: they never open the app", () => {
+  it("On my way answers from the notification; I'm safe opens the app (unlocking first)", () => {
     expect(LATE_CHECK_ACTIONS.map((a) => [a.identifier, a.options.opensAppToForeground])).toEqual([
       ["on_my_way", false],
-      ["safe", false],
+      ["safe", true],
     ]);
+    expect(opensApp("on_my_way")).toBe(false);
+    expect(opensApp("safe")).toBe(true);
     expect(LATE_CHECK_CATEGORY).toMatch(/^[a-z_]+$/); // Android drops ':' and '-'
   });
 

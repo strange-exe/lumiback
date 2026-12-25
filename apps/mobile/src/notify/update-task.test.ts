@@ -163,13 +163,25 @@ it("the same task draws the late check and answers its buttons with the app clos
     }),
   );
   expect(api).not.toHaveBeenCalled(); // drawing it answers nothing
-  // I'm safe, pressed with the app closed: Expo hands the press to the task.
+  // On my way, pressed with the app closed: Expo hands the press to the task.
+  await task({
+    data: {
+      actionIdentifier: "on_my_way",
+      notification: { request: { identifier: `late:${OUTING}` } },
+    },
+  });
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(api).toHaveBeenCalledWith("/outings/current/late-reply", {
+    method: "POST",
+    body: { reply: "on_my_way", outing_id: OUTING },
+    self: true,
+  });
+});
+
+it("leaves I'm safe to the app it opens, so the answer goes once", async () => {
+  const task = TaskManager.defineTask.mock.calls[0][1] as (body: { data: unknown }) => unknown;
   await task({
     data: { actionIdentifier: "safe", notification: { request: { identifier: `late:${OUTING}` } } },
   });
-  expect(api).toHaveBeenCalledWith("/outings/current/late-reply", {
-    method: "POST",
-    body: { reply: "safe", outing_id: OUTING },
-    self: true,
-  });
+  expect(api).not.toHaveBeenCalled();
 });
