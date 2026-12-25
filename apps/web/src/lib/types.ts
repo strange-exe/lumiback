@@ -166,11 +166,20 @@ export interface AdminLeave {
   original_end_day?: string | null;
   /** A waiting leave: with the hostel's wardens, or passed to the head wardens. */
   waiting_on?: "warden" | "head_office" | null;
+  /** Once the leave started: its outing in the Register's row shape. Null before. */
+  outing?: AdminOuting | null;
 }
 
 export interface RecordLeavePage {
   items: AdminLeave[];
   /** A created_at (IST): pass as ?before= for older leaves. */
+  next_before: string | null;
+}
+
+/** GET /admin/leave/past: closed leaves, newest closed first. */
+export interface LeavePage {
+  items: AdminLeave[];
+  /** A closed_at (IST): pass as ?before= for older leaves. Null on the last page. */
   next_before: string | null;
 }
 

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import AxeBuilder from "@axe-core/playwright";
 import { expect, istDate, test, type Browser, type Page, type Route } from "./fixtures";
 
@@ -227,7 +229,7 @@ test.describe("booking and deciding home leave", () => {
     expect(errors).toEqual([]);
   });
 
-  test("an away leave whose outing can't be loaded says to reload, where Record return would be", async ({
+  test("an away leave is on the Leave page, not the Register, and once back it is in the leave register", async ({
     browser,
   }) => {
     // A leave that starts today: booked, approved, and started from Today.
@@ -253,31 +255,58 @@ test.describe("booking and deciding home leave", () => {
     await page.getByRole("button", { name: "I've left for home" }).click();
     await expect(page.getByText(/On home leave, back by/)).toBeVisible();
 
-    // The Away view's own read of the leave outings fails (src/lib/test-faults.ts).
-    const fail = (route: Route): Promise<void> =>
-      route.continue({
-        headers: { ...route.request().headers(), [FAULT_HEADER]: "/admin/outings" },
-      });
-    const site = (url: URL): boolean => url.origin === "http://localhost:3000";
-    await warden.route(site, fail);
+    // Away and not due: not in the Register's Everyone out, only on the Leave page.
+    await warden.goto("/admin");
+    await expect(warden.getByRole("heading", { name: "Who's out" })).toBeVisible();
+    await expect(warden.getByRole("link", { name: "Demo Student" })).toHaveCount(0);
+
+    // The leave carries its outing: when they left and how, and Record return on it.
     await warden.goto("/admin/leave?view=away");
     await expect(card.getByText("Away", { exact: true })).toBeVisible();
-    await expect(
-      card.getByText("Couldn't load the form to record a return. Reload to try again."),
-    ).toBeVisible();
-    await expect(card.getByRole("button", { name: /^Record return/ })).toHaveCount(0);
+    await expect(card.getByText(/^Left /)).toBeVisible();
+    await expect(card.getByText("Self-reported")).toBeVisible();
     await expect(card.getByRole("button", { name: /Change return day/ })).toBeVisible();
     expect(await axeProblems(warden)).toEqual([]);
-
-    // Reloading once the call works brings the form back; recording the return ends the leave.
-    await warden.unroute(site, fail);
-    await warden.reload();
-    await expect(card.getByText(/Couldn't load the form/)).toHaveCount(0);
     await card.getByRole("button", { name: /^Record return/ }).click();
     const dialog = warden.getByRole("dialog");
     await dialog.getByLabel("Reason").fill("Seen back at the hostel desk");
     await dialog.getByRole("button", { name: "Record return" }).click();
     await expect(warden.getByText("Nobody is away on home leave.")).toBeVisible();
+
+    // Back: a row of the leave register, and not in the Register's lists.
+    await warden.goto("/admin/leave?view=past");
+    const register = warden.getByRole("region", { name: "Past home leave" });
+    const row = register.getByRole("row").filter({ hasText: "Home, Haridwar" });
+    await expect(row.getByRole("link", { name: "Demo Student" })).toBeVisible();
+    await expect(row.getByText("Recorded by the office")).toBeVisible();
+    await expect(row.getByText("Back", { exact: true })).toBeVisible();
+    // A handful of past leaves: one page, no Older leave link.
+    await expect(warden.getByRole("link", { name: "Older leave" })).toHaveCount(0);
+    expect(await axeProblems(warden)).toEqual([]);
+
+    // A date range with nothing in it, then back to all dates.
+    await warden.getByLabel("From", { exact: true }).first().fill("2001-01-01");
+    await warden.getByLabel("To", { exact: true }).first().fill("2001-01-31");
+    await warden.getByRole("button", { name: "Show" }).click();
+    await expect(warden.getByText("No past leave for these filters.")).toBeVisible();
+    await warden.getByRole("link", { name: "All dates" }).click();
+    await expect(row).toBeVisible();
+
+    // The leave register downloads as a spreadsheet.
+    await warden.goto(`/admin/leave?view=past&from=${istDate(-1)}&to=${istDate(0)}`);
+    const download = warden.waitForEvent("download");
+    await warden
+      .getByRole("region", { name: "Download the leave register" })
+      .getByRole("button", { name: "Download CSV" })
+      .click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(
+      /^home-leave-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.csv$/,
+    );
+    const text = readFileSync(await file.path(), "utf8");
+    expect(text.codePointAt(0)).toBe(0xfeff);
+    expect(text.split("\n")[0]).toContain("Student,Roll number,Hostel,Email,Destination,Start day");
+    expect(text).toContain("Home, Haridwar");
     await close();
 
     await page.goto("/home");

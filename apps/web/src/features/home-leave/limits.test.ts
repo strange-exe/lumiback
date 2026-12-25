@@ -17,7 +17,6 @@ import {
   leaveView,
   leaveWhileOut,
   nightsText,
-  returnFormMissing,
   startBounds,
 } from "./limits.ts";
 
@@ -152,36 +151,27 @@ test("out on an ordinary outing, a waiting or approved leave still shows; nothin
 test("a full office view says it was cut, and where the rest is", () => {
   // backend/app/services/home_leave.py LISTED: a view answers at most this many.
   assert.equal(LEAVE_LISTED, 100);
-  assert.equal(leaveCutNotice("waiting", 99), null);
-  assert.equal(leaveCutNotice("past", 0), null);
+  assert.equal(leaveCutNotice("waiting", 99, false), null);
+  assert.equal(leaveCutNotice("waiting", 99, true), null);
   assert.equal(
-    leaveCutNotice("waiting", 100),
+    leaveCutNotice("waiting", 100, false),
     "Showing the first 100. Any more appear here as these are decided.",
   );
   assert.equal(
-    leaveCutNotice("booked", 100),
+    leaveCutNotice("booked", 100, false),
     "Showing the first 100. Any more appear here as these start.",
   );
   assert.equal(
-    leaveCutNotice("away", 100),
+    leaveCutNotice("away", 100, false),
     "Showing the first 100. Any more appear here as these students return.",
   );
-  assert.equal(
-    leaveCutNotice("past", 100),
-    "Showing the newest 100. Older leave is on each student's record.",
-  );
-});
-
-test("a leave under way with no outing to record a return on is missing its return form", () => {
-  const found = { id: "outing" };
-  assert.equal(returnFormMissing(leave({ phase: "away" }), null), true);
-  assert.equal(returnFormMissing(leave({ phase: "overdue" }), null), true);
-  assert.equal(returnFormMissing(leave({ phase: "away" }), found), false);
-  // Not started, back, or never approved: there is no return to record.
-  assert.equal(returnFormMissing(leave(), null), false);
-  assert.equal(returnFormMissing(leave({ phase: "back" }), null), false);
-  assert.equal(returnFormMissing(leave({ status: "pending", phase: null }), null), false);
-  assert.equal(returnFormMissing(leave({ status: "cancelled", phase: null }), null), false);
+  // More than one hostel and none chosen: a hostel narrows the view.
+  for (const view of ["waiting", "booked", "away"] as const) {
+    assert.equal(
+      leaveCutNotice(view, 100, true),
+      "Showing the first 100. Choose a hostel to see the rest.",
+    );
+  }
 });
 
 test("only the refused booking counts as leave being off, never a missing leave", () => {

@@ -181,34 +181,25 @@ export const LEAVE_VIEWS: readonly { value: LeaveView; label: string }[] = [
 export const LEAVE_LISTED = 100;
 
 /**
- * The line over a full view: it was cut, and where the rest is. A view of exactly LEAVE_LISTED
- * rows reads the same as a longer one (the API sends no extra row to tell them apart), so the
- * words don't promise that more exist. Null for a shorter view.
+ * The line over a full Waiting, Booked or Away view: it was cut, and where the rest is. A view
+ * of exactly LEAVE_LISTED rows reads the same as a longer one (the API sends no extra row to
+ * tell them apart), so the words don't promise that more exist. `narrowable`: the office has
+ * more than one hostel and none is chosen, so a hostel shows the rest. Null for a shorter view.
+ * (Past pages instead: GET /admin/leave/past.)
  */
-export function leaveCutNotice(view: LeaveView, shown: number): string | null {
+export function leaveCutNotice(
+  view: Exclude<LeaveView, "past">,
+  shown: number,
+  narrowable: boolean,
+): string | null {
   if (shown < LEAVE_LISTED) return null;
-  if (view === "past") {
-    return `Showing the newest ${LEAVE_LISTED}. Older leave is on each student's record.`;
-  }
+  if (narrowable) return `Showing the first ${LEAVE_LISTED}. Choose a hostel to see the rest.`;
   const when = {
     waiting: "these are decided",
     booked: "these start",
     away: "these students return",
   }[view];
   return `Showing the first ${LEAVE_LISTED}. Any more appear here as ${when}.`;
-}
-
-/**
- * Whether a leave under way has no outing to record its return on: the Away view couldn't load
- * the Register's leave outings (or this one wasn't among them), so the card says to reload
- * instead of dropping "Record return" without a word.
- */
-export function returnFormMissing(
-  leave: Pick<LeaveOut, "status" | "phase">,
-  outing: object | null,
-): boolean {
-  const away = leave.phase === "away" || leave.phase === "overdue";
-  return leave.status === "approved" && away && outing === null;
 }
 
 /** The office's Leave view from the address: waiting unless it names exactly one other. */

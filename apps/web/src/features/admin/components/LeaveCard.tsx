@@ -10,15 +10,16 @@ import { CorrectionDialog } from "@/features/admin/components/CorrectionForms";
 import { formatWhen } from "@/features/admin/format";
 import { changeLeaveEnd, decideLeave } from "@/features/admin/leave-actions";
 import { recordHref } from "@/features/admin/record";
+import { Via } from "@/features/admin/components/Via";
 import {
   addDays,
   datesText,
   dayText,
   leavePhaseLabel,
   MAX_NIGHTS,
-  returnFormMissing,
 } from "@/features/home-leave/limits";
-import type { AdminLeave, AdminOuting, FormState, LeavePhase, LeaveStatus } from "@/lib/types";
+import { formatMinutes } from "@/features/outings/time";
+import type { AdminLeave, FormState, LeavePhase, LeaveStatus } from "@/lib/types";
 
 const EMPTY: FormState = { error: null };
 // Built from code points so the source stays ASCII.
@@ -42,24 +43,21 @@ function chipClass(status: LeaveStatus, phase: LeavePhase | null | undefined): s
  * One home leave as the hostel office sees it: who, when, where, why, that a parent knows,
  * whom to call, and what can be done now: decide a waiting one (with an optional "called
  * parent" tick), move an approved one's return day, or record the return of one under way
- * (the Register's correction dialog, on its outing). One under way whose outing the page
- * couldn't load says to reload, where "Record return" would be.
+ * (the Register's correction dialog, on its outing, which comes with the leave).
  */
 export function LeaveCard({
   leave,
-  outing = null,
   today,
   nowIso,
 }: {
   leave: AdminLeave;
-  /** The leave's outing as the Register lists it, once it started (for "Record return"). */
-  outing?: AdminOuting | null;
   /** The server's IST date (YYYY-MM-DD). */
   today: string;
   /** The server's request time, for the correction dialog. */
   nowIso: string;
 }): ReactNode {
   const headingId = useId();
+  const outing = leave.outing ?? null;
   const away = leave.phase === "away" || leave.phase === "overdue";
   const open = leave.status === "approved" && leave.phase !== "back";
   return (
@@ -97,6 +95,11 @@ export function LeaveCard({
           >
             {leavePhaseLabel(leave)}
           </span>
+          {leave.phase === "overdue" && outing ? (
+            <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-sm font-bold text-danger">
+              {formatMinutes(outing.late_minutes)} late
+            </span>
+          ) : null}
         </span>
       </header>
 
@@ -112,6 +115,12 @@ export function LeaveCard({
         {leave.original_end_day ? (
           <p className="text-sm text-muted">
             Return day moved from {dayText(leave.original_end_day)}.
+          </p>
+        ) : null}
+        {outing ? (
+          <p className="flex flex-wrap gap-x-2 text-sm text-ink">
+            <span>Left {formatWhen(outing.left_at)}</span>
+            <Via via={outing.out_via} gate={outing.out_gate} />
           </p>
         ) : null}
         {away && leave.expected_return_at ? (
@@ -144,11 +153,6 @@ export function LeaveCard({
           <ChangeEndDialog leave={leave} today={today} away={away} />
           {away && outing ? (
             <CorrectionDialog outing={outing} kind="return" nowIso={nowIso} />
-          ) : null}
-          {returnFormMissing(leave, outing) ? (
-            <p className="text-sm text-ink">
-              Couldn&apos;t load the form to record a return. Reload to try again.
-            </p>
           ) : null}
         </div>
       ) : null}
