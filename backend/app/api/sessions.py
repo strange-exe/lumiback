@@ -4,6 +4,7 @@ Visibility rules (PLAN §4.5): no relation to a session -> 404 (its existence is
 a viewer whose access ended -> 403; the sharer sees everything about their own session.
 """
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -53,6 +54,8 @@ from app.services import leaving as leave_svc
 from app.services import locations as loc_svc
 from app.services import sessions as svc
 from app.services.authz import Role, is_live, resolve_access, resolve_user_access
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -315,9 +318,16 @@ async def put_location(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail="recorded_at is in the future"
         ) from None
     if first:
-        ids = await follower_svc.sharing_started(session, me, share, sender.web_url)
-        await session.commit()
-        sender.send_now(ids)
+        # Best effort: the fix is already committed, so a failed notice must not turn its answer
+        # into a 500. Not tried again: later fixes are not the first.
+        try:
+            ids = await follower_svc.sharing_started(session, me, share, sender.web_url)
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            logger.exception("sharing started notice failed for share %s", share.id)
+        else:
+            sender.send_now(ids)
     await hub.publish(LocationUpdated(share.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

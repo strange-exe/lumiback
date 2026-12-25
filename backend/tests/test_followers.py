@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import text
 
+from app.services import followers
 from app.services.followers import hhmm
 from tests import test_alerts as base
 from tests.helpers import befriend, share_with, signup
@@ -427,3 +428,22 @@ def test_someone_approved_by_code_later_is_not_told_sharing_started(client, db, 
     assert r.status_code == 200, r.text
     locate(client, anna, share)
     assert started(db) == []
+
+
+def test_a_failed_sharing_started_notice_still_stores_the_location(
+    client, db, push, anna, arjun, monkeypatch, caplog
+):
+    """The location is committed before the notice is queued: a failure there is logged, and
+    the phone still gets its normal answer for a fix that was stored."""
+
+    async def broken(*_args, **_kwargs):
+        raise RuntimeError("outbox down")
+
+    monkeypatch.setattr(followers, "sharing_started", broken)
+    share = start(client, anna, arjun["id"])
+    locate(client, anna, share)  # 204, not a 500
+    stored = client.get(f"/sessions/{share['id']}/location", headers=anna).json()
+    assert stored["location"]["lat"] == 30.3
+    assert "sharing started notice failed" in caplog.text and "RuntimeError" in caplog.text
+    assert started(db) == [] and sent_to(push, ARJUN) == []
+    locate(client, anna, share)  # the share keeps taking fixes
