@@ -39,7 +39,7 @@ A summary by area. The running API's OpenAPI docs (FastAPI's `/docs`) are the fu
 | Location | `PUT /sessions/{id}/location`, `GET /sessions/{id}/location` `/sessions/{id}/access-log` |
 | Outings | `POST /outings`, `GET /outings` `/outings/current` `/outings/summary`, `POST /outings/current/return` `/outings/current/late-reply` `/outings/{id}/correction` |
 | Outing requests | `GET /outings/request`, `POST /outings/request`, `DELETE /outings/request/{id}` |
-| Home leave | `GET /leave`, `POST /leave`, `DELETE /leave/{id}`, `POST /leave/{id}/start`. Off by default: every route here answers 404 until an admin switches home leave on in Settings |
+| Home leave | `GET /leave`, `POST /leave`, `DELETE /leave/{id}`, `POST /leave/{id}/start`. Off by default: while it is off (Settings), `POST /leave` answers 409, and leave already booked or waiting stays readable, cancellable and startable |
 | Hostel board | `GET /board`, `POST /board/seen` (what the hostel office posted for the student's hostel) |
 | Live | `WS /ws`: authenticate in the first message, then subscribe to session ids |
 | Gates | `GET /campus`, `POST /gates/scan` (students tap out / in), `GET /kiosk/qr` (gate tablet, `X-Kiosk-Token`), `POST /kiosk/pair` (a gate tablet trades an admin's pairing code for its kiosk token) |
@@ -47,7 +47,7 @@ A summary by area. The running API's OpenAPI docs (FastAPI's `/docs`) are the fu
 | Error reports | `POST /errors` (the website and app report a crash), `GET /errors` (developers only) |
 | Admin: monitoring | `GET /admin/overview` `/admin/outings` `/admin/outings.csv` `/admin/late-today` `/admin/scans` `/admin/escalations`, `POST /admin/escalations/{id}/resolve`, `GET /admin/reports` `/admin/reports.csv`, `GET /admin/audit` (admins) |
 | Admin: a student's record | `GET /admin/students/{id}` `/admin/students/{id}/outings` `/admin/students/{id}/requests` `/admin/students/{id}/leave` `/admin/students/{id}/scans` |
-| Admin: home leave | `GET /admin/leave`, `POST /admin/leave/{id}/decision` `/admin/leave/{id}/end-day`. 404 until home leave is switched on in Settings |
+| Admin: home leave | `GET /admin/leave` `/admin/leave/past` `/admin/leave/register.csv` (each takes `hostel_id`), `POST /admin/leave/{id}/decision` `/admin/leave/{id}/end-day`. They keep working while home leave is switched off |
 | Admin: hostel board | `GET /admin/board` `/admin/board/reach` `/admin/board/draft`, `POST /admin/board` `/admin/board/{id}/withdraw` |
 | Admin: gates, settings | `/admin/gates` (list, create, edit, delete), `POST /admin/gates/{id}/kiosk-token` `/admin/gates/{id}/pairing-code`, `GET`/`PUT /admin/settings` |
 | Admin: people | `GET /admin/users` `/admin/students`, `POST /admin/people` `/admin/students/import` `/admin/students/{id}/hostel` `/admin/users/{id}/role` `/admin/users/{id}/active` `/admin/users/{id}/password-link`, `PATCH /admin/users/{id}`, `DELETE /admin/users/{id}/invite` |
