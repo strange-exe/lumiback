@@ -22,7 +22,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Who can see my location?",
-    a: "Only people you approve while you're sharing. You see everyone who can view you on the Live tab, and you can remove anyone at any time. If you're over 40 minutes late, don't answer, and are sharing right then, the hostel office also sees your last position, and that look shows in your viewer list.",
+    a: "Only share contacts you pick when you start, and people you approve while you're sharing. You see everyone who can view you on the Live tab, and you can remove anyone at any time. If you're over 40 minutes late, don't answer, and are sharing right then, the hostel office also sees your last position, and that look shows in your viewer list.",
   },
   {
     q: "Does Lumiback track me in the background?",
