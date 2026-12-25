@@ -1353,6 +1353,9 @@ class AdminLeaveOut(BaseModel):
     # A pending leave: still with the hostel's wardens, or with the head wardens (the hostel
     # has no warden, or they were told to back them up).
     waiting_on: Literal["warden", "head_office"] | None = None
+    # Its outing once it started, as a Register row (home_leave filled): when and how the
+    # student left and came back, and how late.
+    outing: AdminOuting | None = None
 
     @field_serializer("parent_knows_at", "decided_at", "created_at", "expected_return_at")
     def _in_ist(self, value: datetime | None) -> str | None:

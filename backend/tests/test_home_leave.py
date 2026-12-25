@@ -1520,6 +1520,44 @@ def test_register_lists_leave_only_while_late_and_not_back(
     assert late_today() == []
 
 
+def test_leave_rows_carry_their_outing_as_a_register_row(
+    client, db, on, admin, gate, warden, anna, hostels
+):
+    got = approved(client, warden, anna)
+    [row] = waiting(client, warden, "booked")
+    assert row["outing"] is None
+    assert scan(client, anna, gate, purpose="leave").status_code == 200
+    [row] = waiting(client, warden, "away")
+    outing = row["outing"]
+    assert (outing["id"], outing["out_via"], outing["out_gate"]) == (
+        row["outing_id"],
+        "gate",
+        GATE["name"],
+    )
+    assert outing["home_leave"] == brief(got)
+    assert (outing["returned_at"], outing["late_minutes"], outing["hostel"]) == (
+        None,
+        0,
+        "Hostel A",
+    )
+    assert datetime.fromisoformat(outing["left_at"]) <= datetime.now(UTC)
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = now() - interval '2 days', "
+            "expected_return_at = now() - interval '30 minutes'"
+        )
+    )
+    db.commit()
+    [row] = waiting(client, warden, "away")
+    assert (row["outing"]["status"], row["outing"]["late_minutes"]) == ("overdue", 30)
+    # The same on every route that answers a leave row: a decision, the record's Leave tab.
+    anna_id = user_id(client, admin, "anna@geu.ac.in")
+    [mine] = client.get(f"/admin/students/{anna_id}/leave", headers=warden).json()["items"]
+    assert mine["outing"]["id"] == row["outing_id"]
+    other = booked(client, leaver(client, "chitra@geu.ac.in", "Chitra", hostels["A"]))
+    assert decide(client, warden, other["id"]).json()["outing"] is None
+
+
 def test_register_csv_leaves_out_home_leave(client, db, on, admin, warden, anna, bina):
     got = approved(client, warden, anna)
     start(client, anna, got["id"])

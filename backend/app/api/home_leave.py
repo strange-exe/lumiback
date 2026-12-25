@@ -27,7 +27,7 @@ from app.api.deps import (
     enforce,
     too_many,
 )
-from app.models import HomeLeave, Hostel, LeaveStatus, Outing, User
+from app.models import Gate, HomeLeave, Hostel, LeaveStatus, Outing, User
 from app.push import DAY, PushMessage
 from app.schemas import (
     AdminLeaveOut,
@@ -41,7 +41,7 @@ from app.schemas import (
 from app.security.rate_limit import Limit, RateLimited
 from app.services import alerts, gates, idempotency, outings, staff
 from app.services import home_leave as svc
-from app.services.admin import person_label, student_name
+from app.services.admin import person_label, register_row, student_name
 from app.services.audit_trail import AUDIT_TARGET_MAX, audit
 
 router = APIRouter(prefix="/leave", tags=["home leave"])
@@ -225,8 +225,16 @@ async def leave_rows(
     session: AsyncSession, rows: list[tuple[HomeLeave, User | None, Outing | None]], now: datetime
 ) -> list[AdminLeaveOut]:
     """Rows for the office (the Leave page and a student's record, api/records.py), with
-    hostel and decider names read once for the page."""
+    hostel, gate and decider names read once for the page. A started leave carries its outing
+    as a Register row."""
     hostel_ids = {leave.hostel_id for leave, _, _ in rows if leave.hostel_id}
+    hostel_ids |= {o.hostel_id for _, _, o in rows if o is not None and o.hostel_id}
+    gate_ids = {o.out_gate_id for _, _, o in rows if o is not None and o.out_gate_id}
+    gates_ = (
+        dict((await session.execute(select(Gate.id, Gate.name).where(Gate.id.in_(gate_ids)))).all())
+        if gate_ids
+        else {}
+    )
     hostels = (
         dict(
             (
@@ -294,6 +302,16 @@ async def leave_rows(
                 emergency_phone=contact.emergency_phone if contact else None,
                 original_end_day=leave.original_end_day,
                 waiting_on=svc.waiting_on(leave, staffed),
+                outing=register_row(
+                    o,
+                    u,
+                    gates_.get(o.out_gate_id) if o.out_gate_id else None,
+                    hostels.get(o.hostel_id) if o.hostel_id else None,
+                    now,
+                    leave,
+                )
+                if o is not None
+                else None,
             )
         )
     return out
