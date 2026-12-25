@@ -15,26 +15,52 @@ export interface Reminder {
   body: string;
 }
 
-/** Reminders for an open outing: 10 minutes before and at the planned return, future ones only. */
-export function returnReminders(expectedReturnAt: string | null, now: number): Reminder[] {
+/**
+ * Reminders for an open outing: 10 minutes before and at the planned return, future ones only.
+ * `leave`: the outing is a home leave. It ends only at the gate or by the office (the server
+ * refuses "I'm back"), so its reminders say that, worded like the server's "Home leave ends
+ * today" (backend/app/services/alerts.py). Both fire on the end day, so the time is enough.
+ */
+export function returnReminders(
+  expectedReturnAt: string | null,
+  now: number,
+  leave = false,
+): Reminder[] {
   if (!expectedReturnAt) return [];
   const due = new Date(expectedReturnAt).getTime();
   const back = formatTime(expectedReturnAt);
-  const all: Reminder[] = [
-    {
-      id: RETURN_SOON,
-      at: new Date(due - SOON_MS),
-      title: `Heading back? You're due at ${back}`,
-      // Return times can't be extended: the reminders only say when, and what late means.
-      body: "Start heading back now. Coming in after that is recorded as late.",
-    },
-    {
-      id: RETURN_DUE,
-      at: new Date(due),
-      title: "You're due back now",
-      body: "Tap in at the gate, or tap I'm back in Lumiback once you're in.",
-    },
-  ];
+  const onLeave = "Scan in at the gate when you arrive. Delayed? Call the hostel office.";
+  const all: Reminder[] = leave
+    ? [
+        {
+          id: RETURN_SOON,
+          at: new Date(due - SOON_MS),
+          title: `Your home leave ends at ${back}`,
+          body: onLeave,
+        },
+        {
+          id: RETURN_DUE,
+          at: new Date(due),
+          // Not "ended": a leave ends when the student scans in, or the office records it.
+          title: "You're due back from home leave now",
+          body: onLeave,
+        },
+      ]
+    : [
+        {
+          id: RETURN_SOON,
+          at: new Date(due - SOON_MS),
+          title: `Heading back? You're due at ${back}`,
+          // Return times can't be extended: the reminders only say when, and what late means.
+          body: "Start heading back now. Coming in after that is recorded as late.",
+        },
+        {
+          id: RETURN_DUE,
+          at: new Date(due),
+          title: "You're due back now",
+          body: "Tap in at the gate, or tap I'm back in Lumiback once you're in.",
+        },
+      ];
   return all.filter((r) => r.at.getTime() > now + 5_000);
 }
 

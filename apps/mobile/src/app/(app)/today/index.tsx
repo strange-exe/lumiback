@@ -291,7 +291,7 @@ function StudentToday(): ReactNode {
     if (board) void dismissStaleBoardNotifications(board, boardAsked);
     // Every load (focus, refresh, after an action) re-aligns the reminders, even for an
     // outing changed on the web or one that just ended.
-    void syncReturnReminders(outing?.expected_return_at ?? null);
+    void syncReturnReminders(outing?.expected_return_at ?? null, Boolean(outing?.home_leave));
     if (cache && userId) void saveTodayCache(todaySnapshot(userId, outing, Date.now()), session);
     // The trip in progress is already the status card; Recent lists finished ones.
     const recent = page ? page.items.filter((o) => o.status === "returned").slice(0, 3) : null;

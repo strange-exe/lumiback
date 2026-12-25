@@ -136,15 +136,19 @@ export async function notifySignedOutSharing(): Promise<void> {
 /**
  * Make the scheduled reminders match the current outing (null: none open). Called whenever the
  * outing is loaded, so a change made on the web is picked up the next time the app opens.
+ * `leave`: the outing is a home leave (its own wording: no "I'm back" on leave).
  */
-export async function syncReturnReminders(expectedReturnAt: string | null): Promise<void> {
+export async function syncReturnReminders(
+  expectedReturnAt: string | null,
+  leave = false,
+): Promise<void> {
   try {
     await Notifications.cancelScheduledNotificationAsync(RETURN_SOON);
     await Notifications.cancelScheduledNotificationAsync(RETURN_DUE);
     // Viewing as another role (developers): no reminders from a preview.
     const prefs = await loadPrefs();
     const enabled = prefs.returnReminders && !(await loadViewAs());
-    const plan = enabled ? returnReminders(expectedReturnAt, Date.now()) : [];
+    const plan = enabled ? returnReminders(expectedReturnAt, Date.now(), leave) : [];
     if (plan.length === 0) return;
     await ensureChannels();
     if (!(await Notifications.getPermissionsAsync()).granted) return;
