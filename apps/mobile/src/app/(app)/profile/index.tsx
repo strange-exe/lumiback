@@ -12,11 +12,12 @@ import { useAuth } from "@/lib/auth";
 import { isStaff, ROLE_LABEL } from "@/lib/office";
 import { buildLines } from "@/lib/build-info";
 import { WEB_URL } from "@/lib/config";
+import { contactsLine, COPY as CONTACTS } from "@/lib/contacts";
 import { allSwitchesOn, usePrefs } from "@/lib/prefs";
 import { saveMyData } from "@/lib/my-data";
 import { apiStatusRows, appStatusRows, type ApiStatus, type StatusRow } from "@/lib/status";
 import { formatDate, formatStamp } from "@/lib/time";
-import type { Profile as ProfileData } from "@/lib/types";
+import type { Contacts, Profile as ProfileData } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { canViewAs, isDeveloperAsSelf, useViewAs } from "@/lib/view-as";
 import { chipColours, Press, Row, Screen, Section, T } from "@/ui/kit";
@@ -29,6 +30,8 @@ export default function Profile(): ReactNode {
   const prefs = usePrefs();
   const loadProfile = useCallback(() => api<ProfileData>("/profile"), []);
   const { data: profile } = useData(loadProfile);
+  const loadContacts = useCallback(() => api<Contacts>("/contacts"), []);
+  const { data: contacts } = useData(loadContacts);
   const c = useColors();
   const [signingOut, setSigningOut] = useState(false);
   const [savingData, setSavingData] = useState(false);
@@ -141,6 +144,14 @@ export default function Profile(): ReactNode {
       {isDeveloperAsSelf(user) ? <DeveloperStatus /> : null}
 
       <Section title="Settings">
+        {/* Every role: any account can invite and be invited. No detail if the count fails. */}
+        <Row
+          leading={icon("people-outline")}
+          title={CONTACTS.title}
+          detail={contacts ? contactsLine(contacts) : undefined}
+          trailing={chevron}
+          onPress={() => router.push("/profile/contacts")}
+        />
         <Row
           leading={icon("notifications-outline")}
           title="Notifications"
