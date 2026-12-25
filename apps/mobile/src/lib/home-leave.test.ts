@@ -12,11 +12,12 @@ import {
   NIGHT_CHOICES,
   nightsText,
   officeLeaveChip,
+  officeLeaveLines,
   showLeaveCard,
   startChoices,
   tripTitle,
 } from "@/lib/home-leave";
-import type { Leave } from "@/lib/types";
+import type { Leave, OfficeOuting } from "@/lib/types";
 
 // 10:00 on Thu 17 Dec 2026 in India.
 const NOW = Date.parse("2026-12-17T04:30:00Z");
@@ -285,5 +286,55 @@ describe("officeLeaveChip", () => {
     expect(officeLeaveChip({ status: "cancelled", phase: null }).label).toBe(
       "Cancelled by the student",
     );
+  });
+});
+
+describe("officeLeaveLines (a leave's outing on the office's Leave card)", () => {
+  const outing = (over: Partial<OfficeOuting> = {}): OfficeOuting => ({
+    id: "o1",
+    student_id: "s1",
+    name: "Riya",
+    email: null,
+    roll_no: null,
+    destination: null,
+    left_at: "2026-12-19T18:05:00+05:30",
+    expected_return_at: "2026-12-21T20:00:00+05:30",
+    returned_at: null,
+    status: "out",
+    late_minutes: 0,
+    out_via: "gate",
+    out_gate: "Main gate",
+    in_via: null,
+    ...over,
+  });
+
+  it("says when and how they left, and nothing more while away and not due", () => {
+    expect(officeLeaveLines(outing())).toEqual({
+      left: "Left Sat 19 Dec, 6:05 PM · Out verified at gate",
+      back: null,
+      late: null,
+    });
+  });
+
+  it("says how late so far while overdue", () => {
+    const lines = officeLeaveLines(outing({ status: "overdue", late_minutes: 45 }));
+    expect(lines.back).toBeNull();
+    expect(lines.late).toBe("45 min late");
+  });
+
+  it("says when they came back, and the final lateness", () => {
+    const lines = officeLeaveLines(
+      outing({
+        status: "returned",
+        returned_at: "2026-12-21T21:30:00+05:30",
+        in_via: "gate",
+        late_minutes: 90,
+      }),
+    );
+    expect(lines).toEqual({
+      left: "Left Sat 19 Dec, 6:05 PM · Verified at gate",
+      back: "Back Mon 21 Dec, 9:30 PM",
+      late: "1 h 30 min late",
+    });
   });
 });

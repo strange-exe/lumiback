@@ -104,6 +104,7 @@ function LateRow({ outing: o, onFix }: { outing: OfficeOuting; onFix: () => void
         <T style={{ flex: 1, fontFamily: fonts.semibold }} numberOfLines={1}>
           {o.name}
         </T>
+        {o.home_leave ? <StatusChip label="Home leave" tone="muted" /> : null}
         <StatusChip label={row.chip} tone={row.back ? "accent" : "danger"} />
       </View>
       <T tone="caption" numberOfLines={1}>

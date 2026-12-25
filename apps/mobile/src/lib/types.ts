@@ -149,11 +149,20 @@ export interface OfficeLeave {
   original_end_day: string | null;
   /** A pending leave: with the hostel's wardens, or with the head wardens. */
   waiting_on: "warden" | "head_office" | null;
+  /** The leave's outing once it started, as the Register shows it (null before; absent from
+   * an older server). */
+  outing?: OfficeOuting | null;
 }
 
 export type LeaveView = "waiting" | "booked" | "away" | "past";
 
 export interface RecordLeavePage {
+  items: OfficeLeave[];
+  next_before: string | null;
+}
+
+/** GET /admin/leave/past: closed leave, newest closed first, a page at a time. */
+export interface LeavePage {
   items: OfficeLeave[];
   next_before: string | null;
 }

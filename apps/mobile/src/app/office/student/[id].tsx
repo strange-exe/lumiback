@@ -13,18 +13,9 @@ import { formatDay, formatMinutes, formatStamp, formatTime } from "@/lib/time";
 import type { OfficeLeave, OfficeRequest, OfficeScan, RecordOuting } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { Contact } from "@/screens/office/Contact";
+import { HistoryList } from "@/screens/office/HistoryList";
 import { LateNote } from "@/screens/office/LateNote";
-import {
-  Button,
-  FormError,
-  Heading,
-  LoadFailed,
-  Screen,
-  Section,
-  Segmented,
-  StatusChip,
-  T,
-} from "@/ui/kit";
+import { Heading, LoadFailed, Screen, Segmented, StatusChip, T } from "@/ui/kit";
 import { fonts, radius, space, useColors } from "@/ui/theme";
 
 const STATUS = {
@@ -177,88 +168,6 @@ export default function StudentHistory(): ReactNode {
         />
       )}
     </Screen>
-  );
-}
-
-/** A list that loads its newest page, then appends older pages on request. */
-function HistoryList<Item, Cursor>({
-  noun,
-  empty,
-  load,
-  render,
-}: {
-  noun: string;
-  empty: string;
-  load: (before: Cursor | null) => Promise<{ items: Item[]; next_before: Cursor | null }>;
-  render: (item: Item) => ReactNode;
-}): ReactNode {
-  // `load` is rebuilt each render; the list is keyed by tab and student, so the first one serves.
-  const [loader] = useState(() => load);
-  const first = useData(useCallback(() => loader(null), [loader]));
-  const data = first.data;
-  // Older pages are appended here; a refresh starts over from the newest.
-  const [older, setOlder] = useState<{
-    items: Item[];
-    next: Cursor | null;
-    from: typeof data;
-  } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
-  const extra = older && older.from === data ? older : null;
-  const next = extra ? extra.next : (data?.next_before ?? null);
-  const items = [...(data?.items ?? []), ...(extra?.items ?? [])];
-
-  const loadMore = async (): Promise<void> => {
-    if (next === null || !data) return;
-    setBusy(true);
-    setMoreError(null);
-    try {
-      const page = await loader(next);
-      setOlder({
-        items: [...(extra?.items ?? []), ...page.items],
-        next: page.next_before,
-        from: data,
-      });
-    } catch (e) {
-      setMoreError(e instanceof ApiError ? e.detail : `Couldn't load older ${noun}. Try again.`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!data) {
-    return first.loading ? (
-      <T tone="muted">Loading…</T>
-    ) : (
-      <LoadFailed
-        title={`Couldn't load the ${noun}`}
-        message={first.error}
-        after="Pull down or try again."
-        busy={first.refreshing}
-        onRetry={first.reload}
-      />
-    );
-  }
-  return (
-    <View style={{ gap: space(3) }}>
-      {items.length === 0 ? (
-        <T tone="muted" style={{ textAlign: "center", paddingVertical: space(6) }}>
-          {empty}
-        </T>
-      ) : (
-        <Section>{items.map(render)}</Section>
-      )}
-      <FormError message={moreError} />
-      {next !== null ? (
-        <Button
-          label={`Show older ${noun}`}
-          variant="secondary"
-          busy={busy}
-          busyLabel="Loading…"
-          onPress={() => void loadMore()}
-        />
-      ) : null}
-    </View>
   );
 }
 

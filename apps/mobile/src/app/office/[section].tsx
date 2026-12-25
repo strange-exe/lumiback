@@ -19,6 +19,7 @@ import { CorrectionSheet } from "@/screens/correction-sheet";
 import { BackList } from "@/screens/office/BackList";
 import { EscalationCard } from "@/screens/office/EscalationCard";
 import { HelpList } from "@/screens/office/HelpList";
+import { HistoryList } from "@/screens/office/HistoryList";
 import { LeaveCard } from "@/screens/office/LeaveCard";
 import { LeaveEndSheet } from "@/screens/office/LeaveEndSheet";
 import { OutList } from "@/screens/office/OutList";
@@ -51,9 +52,9 @@ type Loaded =
   | {
       section: "leave";
       view: LeaveView;
+      /** Waiting, Booked, Away (Past pages through its own list). Each started leave carries
+       * its outing, to record or fix its return. */
       items: OfficeLeave[];
-      /** Away: each leave's outing, to record its return (by outing id). */
-      outings: Record<string, OfficeOuting>;
     }
   | { section: "requests"; items: OfficeRequest[] }
   | {
@@ -74,18 +75,10 @@ function sectionOf(value: unknown): SectionName {
 async function load(section: SectionName, search: string, view: LeaveView): Promise<Loaded> {
   switch (section) {
     case "leave": {
+      // Past loads a page at a time in its own list (GET /admin/leave/past).
+      if (view === "past") return { section, view, items: [] };
       try {
-        const [items, away] = await Promise.all([
-          office.leave(view),
-          // Only for Record return: the list still shows if this fails.
-          view === "away" ? office.onLeave().catch(() => []) : Promise.resolve([]),
-        ]);
-        return {
-          section,
-          view,
-          items,
-          outings: Object.fromEntries(away.map((o) => [o.id, o])),
-        };
+        return { section, view, items: await office.leave(view) };
       } catch (e) {
         // An older server answers every leave route with a 404 while leave is switched off.
         if (e instanceof ApiError && e.status === 404) {
@@ -119,7 +112,7 @@ async function load(section: SectionName, search: string, view: LeaveView): Prom
   }
 }
 
-/** One screen, four sections (Leave only while home leave is on); the section is in the URL so
+/** One screen, four sections (Leave only while there is home leave to show); the section is in the URL so
  * a notification can open it. */
 export default function OfficeScreen(): ReactNode {
   const params = useLocalSearchParams<{ section: string }>();
@@ -139,6 +132,9 @@ export default function OfficeScreen(): ReactNode {
   );
   const [moving, setMoving] = useState<OfficeLeave | null>(null);
   const [recording, setRecording] = useState<OfficeOuting | null>(null);
+  // Leave, Past: a pull to refresh or a fixed return starts its list over from the newest page
+  // (the 30-second poll leaves it alone, so older pages already shown stay).
+  const [pastRound, setPastRound] = useState(0);
 
   // A new section, search or leave view: load it now (focus already loaded the first one).
   useEffect(() => {
@@ -167,7 +163,10 @@ export default function OfficeScreen(): ReactNode {
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
-          onRefresh={() => void reload()}
+          onRefresh={() => {
+            if (section === "leave" && view === "past") setPastRound((n) => n + 1);
+            void reload();
+          }}
           colors={[c.accent]}
           tintColor={c.accent}
         />
@@ -200,7 +199,14 @@ export default function OfficeScreen(): ReactNode {
         />
       ) : (
         <>
-          <Heading title="Who's out" lede={`Late first. ${scope}`} />
+          <Heading
+            title="Who's out"
+            lede={
+              sections.some((s) => s.value === "leave")
+                ? `Late first. Students away on home leave are under Leave, unless they are late. ${scope}`
+                : `Late first. ${scope}`
+            }
+          />
           <Field
             label="Search"
             placeholder="Student name or roll number"
@@ -225,23 +231,36 @@ export default function OfficeScreen(): ReactNode {
         </T>
       ) : loading && !current ? (
         <T tone="muted">Loading…</T>
+      ) : current?.section === "leave" && current.view === "past" ? (
+        <HistoryList<OfficeLeave, string>
+          key={`past-${pastRound}`}
+          noun="home leave"
+          empty={LEAVE_EMPTY.past}
+          grouped={false}
+          load={(before) => office.leavePast(before)}
+          render={(l) => (
+            <LeaveCard
+              key={l.id}
+              leave={l}
+              onChanged={() => setPastRound((n) => n + 1)}
+              onCorrect={l.outing ? () => setRecording(l.outing ?? null) : undefined}
+            />
+          )}
+        />
       ) : current?.section === "leave" ? (
         current.items.length === 0 ? (
           <Empty text={LEAVE_EMPTY[current.view]} />
         ) : (
           <View style={{ gap: space(4) }}>
-            {current.items.map((l) => {
-              const outing = l.outing_id ? current.outings[l.outing_id] : undefined;
-              return (
-                <LeaveCard
-                  key={l.id}
-                  leave={l}
-                  onChanged={() => void refetch()}
-                  onChangeEnd={() => setMoving(l)}
-                  onRecordReturn={outing ? () => setRecording(outing) : undefined}
-                />
-              );
-            })}
+            {current.items.map((l) => (
+              <LeaveCard
+                key={l.id}
+                leave={l}
+                onChanged={() => void refetch()}
+                onChangeEnd={() => setMoving(l)}
+                onRecordReturn={l.outing ? () => setRecording(l.outing ?? null) : undefined}
+              />
+            ))}
           </View>
         )
       ) : current?.section === "requests" ? (
@@ -304,6 +323,7 @@ export default function OfficeScreen(): ReactNode {
           }}
           onDone={() => {
             setRecording(null);
+            if (section === "leave" && view === "past") setPastRound((n) => n + 1);
             void refetch();
           }}
         />

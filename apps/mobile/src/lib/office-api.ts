@@ -2,7 +2,7 @@
  * warden to their own hostels' students. */
 import { api } from "@/lib/api";
 import type { ContactBody } from "@/lib/hostel-contact";
-import { outingsQuery, scanQuery, studentsQuery } from "@/lib/office";
+import { leavePastQuery, outingsQuery, scanQuery, studentsQuery } from "@/lib/office";
 import { recordPath } from "@/lib/record";
 import type {
   AccountEdit,
@@ -23,6 +23,7 @@ import type {
   KioskPairingCode,
   HelpRequest,
   Holiday,
+  LeavePage,
   LeaveView,
   OfficeHostel,
   OfficeLeave,
@@ -57,6 +58,10 @@ export const office = {
    * or past (newest first), at most 100. Readable with leave switched off (an older server
    * answers 404 then). */
   leave: (view: LeaveView) => api<OfficeLeave[]>(`/admin/leave?view=${encodeURIComponent(view)}`),
+  /** Closed home leave, newest closed first, 20 a page (`before`: the last page's
+   * next_before). */
+  leavePast: (before?: string | null) =>
+    api<LeavePage>(`/admin/leave/past?${leavePastQuery(before ?? null)}`),
   /** Approve or decline a waiting leave, with the optional "called parent" tick (409 once
    * decided, or when its dates have passed). */
   decideLeave: (id: string, approve: boolean, note: string | null, calledParent: boolean) =>
@@ -121,8 +126,6 @@ export const office = {
   /** Outings that ended today (IST), latest first: to correct a return time or a mistaken tap. */
   backToday: (q?: string | null) =>
     api<OfficeOuting[]>(`/admin/outings${outingsQuery({ state: "back", q })}`),
-  /** Students away on home leave now, overdue or not (to record a return). */
-  onLeave: () => api<OfficeOuting[]>(`/admin/outings${outingsQuery({ state: "leave" })}`),
 
   /** Students' correction asks (oldest first) and returns the gate never saw. */
   corrections: () => api<CorrectionQueue>("/admin/corrections"),

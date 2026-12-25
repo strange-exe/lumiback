@@ -6,7 +6,10 @@
  */
 import { addDays, dayText, istDay } from "@/lib/corrections";
 import { timeLate, timeLeft, type LedReading } from "@/lib/led";
-import type { Leave, LeaveBody, LeavePhase, LeaveStatus } from "@/lib/types";
+import { SEP } from "@/lib/marks";
+import { formatMinutes, formatStamp } from "@/lib/time";
+import type { Leave, LeaveBody, LeavePhase, LeaveStatus, OfficeOuting } from "@/lib/types";
+import { viaLabel } from "@/lib/words";
 // A type only (erased): this module still loads without React Native.
 import type { ChipTone } from "@/ui/kit";
 
@@ -230,6 +233,20 @@ const OFFICE_PHASE: Record<LeavePhase, { label: string; tone: ChipTone }> = {
   overdue: { label: "Overdue", tone: "danger" },
   back: { label: "Back", tone: "muted" },
 };
+
+/** A started leave's outing on the office's Leave card: when and how they left, when they came
+ * back (null while away), and how late (so far while out, final once back; null when not). */
+export function officeLeaveLines(outing: OfficeOuting): {
+  left: string;
+  back: string | null;
+  late: string | null;
+} {
+  return {
+    left: `Left ${formatStamp(outing.left_at)}${SEP}${viaLabel({ out_via: outing.out_via, in_via: outing.in_via ?? null }).label}`,
+    back: outing.returned_at ? `Back ${formatStamp(outing.returned_at)}` : null,
+    late: outing.late_minutes > 0 ? `${formatMinutes(outing.late_minutes)} late` : null,
+  };
+}
 
 /** A leave's chip in the office: the phase of an approved one, else its status. */
 export function officeLeaveChip(leave: { status: LeaveStatus; phase: LeavePhase | null }): {
