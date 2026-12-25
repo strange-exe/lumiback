@@ -9,7 +9,8 @@ use the app) when the student who is out:
 - has a share with them end on its own while still out (time ran out, or the tab or phone
   stopped reporting): "sharing timed out", with no due time (owner, 2026-11-09).
 A share the student stops themselves is told to nobody: it's their choice, often to cut
-someone off (owner, 2026-11-09).
+someone off (owner, 2026-11-09). Out or not, the share contacts a student picks for a share
+are told it started once its first location arrives.
 
 Everything is queued in the caller's transaction (services/outbox.py). Each alert is checked
 again when sent: a follower cut off by then (revoked, share stopped or ended, account off)
@@ -208,6 +209,41 @@ async def back(
         body=f"Back at the hostel at {at}.",
         heading=f"{student.name} is back",
         paragraph=f"{student.name} checked back in at the hostel at {at} IST.",
+        web_url=web_url,
+    )
+
+
+async def sharing_started(
+    session: AsyncSession, student: User, share: ShareSession, web_url: str
+) -> list[int]:
+    """The share's first location arrived (share contacts, N3): the signed-up people it was
+    granted to by then, its picked share contacts, are told they can follow. Not at create:
+    the app creates a share before it has location permission and stops it if that fails.
+    Once per share and person (the key); checked at send time like any follower's alert."""
+    viewers = list(
+        await session.scalars(
+            select(User)
+            .join(ShareViewer, ShareViewer.viewer_user_id == User.id)
+            .where(
+                ShareViewer.session_id == share.id,
+                ShareViewer.status == ViewerStatus.GRANTED,
+                User.id != student.id,
+                User.deactivated_at.is_(None),
+                User.email_verified_at.is_not(None),
+            )
+        )
+    )
+    until = hhmm(share.ends_at)
+    return await _tell(
+        session,
+        student,
+        viewers,
+        key=f"share-started:{share.id}",
+        kind="share_started",
+        title=f"{student.name} is sharing their location with you",
+        body=f"Until {until}. Open Lumiback to follow.",
+        heading=f"{student.name} is sharing their location with you",
+        paragraph=f"You can follow {student.name} on Lumiback until {until}, or until they stop.",
         web_url=web_url,
     )
 

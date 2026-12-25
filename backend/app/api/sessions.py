@@ -16,6 +16,7 @@ from app.api.deps import (
     HubDep,
     LeaveTimerDep,
     LimiterDep,
+    OutboxDep,
     PrincipalDep,
     PushDep,
     SessionDep,
@@ -47,6 +48,7 @@ from app.schemas import (
 )
 from app.security.rate_limit import Limit
 from app.services import codes as code_svc
+from app.services import followers as follower_svc
 from app.services import leaving as leave_svc
 from app.services import locations as loc_svc
 from app.services import sessions as svc
@@ -293,19 +295,29 @@ LOCATION_UPDATES_PER_SESSION = Limit(max_hits=120, window_seconds=60)
 
 @router.put("/{session_id}/location", status_code=status.HTTP_204_NO_CONTENT)
 async def put_location(
-    body: LocationIn, share: OwnSession, session: SessionDep, hub: HubDep, limiter: LimiterDep
+    body: LocationIn,
+    share: OwnSession,
+    me: CurrentUser,
+    session: SessionDep,
+    hub: HubDep,
+    limiter: LimiterDep,
+    sender: OutboxDep,
 ) -> Response:
     """Sharer's device reports its latest position. Only the latest real and the latest
-    mock-location fix are kept."""
+    mock-location fix are kept. The first one tells the share's picked contacts it started."""
     await enforce(limiter, "location:session", str(share.id), LOCATION_UPDATES_PER_SESSION)
     try:
-        await loc_svc.upsert(session, share.id, body)
+        first = await loc_svc.upsert(session, share.id, body)
     except loc_svc.SessionNotLive:
         raise SESSION_ENDED from None
     except loc_svc.FutureTimestamp:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail="recorded_at is in the future"
         ) from None
+    if first:
+        ids = await follower_svc.sharing_started(session, me, share, sender.web_url)
+        await session.commit()
+        sender.send_now(ids)
     await hub.publish(LocationUpdated(share.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

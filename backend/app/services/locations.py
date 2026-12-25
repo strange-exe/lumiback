@@ -35,7 +35,8 @@ class SessionNotLive(Exception):
     """The session ended (or expired) before this update could be stored."""
 
 
-async def upsert(session: AsyncSession, share_id: uuid.UUID, body: LocationIn) -> None:
+async def upsert(session: AsyncSession, share_id: uuid.UUID, body: LocationIn) -> bool:
+    """Stores the fix. True when it is the share's first one (nothing had checked in before)."""
     now = datetime.now(UTC)
     if body.recorded_at > now + MAX_CLOCK_SKEW:
         raise FutureTimestamp
@@ -43,6 +44,10 @@ async def upsert(session: AsyncSession, share_id: uuid.UUID, body: LocationIn) -
     # the same row): either this location is written first and stop deletes it, or stop wins and
     # the WHERE no longer matches. Without the lock, a location could outlive a stopped session.
     # (An exclusive lock from the start: two writers upgrading FOR SHARE locks would deadlock.)
+    # The last check-in is read under that same lock, so only one fix can be the first.
+    seen_before = await session.scalar(
+        select(ShareSession.sharer_seen_at).where(ShareSession.id == share_id).with_for_update()
+    )
     live = (
         await session.execute(
             update(ShareSession)
@@ -70,6 +75,7 @@ async def upsert(session: AsyncSession, share_id: uuid.UUID, body: LocationIn) -
         )
     )
     await session.commit()
+    return seen_before is None
 
 
 async def latest(session: AsyncSession, share_id: uuid.UUID) -> SessionLocationOut:
