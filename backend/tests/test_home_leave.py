@@ -18,8 +18,8 @@ from app.api import home_leave as home_leave_api
 from app.models import CampusSettings, User, UserRole
 from app.push import MemoryPushSender
 from app.schemas import LeaveIn
+from app.services import accounts, alerts, home_leave
 from app.services import admin as admin_svc
-from app.services import alerts, home_leave
 from app.services import outings as outings_svc
 from app.services.rules import IST, ist_date
 from app.services.safe_return import PER_STUDENT, reserve
@@ -1984,6 +1984,95 @@ def test_delete_account_drops_unused_leaves_and_refuses_while_away(
     # The office still sees the used leaves, with the name kept on their outings.
     rows = waiting(client, warden, "past")
     assert [(x["name"], x["student_id"]) for x in rows] == [("Anna (deleted account)", None)] * 2
+
+
+def turn_off(client, admin, email: str = "anna@geu.ac.in", on: bool = False):
+    uid = user_id(client, admin, email)
+    return client.post(f"/admin/users/{uid}/active", json={"on": on}, headers=admin)
+
+
+def record_leaves(client, admin, headers, email: str = "anna@geu.ac.in") -> list[tuple]:
+    """(status, who decided, the office's note) of each leave on the student's record."""
+    r = client.get(f"/admin/students/{user_id(client, admin, email)}/leave", headers=headers)
+    assert r.status_code == 200, r.text
+    return [(x["status"], x["decided_by"], x["note"]) for x in r.json()["items"]]
+
+
+def test_turning_an_account_off_closes_a_waiting_leave_and_keeps_it(
+    client, db, push, on, admin, warden, head, anna
+):
+    got = booked(client, anna, start=3)
+    leave_asked_ago(db, 16)
+    sweep_at(client, datetime.now(UTC))  # the wardens' reminder about it, queued, not sent
+    assert queued(db, "leave_reminder")
+    assert turn_off(client, admin).status_code == 200
+    assert leaves(db) == [("declined", True)]  # closed, and the row is kept
+    assert record_leaves(client, admin, warden) == [
+        ("declined", "Office", home_leave.ACCOUNT_OFF_NOTE)
+    ]
+    assert ("leave:close", "anna@geu.ac.in (Anna): account turned off") in audit(db)
+    # Its queued reminder is given up, and no new one comes.
+    assert queued(db, "leave_reminder") == [] and "leave_reminder" in cancelled(db)
+    leave_asked_ago(db, 25 * 60)
+    assert sweep_at(client, datetime.now(UTC)) == 0
+    assert queued(db, "leave_backup") == []
+    # Nothing left to decide, and nothing waiting on the office's lists.
+    assert decide(client, warden, got["id"]).status_code == 409
+    assert waiting(client, warden) == []
+    # Turning it back on doesn't reopen the leave; they can book again.
+    assert turn_off(client, admin, on=True).status_code == 200
+    again = client.post("/auth/login", json={"email": "anna@geu.ac.in", "password": PASSWORD})
+    anna = {"Authorization": f"Bearer {again.json()['access_token']}"}
+    assert client.get("/leave", headers=anna).json()["open"] is None
+    booked(client, anna, start=3)
+    assert sorted(leaves(db)) == [("declined", True), ("pending", False)]
+
+
+def test_turning_an_account_off_closes_a_booked_leave_and_keeps_its_note(
+    client, db, on, admin, warden, anna
+):
+    got = booked(client, anna, start=0)
+    r = decide(client, warden, got["id"], note="Spoke to her mother", called_parent=True)
+    assert r.status_code == 200, r.text
+    assert turn_off(client, admin).status_code == 200
+    assert leaves(db) == [("declined", True)]
+    # Closed by whoever turned the account off, not by the warden who had approved it.
+    note = f"{home_leave.ACCOUNT_OFF_NOTE} Earlier note: Spoke to her mother"
+    assert record_leaves(client, admin, warden) == [("declined", "Office", note)]
+    assert db.execute(text("SELECT called_parent FROM home_leaves")).scalar_one() is False
+    assert outings(db) == []
+    # Back on: the closed leave can't be started.
+    assert turn_off(client, admin, on=True).status_code == 200
+    again = client.post("/auth/login", json={"email": "anna@geu.ac.in", "password": PASSWORD})
+    anna = {"Authorization": f"Bearer {again.json()['access_token']}"}
+    assert start(client, anna, got["id"]).status_code == 409
+    assert outings(db) == []
+
+
+def test_an_account_away_on_leave_cannot_be_turned_off(client, db, on, admin, warden, anna):
+    got = approved(client, warden, anna, start=0)
+    assert start(client, anna, got["id"]).status_code == 201
+    r = turn_off(client, admin)
+    assert r.status_code == 409 and "Record their return first" in r.json()["detail"]
+    assert leaves(db) == [("approved", False)]
+    assert db.execute(text("SELECT deactivated_at FROM users WHERE name = 'Anna'")).scalar() is None
+
+
+def test_turning_an_account_off_is_refused_while_its_leave_is_being_started(
+    client, db, on, admin, warden, anna
+):
+    """A start holds its leave's row lock until its outing is saved. Turning the account off
+    in that moment is refused, not queued behind it: the student is about to be away."""
+    got = approved(client, warden, anna, start=0)
+    hold = text("SELECT id FROM home_leaves WHERE id = :id FOR UPDATE")
+    db.execute(hold, {"id": got["id"]})  # the start, part-way
+    r = turn_off(client, admin)
+    db.rollback()
+    assert (r.status_code, r.json()["detail"]) == (409, accounts.LEAVE_CHANGING)
+    assert leaves(db) == [("approved", False)]
+    assert db.execute(text("SELECT deactivated_at FROM users WHERE name = 'Anna'")).scalar() is None
+    assert turn_off(client, admin).status_code == 200  # once the lock is gone
+    assert leaves(db) == [("declined", True)]
 
 
 def test_detached_leave_purged_with_its_outing(client, db, on, warden, anna):

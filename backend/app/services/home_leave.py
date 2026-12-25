@@ -79,6 +79,10 @@ class DatesPassed(Exception):
     """An approval after the leave's start day: it could no longer start as booked."""
 
 
+class Busy(Exception):
+    """An open leave's row is held by someone else right now: a start, a decision, a cancel."""
+
+
 class NotStartable(Exception):
     """Not approved, already started or closed, or today isn't one of its days; `message` is
     written for the student (a 409)."""
@@ -351,6 +355,52 @@ async def cancel(
     leave.closed_at = now
     await outbox.cancel(session, alert_keys(leave.id))
     return leave
+
+
+# The office's note on a leave closed because the account was turned off (it shows on the
+# student's record and, once the account is back on, to the student).
+ACCOUNT_OFF_NOTE = "Closed when the account was turned off."
+NOTE_MAX = 200  # HomeLeave.note's length
+
+
+async def lock_open(session: AsyncSession, student_id: uuid.UUID) -> list[HomeLeave]:
+    """The student's open leaves under a row lock, as the database has them. Busy if one is
+    held by someone else (a start, a decision, a cancel): never waited for, as a start then
+    needs the student's row to save its outing, which the caller (turning the account off)
+    holds, and the two would wait on each other."""
+    open_ = (HomeLeave.student_id == student_id, HomeLeave.closed_at.is_(None))
+    held = list(
+        await session.scalars(
+            select(HomeLeave)
+            .where(*open_)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+    )
+    every = await session.scalar(select(func.count()).select_from(HomeLeave).where(*open_))
+    if every != len(held):
+        raise Busy
+    return held
+
+
+async def close_account_off(
+    session: AsyncSession, leave: HomeLeave, by: uuid.UUID, now: datetime
+) -> None:
+    """The student's account was turned off (by `by`) before this leave started (waiting or
+    booked; the caller holds it from `lock_open` and has checked they aren't out). It closes
+    and stays on their record as declined by that staff member, the note saying why: the one
+    final status that shows the office's note and who closed it wherever leaves are listed
+    ("cancelled" reads as the student's own doing). A booked leave's approval stays in the
+    audit log. Its alerts still queued are given up. The student isn't told: they're signed
+    out, and nothing is sent to an account that is off."""
+    leave.status = LeaveStatus.DECLINED
+    leave.decided_by = by
+    leave.decided_at = now
+    leave.called_parent = False  # that was about the approval, if there was one
+    leave.closed_at = now
+    note = f"{ACCOUNT_OFF_NOTE} Earlier note: {leave.note}" if leave.note else ACCOUNT_OFF_NOTE
+    leave.note = note[:NOTE_MAX]
+    await outbox.cancel(session, alert_keys(leave.id))
 
 
 async def mine(
