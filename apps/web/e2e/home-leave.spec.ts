@@ -239,4 +239,22 @@ test.describe("booking and deciding home leave", () => {
     await page.goto("/home");
     await expect(page.getByRole("heading", { name: "Heading out?" })).toBeVisible();
   });
+
+  test("a booking sent after an admin switched leave off takes the form away, with no raw error", async ({
+    browser,
+  }) => {
+    const page = student.page;
+    await page.goto("/home");
+    await page.getByText("Going home for a few nights?").click();
+    await page.getByLabel("Leaving on").fill(istDate(2));
+    await page.getByLabel("Going to").fill("Home, Rishikesh");
+    await page.getByLabel("My parent or guardian knows I'm going home").check();
+    // Switched off while this page is still open.
+    await setLeave(browser, false);
+    await page.getByRole("button", { name: "Send for approval" }).click();
+    await expect(page.getByText("Going home for a few nights?")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Heading out?" })).toBeVisible();
+    await expect(page.getByText("Not Found")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: /waiting for approval/ })).toHaveCount(0);
+  });
 });
