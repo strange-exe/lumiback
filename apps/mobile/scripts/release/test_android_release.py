@@ -111,10 +111,12 @@ class Plan(unittest.TestCase):
                 rel.plan("a" * 40, root)
 
 
-def eas(id, status, sha="a" * 40, message=None, expires="2027-01-01T00:00:00.000Z"):
+def eas(id, status, sha="a" * 40, message=None, expires="2027-01-01T00:00:00.000Z", actor=None):
     build = {"id": id, "status": status, "gitCommitHash": sha, "expirationDate": expires}
     if message is not None:
         build["message"] = message
+    if actor is not None:
+        build["initiatingActor"] = {"id": actor}
     return build
 
 
@@ -148,6 +150,59 @@ class Existing(unittest.TestCase):
         builds = [eas("gone", "FINISHED", message=OURS, expires="2026-12-19T12:30:00Z"),
                   eas("bad", "ERRORED", message=OURS), eas("stop", "CANCELED", message=OURS)]
         self.assertEqual(rel.existing(builds, NOW), ("build", None))
+
+    def test_with_the_robot_known_only_its_builds_count(self):
+        # verify refuses anyone else's build, so reusing or waiting on one would stall releases.
+        theirs = [eas("theirs", "FINISHED", message=OURS, actor="someone"),
+                  eas("busy", "IN_PROGRESS", message=OURS, actor="someone"), eas("anon", "FINISHED", message=OURS)]
+        self.assertEqual(rel.existing(theirs, NOW, robot="robot"), ("build", None))
+        ours = theirs + [eas("ours", "FINISHED", message=OURS, actor="robot")]
+        self.assertEqual(rel.existing(ours, NOW, robot="robot"), ("reuse", "ours"))
+        self.assertEqual(rel.existing(theirs, NOW), ("wait", "busy"))  # robot not set: anyone's
+
+    def test_existing_reads_the_robot_from_the_command_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            listed = Path(d) / "builds.json"
+            listed.write_text(json.dumps([eas("ours", "FINISHED", message=OURS, actor="robot")]))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rel.main(["existing", "--builds", str(listed), "--robot", "someone"])
+                rel.main(["existing", "--builds", str(listed), "--robot", ""])
+        self.assertEqual(out.getvalue(), "build \nreuse ours\n")
+
+
+def compare(*files):
+    return {"status": "ahead", "files": [{"filename": f} for f in files]}
+
+
+class Superseded(unittest.TestCase):
+    """Whether main's newer commits started a mobile run of their own, which then decides."""
+
+    def test_a_newer_app_change_supersedes(self):
+        for changed in ("apps/mobile/src/x.ts", "apps/web/src/lib/changelog.json", ".github/workflows/mobile.yml"):
+            self.assertTrue(rel.superseded(compare("apps/web/src/a.tsx", changed)), changed)
+
+    def test_web_backend_and_the_feed_commit_do_not(self):
+        # The feed commit this workflow pushes with github.token starts no run, and a feed
+        # change never alters a build: counting it would leave the next build unreleased.
+        files = ("apps/web/src/app/page.tsx", "apps/web/public/app/android.json", "backend/app/main.py",
+                 "apps/mobile-notes.md")
+        self.assertFalse(rel.superseded(compare(*files)))
+
+    def test_a_list_github_cut_short_counts_as_superseded(self):
+        # The compare API lists at most 300 files: an app change may be past the cut.
+        self.assertTrue(rel.superseded(compare(*[f"backend/f{i}.py" for i in range(300)])))
+
+    def test_superseded_prints_yes_or_no(self):
+        with tempfile.TemporaryDirectory() as d:
+            newer, web = Path(d) / "newer.json", Path(d) / "web.json"
+            newer.write_text(json.dumps(compare("apps/mobile/app.json")))
+            web.write_text(json.dumps(compare("apps/web/x.ts")))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rel.main(["superseded", "--compare", str(newer)])
+                rel.main(["superseded", "--compare", str(web)])
+        self.assertEqual(out.getvalue(), "yes\nno\n")
 
 
 class Extract(unittest.TestCase):

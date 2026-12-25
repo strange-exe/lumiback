@@ -100,17 +100,18 @@ jobs:
           # Started by itself, "nothing to build" ends the run quietly; started by hand, it's an error.
           stop() { if [ "$AUTO" = true ]; then echo "$1"; exit 0; fi; echo "::error::$1"; exit 1; }
           if [ "$AUTO" = true ]; then
-            # If main has moved on with files that start the mobile checks (mobile.yml's paths), the
-            # run for that commit decides. Commits that don't (say web only) start no run, so this
-            # one must still release, or a build pushed just before them would never be released.
-            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)
+            # If main has moved on with commits that started a mobile run of their own, that run
+            # decides. Commits that didn't (say web only, or this workflow's own feed commit) start
+            # no run, so this one must still release, or the build would never be released.
+            # Plain assignments, so a failed API call fails the step instead of passing as "no".
+            compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main")
+            status=$(jq -r .status <<< "$compare")
             case "$status" in
               identical) ;;
               ahead)
-                if gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq '.files[].filename' |
-                  grep -qE '^(apps/mobile/|apps/web/public/app/android\.json$|apps/web/src/lib/changelog\.json$|\.github/workflows/mobile\.yml$)'; then
-                  stop "main has moved on from ${SHA::7} with mobile changes; the run for the newer commit decides."
-                fi ;;
+                printf '%s' "$compare" > "$RUNNER_TEMP/compare.json"
+                newer=$(python3 scripts/release/android_release.py superseded --compare "$RUNNER_TEMP/compare.json")
+                [ "$newer" = no ] || stop "main has moved on from ${SHA::7} with mobile changes; the run for the newer commit decides." ;;
               *) stop "${SHA::7} is no longer on main ($status)." ;;
             esac
           fi
@@ -133,12 +134,15 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           RUNTIME: ${{ steps.check.outputs.runtime }}
+          EAS_ROBOT_ID: ${{ vars.EAS_ROBOT_ID }}
         run: |
           eas="$GITHUB_WORKSPACE/.github/tools/eas-cli/node_modules/.bin/eas"
-          # A run that failed after its build leaves that build on EAS: use it rather than pay for another.
+          # A run that failed after its build leaves that build on EAS: use it rather than pay for
+          # another. Only builds verify would accept count (with EAS_ROBOT_ID set, the robot's).
           "$eas" build:list --platform android --build-profile production-apk --runtime-version "$RUNTIME" \
             --limit 20 --json --non-interactive > "$RUNNER_TEMP/earlier.json"
-          read -r action id < <(python3 scripts/release/android_release.py existing --builds "$RUNNER_TEMP/earlier.json")
+          answer=$(python3 scripts/release/android_release.py existing --builds "$RUNNER_TEMP/earlier.json" --robot "$EAS_ROBOT_ID")
+          read -r action id <<< "$answer"
           case "$action" in
             reuse)
               echo "Using finished build $id of this runtime."
