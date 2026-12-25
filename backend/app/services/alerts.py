@@ -116,11 +116,13 @@ async def _staff_alert(
     push: PushMessage,
     email: Callable[[str], Email],  # the office member's address -> their email
     *,
+    hostel_id: uuid.UUID | None,
     follows: uuid.UUID | None = None,
 ) -> list[int]:
     """Push to each office member, email those with no app (or, if urgent, no phone that took
-    it). Sent only while they're still staff; with `follows` (a student's id), to people who
-    follow that student instead, sent only while they still do."""
+    it). Sent only while they're still staff and still look after `hostel_id` (the hostel of
+    the student it is about; None: no hostel, so every-hostel staff only); with `follows` (a
+    student's id), to people who follow that student instead, sent only while they still do."""
     ids = []
     for person in people:
         found = await outbox.enqueue(
@@ -132,6 +134,7 @@ async def _staff_alert(
             push=push,
             email=email(person.email),
             staff_only=follows is None,
+            hostels=[hostel_id] if follows is None else None,
             follows=follows,
         )
         if found is not None:
@@ -206,7 +209,10 @@ async def escalation_opened(
     batch = min(str(e_id) for e_id, _ in opened)  # stable for these escalations
     # One push tells of the whole batch: one escalation's own tag, or the batch's.
     tag = escalation_tag(batch) if len(opened) == 1 else f"escalations:{batch}"
-    for person in await escalations.recipients(session, [h for _, h in opened]):
+    # One message tells of the whole batch, so it is for anyone who still looks after any of
+    # its hostels when it is sent.
+    hostels = [h for _, h in opened]
+    for person in await escalations.recipients(session, hostels):
         await outbox.enqueue(
             session,
             key=f"escalation:{batch}:{person.user_id}:push",
@@ -223,6 +229,7 @@ async def escalation_opened(
                 ttl=DAY,  # the email goes too, but the push is how the office acts on it
             ),
             staff_only=True,
+            hostels=hostels,
         )
         await outbox.enqueue(
             session,
@@ -232,6 +239,7 @@ async def escalation_opened(
             user_id=person.user_id,  # checked again at send time, and sent to their address then
             email=escalation_email(to=person.email, count=person.count, web_url=web_url),
             staff_only=True,
+            hostels=hostels,
         )
 
 
@@ -269,6 +277,7 @@ async def escalation_follow_ups(
             lambda to, handed_over=f.handed_over: escalation_follow_up_email(
                 to=to, handed_over=handed_over, web_url=web_url
             ),
+            hostel_id=f.hostel_id,
         )
     return len(due)
 
@@ -321,6 +330,7 @@ async def request_reminders(session: AsyncSession, now: datetime, t: Timings, we
                 lambda to, waited=waited: request_waiting_email(
                     to=to, backup=False, minutes=waited, web_url=web_url
                 ),
+                hostel_id=student.hostel_id,
             )
         if r.backup_notified_at is None and r.created_at <= now - t.request_backup:
             r.backup_notified_at = now
@@ -342,6 +352,7 @@ async def request_reminders(session: AsyncSession, now: datetime, t: Timings, we
                 lambda to, waited=waited: request_waiting_email(
                     to=to, backup=True, minutes=waited, web_url=web_url
                 ),
+                hostel_id=student.hostel_id,
             )
     return len(rows)
 
@@ -378,6 +389,7 @@ async def call_me(session: AsyncSession, student: User, outing: Outing, web_url:
             ttl=DAY,
         ),
         lambda to: call_me_email(to=to, student_id=str(student.id), web_url=web_url),
+        hostel_id=outing.hostel_id,
     )
 
 
@@ -463,6 +475,7 @@ async def running_late(
             was=outing.original_return_at or outing.expected_return_at,
             web_url=web_url,
         ),
+        hostel_id=outing.hostel_id,
     )
 
 
@@ -549,6 +562,7 @@ async def help_alert(
             ttl=DAY,  # Expo accepting it means no email, so it must outlast a phone left off
         ),
         lambda to: help_office_email(to=to, at=now, fix=fix, web_url=web_url),
+        hostel_id=outing.hostel_id,
     )
 
     near = [u for u in await followers(session, student, now) if u.id not in people]
@@ -576,6 +590,7 @@ async def help_alert(
             follower=True,
         ),
         follows=student.id,
+        hostel_id=None,  # not the office: checked by `follows`
     )
 
     told = {u.email for u in near}
@@ -848,6 +863,7 @@ async def _leave_approval_reminders(
                 lambda to, waited=waited: leave_waiting_email(
                     to=to, backup=False, waited=waited, web_url=web_url
                 ),
+                hostel_id=leave.hostel_id,
             )
         backup_now = leave.created_at <= now - LEAVE_BACKUP_AFTER or leave.start_day <= starts_soon
         if leave.backup_notified_at is None and backup_now:
@@ -872,6 +888,7 @@ async def _leave_approval_reminders(
                 lambda to, waited=waited: leave_waiting_email(
                     to=to, backup=True, waited=waited, web_url=web_url
                 ),
+                hostel_id=leave.hostel_id,
             )
     return len(rows)
 
@@ -963,6 +980,7 @@ async def _leave_overdue_reminders(session: AsyncSession, now: datetime, web_url
                 ttl=DAY,
             ),
             lambda to, when=when: leave_overdue_office_email(to=to, due=when, web_url=web_url),
+            hostel_id=outing.hostel_id,
         )
     return reminded
 
