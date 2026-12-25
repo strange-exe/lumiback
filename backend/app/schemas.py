@@ -991,6 +991,8 @@ class StudentRecordOut(BaseModel):
     late: int
     open_escalations: int
     requests: int
+    # Home leaves booked from the viewer's hostels, any status (the record's Leave tab).
+    leaves: int = 0
 
 
 class CorrectionAsk(BaseModel):

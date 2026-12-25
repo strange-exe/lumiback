@@ -75,12 +75,18 @@ async def header(session: AsyncSession, staff: Staff, student: User) -> StudentR
         .select_from(OutingRequest)
         .where(OutingRequest.student_id == student.id)
     )
+    leaves = await session.scalar(
+        select(func.count())
+        .select_from(HomeLeave)
+        .where(HomeLeave.student_id == student.id, staff.covers(HomeLeave.hostel_id))
+    )
     return StudentRecordOut(
         student=office._student_out(student, hostel.name if hostel else None, open_, now),
         outings=outings or 0,
         late=late or 0,
         open_escalations=escalations or 0,
         requests=requests or 0,
+        leaves=leaves or 0,
     )
 
 

@@ -2293,3 +2293,32 @@ def test_record_lists_a_students_leaves(client, db, on, admin, head, warden, ann
     leave_on(db, False)
     r = client.get(f"/admin/students/{anna_id}/leave", headers=head)
     assert [x["id"] for x in r.json()["items"]] == [second["id"], first["id"]]
+
+
+def test_record_top_counts_leaves_of_any_status_from_the_viewers_hostels(
+    client, db, on, admin, head, warden, anna, hostels
+):
+    anna_id = user_id(client, admin, "anna@geu.ac.in")
+
+    def counted(headers) -> int:
+        r = client.get(f"/admin/students/{anna_id}", headers=headers)
+        assert r.status_code == 200, r.text
+        return r.json()["leaves"]
+
+    assert counted(warden) == 0
+    back_from_leave(client, db, warden, anna)
+    cancelled_ = booked(client, anna, start=3)
+    client.delete(f"/leave/{cancelled_['id']}", headers=anna)
+    declined = booked(client, anna, start=3)
+    decide(client, warden, declined["id"], approve=False)
+    booked(client, anna, start=4)  # waiting
+    assert (counted(warden), counted(head)) == (4, 4)
+    # Booked from another hostel (before a move): not this warden's.
+    db.execute(
+        text("UPDATE home_leaves SET hostel_id = :b WHERE id = :i"),
+        {"b": hostels["B"], "i": declined["id"]},
+    )
+    db.commit()
+    assert (counted(warden), counted(head)) == (3, 4)
+    leave_on(db, False)
+    assert (counted(warden), counted(head)) == (3, 4)
