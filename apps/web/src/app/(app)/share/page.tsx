@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { contactsApi } from "@/features/contacts/api";
-import { summary } from "@/features/contacts/model";
+import { pickable, summary } from "@/features/contacts/model";
 import { dueLine } from "@/features/outings/running-late";
 import { formatTime } from "@/features/outings/time";
 import { shareApi } from "@/features/share/api";
@@ -23,7 +23,8 @@ function DueBack({ share }: { share: Watching }): ReactNode {
 
 export default async function SharePage(): Promise<ReactNode> {
   const { token } = await requireUser();
-  // A failed contacts load must not break the page: the link row then shows no count.
+  // A failed contacts load must not break the page: the picker says so and the link row shows
+  // no count.
   const [watching, contacts] = await Promise.all([
     shareApi.watching(token),
     contactsApi.list(token).catch((error: unknown) => {
@@ -34,7 +35,7 @@ export default async function SharePage(): Promise<ReactNode> {
 
   return (
     <div className="flex flex-col gap-10">
-      <SharePanel />
+      <SharePanel contacts={contacts ? pickable(contacts) : null} />
 
       <Link
         href="/share/contacts"

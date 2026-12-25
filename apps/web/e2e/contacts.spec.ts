@@ -3,11 +3,19 @@ import { readFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "./fixtures";
 
 import { STUDENT_STATE, WARDEN_STATE } from "../playwright.config";
-import { API, axeProblems, watchForErrors } from "./helpers";
+import {
+  allowLocation,
+  API,
+  axeProblems,
+  FIRST_SHARE_TIMEOUT,
+  stopSharing,
+  stubMapTiles,
+  watchForErrors,
+} from "./helpers";
 
 // Share contacts: the seeded student (Riya Sharma) invites the seeded warden (Meera Joshi; any
 // verified role may be a share contact). The invite, accept, decline and remove rules are
-// covered by the backend's tests; here: the pages.
+// covered by the backend's tests; here: the pages and the picker.
 
 const OWNER = "Riya Sharma";
 const INVITEE = "Meera Joshi";
@@ -41,6 +49,23 @@ async function clearContacts(request: APIRequestContext, file: string): Promise<
     const gone = await request.delete(`${API}/contacts/${row.id}`, { headers: auth(file) });
     expect([204, 404]).toContain(gone.status());
   }
+}
+
+/** The student invites the warden and the warden accepts, through the API. */
+async function befriend(request: APIRequestContext): Promise<void> {
+  const invite = await request.post(`${API}/contacts`, {
+    headers: auth(STUDENT_STATE),
+    data: { email: INVITEE_EMAIL },
+  });
+  expect(invite.status()).toBe(202);
+  const lists = await request.get(`${API}/contacts`, { headers: auth(WARDEN_STATE) });
+  const { incoming } = (await lists.json()) as { incoming: { id: string; status: string }[] };
+  const pending = incoming.find((c) => c.status === "pending");
+  if (!pending) throw new Error("The warden never saw the invite");
+  const accept = await request.post(`${API}/contacts/${pending.id}/accept`, {
+    headers: auth(WARDEN_STATE),
+  });
+  expect(accept.status()).toBe(200);
 }
 
 async function wardenPage(browser: Browser): Promise<Page> {
@@ -175,5 +200,83 @@ test.describe("share contacts", () => {
     await expect(mine.getByText("Invite sent. Waiting for them to accept.")).toBeVisible();
     await mine.getByRole("button", { name: `Remove ${INVITEE_EMAIL}` }).click();
     await expect(mine.getByText(INVITEE_EMAIL)).toHaveCount(0);
+  });
+
+  test("with no share contacts the picker is one line that links to the page", async ({ page }) => {
+    await page.goto("/share");
+    await stopSharing(page);
+    await expect(page.getByText("Only people you choose.")).toBeVisible();
+    await expect(page.getByText("No share contacts yet.")).toBeVisible();
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    await page.getByRole("link", { name: "Add one" }).click();
+    await expect(page).toHaveURL(/\/share\/contacts$/);
+  });
+
+  // These need the API to take viewer ids on a tab share (POST /sessions, source tab_live).
+  test.describe("picking when starting a share", () => {
+    test.beforeEach(async ({ context }) => {
+      await allowLocation(context);
+      await stubMapTiles(context);
+    });
+
+    test.afterEach(async ({ page }) => {
+      await stopSharing(page);
+    });
+
+    test("a ticked contact can see the share at once, and loses it when removed", async ({
+      page,
+      request,
+    }) => {
+      await befriend(request);
+      await page.goto("/share");
+      await stopSharing(page);
+
+      const picker = page.getByRole("group", { name: "Share with (optional)" });
+      const box = picker.getByRole("checkbox", { name: INVITEE });
+      await expect(box).not.toBeChecked(); // nobody is ticked by default
+      await expect(
+        picker.getByText(
+          "They can see you as soon as you start. Anyone else needs a code and your approval.",
+        ),
+      ).toBeVisible();
+      await expect(picker.getByRole("link", { name: "Manage share contacts" })).toBeVisible();
+      expect(await axeProblems(page)).toEqual([]);
+
+      await box.check();
+      await page.getByRole("button", { name: "Start sharing" }).click();
+      await expect(page.getByRole("heading", { name: "You're sharing your location" })).toBeVisible(
+        { timeout: FIRST_SHARE_TIMEOUT },
+      );
+      const seeing = page.getByRole("region", { name: "Who can see you" });
+      await expect(seeing.getByText(INVITEE)).toBeVisible();
+      await expect(seeing.getByText("can see your location")).toBeVisible();
+
+      // Removing the contact (in-app navigation keeps the tab's share running) revokes them.
+      await page.getByRole("link", { name: /^Share contacts/ }).click();
+      const mine = page.getByRole("region", { name: "People you can share with" });
+      await mine.getByRole("button", { name: `Remove ${INVITEE}` }).click();
+      await mine.getByRole("button", { name: "Remove", exact: true }).click();
+      await expect(mine.getByText(INVITEE)).toHaveCount(0);
+      await page.getByRole("link", { name: "Share", exact: true }).first().click();
+      await expect(seeing.getByText(INVITEE)).toHaveCount(0, { timeout: 10_000 });
+    });
+
+    test("a contact removed after the picker loaded is refused, and the ticks are cleared", async ({
+      page,
+      request,
+    }) => {
+      await befriend(request);
+      await page.goto("/share");
+      await stopSharing(page);
+      await page.getByRole("checkbox", { name: INVITEE }).check();
+
+      await clearContacts(request, WARDEN_STATE); // they leave the student's list meanwhile
+      await page.getByRole("button", { name: "Start sharing" }).click();
+      await expect(page.getByRole("main").getByRole("alert")).toHaveText(
+        "You can only share with your accepted contacts",
+      );
+      await expect(page.getByRole("heading", { name: "Share your way back" })).toBeVisible();
+      await expect(page.getByText("No share contacts yet.")).toBeVisible(); // reloaded
+    });
   });
 });

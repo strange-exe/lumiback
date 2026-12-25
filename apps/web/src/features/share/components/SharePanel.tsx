@@ -1,10 +1,13 @@
 "use client";
 
 import { DeviceMobile } from "@phosphor-icons/react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 
 import { Lantern } from "@/components/illustrations/Lantern";
 import { LiveMap } from "@/components/map/LiveMap";
+import { NOT_CONTACTS, picked, toggle, type Pickable } from "@/features/contacts/model";
 import { formatTime } from "@/features/outings/time";
 import { InviteCode } from "@/features/share/components/InviteCode";
 import { ViewerList } from "@/features/share/components/ViewerList";
@@ -26,9 +29,70 @@ const ENDED: Record<string, string> = {
   returned: "You're back, so sharing with your emergency contact stopped.",
 };
 
-function StartShare(): ReactNode {
+const FOCUS_RING =
+  "has-[:focus-visible]:outline has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus";
+
+const LINK = "font-bold text-accent underline-offset-4 hover:underline";
+
+/** "Share with": accepted share contacts to tick (nobody by default), or why there are none. */
+function PickContacts({
+  contacts,
+  ticked,
+  onToggle,
+}: {
+  contacts: Pickable[] | null;
+  ticked: string[];
+  onToggle: (id: string) => void;
+}): ReactNode {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1 text-sm font-bold text-ink">Share with (optional)</legend>
+      {contacts === null ? (
+        <p className="text-sm text-muted">
+          Couldn&apos;t load your share contacts. You can still share with a code.
+        </p>
+      ) : contacts.length === 0 ? (
+        <p className="text-sm text-muted">
+          No share contacts yet.{" "}
+          <Link href="/share/contacts" className={LINK}>
+            Add one
+          </Link>
+        </p>
+      ) : (
+        <>
+          <div className="flex flex-col gap-2">
+            {contacts.map((person) => (
+              <label
+                key={person.id}
+                className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-control border border-line bg-surface px-4 text-ink has-[:checked]:border-accent ${FOCUS_RING}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={ticked.includes(person.id)}
+                  onChange={() => onToggle(person.id)}
+                  className="size-5 shrink-0 accent-accent"
+                />
+                <span className="min-w-0 break-words font-bold">{person.name}</span>
+              </label>
+            ))}
+          </div>
+          <p className="text-sm text-muted">
+            They can see you as soon as you start. Anyone else needs a code and your approval.
+          </p>
+          <Link href="/share/contacts" className={`self-start text-sm ${LINK}`}>
+            Manage share contacts
+          </Link>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+function StartShare({ contacts }: { contacts: Pickable[] | null }): ReactNode {
   const { start, starting, problem, endedReason } = useShare();
+  const router = useRouter();
   const [minutes, setMinutes] = useState<number>(60);
+  const [ticked, setTicked] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   return (
@@ -50,8 +114,8 @@ function StartShare(): ReactNode {
       <Lantern lit={false} className="mx-auto w-full max-w-[7rem]" />
       <ul className="flex flex-col gap-2 text-ink">
         <li>
-          <strong>Only people you approve.</strong> They join with a one-time code, then you say
-          yes.
+          <strong>Only people you choose.</strong> Contacts you tick below, or someone you give a
+          one-time code to and then approve.
         </li>
         <li>
           <strong>Only while you&apos;re here.</strong> Closing this tab or tapping Stop ends it.
@@ -65,9 +129,26 @@ function StartShare(): ReactNode {
         onSubmit={(event) => {
           event.preventDefault();
           setError(null);
-          void start(minutes).then(setError);
+          void start(minutes, picked(ticked, contacts ?? [])).then((message) => {
+            setError(message);
+            // A picked person stopped being a contact since the list loaded: nothing was
+            // created. Untick everyone and load the list again.
+            if (message === NOT_CONTACTS) {
+              setTicked([]);
+              router.refresh();
+            }
+          });
         }}
       >
+        <PickContacts
+          contacts={contacts}
+          ticked={ticked}
+          onToggle={(id) => {
+            const next = toggle(ticked, id);
+            setTicked(next.ids);
+            setError(next.error);
+          }}
+        />
         <fieldset className="flex flex-col gap-3">
           <legend className="mb-1 text-sm font-bold text-ink">Share for at most</legend>
           <div className="grid grid-cols-3 gap-2">
@@ -222,7 +303,8 @@ function LiveShare(): ReactNode {
   );
 }
 
-export function SharePanel(): ReactNode {
+/** `contacts`: accepted share contacts to pick when starting; null when they couldn't load. */
+export function SharePanel({ contacts }: { contacts: Pickable[] | null }): ReactNode {
   const { session } = useShare();
-  return session ? <LiveShare /> : <StartShare />;
+  return session ? <LiveShare /> : <StartShare contacts={contacts} />;
 }

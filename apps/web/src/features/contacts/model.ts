@@ -1,3 +1,4 @@
+import { isUuid } from "../../lib/ids.ts";
 import type { Contacts, IncomingContact, OutgoingContact } from "../../lib/types.ts";
 
 /**
@@ -65,6 +66,15 @@ export function toggle(ids: string[], id: string): { ids: string[]; error: strin
   if (ids.includes(id)) return { ids: ids.filter((x) => x !== id), error: null };
   if (ids.length >= MAX_PICK) return { ids, error: TOO_MANY };
   return { ids: [...ids, id], error: null };
+}
+
+/**
+ * Why these picked ids can't be sent, else null. Anything but an account id (UUID) can't be an
+ * accepted contact, so it reads as the API's own refusal, which clears the ticks and reloads.
+ */
+export function viewerIdsError(ids: string[]): string | null {
+  if (!ids.every(isUuid)) return NOT_CONTACTS;
+  return ids.length > MAX_PICK ? TOO_MANY : null;
 }
 
 /** The ticked people who can still be picked (the list may have changed since they were ticked). */

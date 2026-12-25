@@ -1,5 +1,6 @@
 "use server";
 
+import { viewerIdsError } from "@/features/contacts/model";
 import { ApiError, callBackend } from "@/lib/backend";
 import { isUuid } from "@/lib/route";
 import { accessToken, redirectToSignIn } from "@/lib/session";
@@ -28,9 +29,19 @@ function badId(...ids: string[]): Result<never> | null {
   return ids.every(isUuid) ? null : { ok: false, error: "That share no longer exists." };
 }
 
-export async function startShare(minutes: number): Promise<Result<ShareSession>> {
+/** `viewerIds`: accepted share contacts' account ids, who can see the share from the start. */
+export async function startShare(
+  minutes: number,
+  viewerIds: string[] = [],
+): Promise<Result<ShareSession>> {
   if (!DURATIONS.has(minutes)) return { ok: false, error: "Choose how long to share." };
-  return call<ShareSession>("/sessions", { source: "tab_live", duration_minutes: minutes });
+  const problem = viewerIdsError(viewerIds);
+  if (problem) return { ok: false, error: problem };
+  return call<ShareSession>("/sessions", {
+    source: "tab_live",
+    duration_minutes: minutes,
+    ...(viewerIds.length > 0 ? { viewer_user_ids: viewerIds } : {}),
+  });
 }
 
 export async function createJoinCode(sessionId: string): Promise<Result<JoinCode>> {

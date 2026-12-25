@@ -6,6 +6,7 @@ import {
   BAD_EMAIL,
   emailError,
   MAX_PICK,
+  NOT_CONTACTS,
   outgoingName,
   pickable,
   picked,
@@ -13,6 +14,7 @@ import {
   summary,
   TOO_MANY,
   toggle,
+  viewerIdsError,
 } from "./model.ts";
 
 const ARJUN = {
@@ -123,6 +125,19 @@ test("ticking adds and unticks, and refuses a 21st person", () => {
   assert.deepEqual(toggle(full, "id-20"), { ids: full, error: TOO_MANY });
   assert.deepEqual(toggle(full, "id-3").ids.length, 19);
   assert.equal(TOO_MANY, "You can pick up to 20 people.");
+});
+
+test("picked ids are checked before a share starts: account ids only, at most 20", () => {
+  assert.equal(viewerIdsError([]), null);
+  assert.equal(viewerIdsError([ARJUN.id, NEHA.id]), null);
+  assert.equal(viewerIdsError([ARJUN.id, "../users"]), NOT_CONTACTS);
+  const many = Array.from(
+    { length: 21 },
+    (_, i) => `a1000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+  );
+  assert.equal(viewerIdsError(many), TOO_MANY);
+  assert.equal(viewerIdsError(many.slice(0, 20)), null);
+  assert.equal(NOT_CONTACTS, "You can only share with your accepted contacts");
 });
 
 test("only ticked people who can still be picked are sent", () => {
