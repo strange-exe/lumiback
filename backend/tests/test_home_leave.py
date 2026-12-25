@@ -5,6 +5,8 @@ Two hostels, a student in each, a warden of Hostel A only, and a head warden.
 """
 
 import asyncio
+import csv
+import io
 import uuid
 from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta
@@ -306,6 +308,7 @@ def test_only_booking_is_refused_while_flag_off(client, db, push, admin, warden,
     # The leave register's routes answer like GET /admin/leave.
     r = client.get("/admin/leave/past", headers=warden)
     assert (r.status_code, r.json()) == (200, {"items": [], "next_before": None})
+    assert csv_rows(leave_csv(client, warden, today(), today())) == []
     assert leaves(db) == []
 
 
@@ -333,6 +336,7 @@ def test_without_signing_in_every_leave_route_is_401_on_or_off(client, db, warde
                 ("POST", f"/leave/{some}/start", None),
                 ("GET", "/admin/leave", None),
                 ("GET", "/admin/leave/past", None),
+                ("GET", f"/admin/leave/register.csv?from={today()}&to={today()}", None),
                 ("POST", f"/admin/leave/{some}/decision", {"approve": True}),
                 ("POST", f"/admin/leave/{some}/end-day", {"end_day": today().isoformat()}),
             ]
@@ -1640,6 +1644,191 @@ def test_past_leave_refuses_bad_filters(client, db, on, warden, hostels):
     assert past_page(client, warden, limit=0).status_code == 422
     assert past_page(client, warden, limit=101).status_code == 422
     assert past_page(client, warden, before="not-a-time").status_code == 422
+
+
+LEAVE_CSV_HEADER = [
+    "Student",
+    "Roll number",
+    "Hostel",
+    "Email",
+    "Destination",
+    "Start day",
+    "Return day",
+    "Nights",
+    "Return day first booked",
+    "Status",
+    "Decided by",
+    "Decided (IST)",
+    "Called parent",
+    "Left (IST)",
+    "Left through",
+    "Due back (IST)",
+    "Back (IST)",
+    "Came back through",
+    "Minutes late",
+    "Corrected by office",
+]
+
+
+def leave_csv(client, headers, start: date, end: date, **params):
+    query = {"from": start.isoformat(), "to": end.isoformat(), **params}
+    return client.get("/admin/leave/register.csv", params=query, headers=headers)
+
+
+def csv_rows(r) -> list[dict]:
+    assert r.status_code == 200, r.text
+    assert r.text.startswith("\ufeff")
+    rows = list(csv.reader(io.StringIO(r.text.lstrip("\ufeff"))))
+    assert rows[0] == LEAVE_CSV_HEADER
+    return [dict(zip(rows[0], row, strict=True)) for row in rows[1:]]
+
+
+def test_leave_register_csv_has_one_row_per_leave_with_its_status(
+    client, db, on, head, warden, anna, bina, hostels
+):
+    def someone(name: str) -> dict:
+        return leaver(client, f"{name.lower()}@geu.ac.in", name, hostels["A"])
+
+    def outing_of(leave_id: str) -> str:
+        return db.execute(
+            text("SELECT id::text FROM outings WHERE home_leave_id = :i"), {"i": leave_id}
+        ).scalar_one()
+
+    back_from_leave(client, db, warden, someone("Ontime"))
+    late_back = back_from_leave(client, db, warden, someone("Lateback"))
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = returned_at - interval '2 days', "
+            "expected_return_at = returned_at - interval '45 minutes' WHERE home_leave_id = :i"
+        ),
+        {"i": late_back["id"]},
+    )
+    db.commit()
+    booked(client, anna, start=1)
+    approved(client, warden, someone("Booked"), start=1)
+    away_who = someone("Away")
+    away = approved(client, warden, away_who, start=0)
+    start(client, away_who, away["id"])
+    late_who = someone("Latenow")
+    late_now = approved(client, warden, late_who, start=0)
+    start(client, late_who, late_now["id"])
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = now() - interval '2 days', "
+            "expected_return_at = now() - interval '30 minutes' WHERE home_leave_id = :i"
+        ),
+        {"i": late_now["id"]},
+    )
+    db.commit()
+    declined_ = booked(client, someone("Declined"), start=2)
+    decide(client, warden, declined_["id"], approve=False, note="Exams")
+    cancel_who = someone("Cancelled")
+    cancelled_ = booked(client, cancel_who, start=2)
+    client.delete(f"/leave/{cancelled_['id']}", headers=cancel_who)
+    expired = booked(client, someone("Expired"), start=0)
+    db.execute(
+        text("UPDATE home_leaves SET start_day = start_day - 1 WHERE id = :i"), {"i": expired["id"]}
+    )
+    db.commit()
+    run_sweep(client, None)
+    tap_who = someone("Tapped")
+    tapped = approved(client, warden, tap_who, start=0)
+    start(client, tap_who, tapped["id"])
+    r = client.post(
+        f"/admin/outings/{outing_of(tapped['id'])}/correction",
+        json={"kind": "cancel", "reason": "Tapped by mistake"},
+        headers=warden,
+    )
+    assert r.status_code == 200, r.text
+    booked(client, bina, start=1)  # Hostel B
+
+    first, last = today() - timedelta(days=1), today() + timedelta(days=3)
+    r = leave_csv(client, warden, first, last)
+    assert r.headers["content-type"] == "text/csv; charset=utf-8"
+    assert r.headers["cache-control"] == "private, no-store"
+    assert r.headers["content-disposition"] == (
+        f'attachment; filename="home-leave-{first}-to-{last}.csv"'
+    )
+    rows = {row["Student"]: row for row in csv_rows(r)}
+    assert {name: row["Status"] for name, row in rows.items()} == {
+        "Ontime": "Back on time",
+        "Lateback": "Back late",
+        "Anna": "Waiting",
+        "Booked": "Booked",
+        "Away": "Away",
+        "Latenow": "Late, not back",
+        "Declined": "Declined",
+        "Cancelled": "Cancelled by student",
+        "Expired": "Expired",
+        "Tapped": "Cancelled (mistaken tap)",
+    }  # the warden: Hostel A only
+    anna_row = rows["Anna"]
+    assert (anna_row["Hostel"], anna_row["Email"], anna_row["Destination"]) == (
+        "Hostel A",
+        "anna@geu.ac.in",
+        "Dehradun",
+    )
+    assert (anna_row["Start day"], anna_row["Nights"], anna_row["Left (IST)"]) == (
+        (today() + timedelta(days=1)).isoformat(),
+        "2",
+        "",
+    )
+    assert all(anna_row[c] == "" for c in LEAVE_CSV_HEADER[13:])  # never started
+    assert (rows["Declined"]["Decided by"], rows["Declined"]["Called parent"]) == (
+        "Warden A",
+        "No",
+    )
+    assert rows["Declined"]["Decided (IST)"] != ""
+    late = rows["Lateback"]
+    assert (late["Left through"], late["Came back through"], late["Minutes late"]) == (
+        "App or website",
+        "Hostel office",
+        "45",
+    )
+    assert late["Corrected by office"] == "Yes" and int(rows["Latenow"]["Minutes late"]) >= 30
+    assert (rows["Away"]["Back (IST)"], rows["Away"]["Corrected by office"]) == ("", "No")
+    tap = rows["Tapped"]
+    assert (tap["Back (IST)"], tap["Came back through"], tap["Minutes late"]) == ("", "", "")
+    assert tap["Left (IST)"] != "" and tap["Corrected by office"] == "Yes"
+    # Ordered by start day, then when booked.
+    order = [row["Start day"] for row in csv_rows(r)]
+    assert order == sorted(order)
+    # Head warden: every hostel; one hostel on asking.
+    assert len(csv_rows(leave_csv(client, head, first, last))) == 11
+    only_b = csv_rows(leave_csv(client, head, first, last, hostel_id=hostels["B"]))
+    assert [row["Student"] for row in only_b] == ["Bina"]
+
+
+def test_leave_register_csv_neutralises_typed_cells_and_keeps_deleted_names(
+    client, db, on, warden, anna
+):
+    back_from_leave(client, db, warden, anna)
+    db.execute(text("UPDATE home_leaves SET destination = '=HYPERLINK(1)'"))
+    db.commit()
+    assert delete_account(client, anna).status_code == 204
+    day = today()
+    [row] = csv_rows(leave_csv(client, warden, day, day))
+    assert row["Destination"] == "'=HYPERLINK(1)"
+    assert (row["Student"], row["Email"], row["Status"]) == (
+        "Anna (deleted account)",
+        "",
+        "Back on time",
+    )
+
+
+def test_leave_register_csv_refuses_bad_ranges(client, db, on, warden, hostels):
+    def refused(start: date, end: date, **params) -> tuple:
+        r = leave_csv(client, warden, start, end, **params)
+        return r.status_code, r.json()["detail"]
+
+    day = today()
+    assert refused(day, day + timedelta(days=92)) == (422, "Choose a range of at most 92 days")
+    assert leave_csv(client, warden, day, day + timedelta(days=91)).status_code == 200
+    assert refused(day, day - timedelta(days=1)) == (422, "Choose a range of at most 92 days")
+    assert refused(date(1999, 12, 31), date(2000, 1, 2)) == (422, "Choose real dates")
+    assert refused(day, day, hostel_id=hostels["B"]) == (404, "Not found")
+    r = client.get("/admin/leave/register.csv", params={"from": day.isoformat()}, headers=warden)
+    assert r.status_code == 422
 
 
 def test_register_csv_leaves_out_home_leave(client, db, on, admin, warden, anna, bina):

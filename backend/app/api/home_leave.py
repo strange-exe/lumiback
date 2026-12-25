@@ -13,12 +13,12 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import AwareDatetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.admin import day_range, own_hostel
+from app.api.admin import NO_STORE, day_range, own_hostel
 from app.api.deps import (
     CurrentUser,
     IdempotencyKey,
@@ -30,6 +30,7 @@ from app.api.deps import (
     enforce,
     too_many,
 )
+from app.db import allow_long_queries
 from app.models import Gate, HomeLeave, Hostel, LeaveStatus, Outing, User
 from app.push import DAY, PushMessage
 from app.schemas import (
@@ -45,7 +46,7 @@ from app.schemas import (
 from app.security.rate_limit import Limit, RateLimited
 from app.services import alerts, gates, idempotency, outings, staff
 from app.services import home_leave as svc
-from app.services.admin import person_label, register_row, student_name
+from app.services.admin import MAX_EXPORT_DAYS, person_label, register_row, student_name
 from app.services.audit_trail import AUDIT_TARGET_MAX, audit
 
 router = APIRouter(prefix="/leave", tags=["home leave"])
@@ -359,6 +360,36 @@ async def past_leave(
     )
     return LeavePage(
         items=await leave_rows(session, rows, datetime.now(UTC)), next_before=next_before
+    )
+
+
+@office.get("/register.csv")
+async def leave_register_csv(
+    staff_: StaffUser,
+    session: SessionDep,
+    start: Annotated[date, Query(alias="from")],
+    end: Annotated[date, Query(alias="to")],
+    hostel_id: uuid.UUID | None = None,
+) -> Response:
+    """The leave register as a spreadsheet: every leave starting in [from, to] (IST dates, at
+    most MAX_EXPORT_DAYS), any status, as the Register's download (GET /admin/outings.csv)."""
+    hostel_id = own_hostel(staff_, hostel_id)
+    if end < start or (end - start).days >= MAX_EXPORT_DAYS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Choose a range of at most {MAX_EXPORT_DAYS} days",
+        )
+    if start.year < 2000 or end.year > 2999:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Choose real dates")
+    await allow_long_queries(session)
+    body = await svc.register_csv(session, staff_, start, end, hostel_id)
+    return Response(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="home-leave-{start}-to-{end}.csv"',
+            **NO_STORE,
+        },
     )
 
 

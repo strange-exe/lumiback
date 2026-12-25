@@ -18,18 +18,23 @@ office may move an approved leave's end day (change_end), within the same 15 nig
 sweep expires leaves that can no longer happen and sends the reminders (alerts.leave_sweep).
 """
 
+import csv
+import io
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
 from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models import (
     Escalation,
+    Gate,
     HomeLeave,
+    Hostel,
     LeaveStatus,
     Outing,
     User,
@@ -691,6 +696,134 @@ async def past(
         row_id=lambda row: row[0].id,
     )
     return [tuple(r) for r in page], (page[-1][0].closed_at if more else None)
+
+
+# The leave register download's columns, in order (as the Register's download: plain words,
+# every time on the campus clock).
+REGISTER_COLUMNS = (
+    "Student",
+    "Roll number",
+    "Hostel",
+    "Email",
+    "Destination",
+    "Start day",
+    "Return day",
+    "Nights",
+    "Return day first booked",
+    "Status",
+    "Decided by",
+    "Decided (IST)",
+    "Called parent",
+    "Left (IST)",
+    "Left through",
+    "Due back (IST)",
+    "Back (IST)",
+    "Came back through",
+    "Minutes late",
+    "Corrected by office",
+)
+_CLOSED_WORDS = {
+    LeaveStatus.DECLINED: "Declined",
+    LeaveStatus.CANCELLED: "Cancelled by student",
+    LeaveStatus.EXPIRED: "Expired",
+}
+
+
+def _register_status(leave: HomeLeave, outing: Outing | None, late: int, now: datetime) -> str:
+    if outing is not None:
+        if outing.returned_at is not None:
+            return "Back late" if late > 0 else "Back on time"
+        return "Late, not back" if outing.expected_return_at < now else "Away"
+    if leave.status is LeaveStatus.PENDING:
+        return "Waiting"
+    return _CLOSED_WORDS.get(leave.status, "Booked")
+
+
+async def register_csv(
+    session: AsyncSession,
+    staff: Staff,
+    first: date,
+    last: date,
+    hostel_id: uuid.UUID | None = None,
+) -> str:
+    """Every leave of the office's hostels (optionally one, checked by the caller) starting in
+    [first, last], any status, by start day then when booked: who, where, what was decided,
+    and when and how the student left and came back. Typed cells are neutralised as in the
+    Register's download (services/admin.outings_csv)."""
+    from app.services import admin as office  # admin imports this module
+
+    decider = aliased(User)
+    out_gate, in_gate = aliased(Gate), aliased(Gate)
+    rows = await session.execute(
+        select(
+            HomeLeave,
+            User,
+            Outing,
+            Hostel.name,
+            decider.name,
+            out_gate.name,
+            in_gate.name,
+            office.CORRECTED,
+            office.CANCELLED,
+        )
+        .outerjoin(User, User.id == HomeLeave.student_id)
+        .outerjoin(Outing, Outing.home_leave_id == HomeLeave.id)
+        .outerjoin(Hostel, Hostel.id == HomeLeave.hostel_id)  # the hostel booked from
+        .outerjoin(decider, decider.id == HomeLeave.decided_by)
+        .outerjoin(out_gate, out_gate.id == Outing.out_gate_id)
+        .outerjoin(in_gate, in_gate.id == Outing.in_gate_id)
+        .where(*_in_scope(staff, hostel_id), *_starting_in((first, last)))
+        .order_by(HomeLeave.start_day, HomeLeave.created_at)
+    )
+    safe, ist = office._safe, office._ist
+    buffer = io.StringIO()
+    buffer.write(office.CSV_BOM)
+    writer = csv.writer(buffer)
+    writer.writerow(REGISTER_COLUMNS)
+    now = datetime.now(UTC)
+    for leave, u, o, hostel, decided_by, out_name, in_name, corrected, cancelled in rows:
+        if u is not None:
+            name = u.name
+        else:  # a deleted account: only a leave its outing used is kept, with the name on it
+            name = office.student_name(o, u) if o is not None else "(deleted account)"
+        roll_no = u.roll_no if u is not None else (o.student_roll_no if o is not None else None)
+        late = 0
+        taken: list[str | int] = [""] * 7  # never started
+        if o is not None:
+            late = max(
+                0, int(((o.returned_at or now) - o.expected_return_at).total_seconds() // 60)
+            )
+            # A cancel closed the record at the time it started: no return, no lateness.
+            taken = [
+                ist(o.left_at),
+                safe(office._through(o.out_via, out_name)),
+                ist(o.expected_return_at),
+                "" if cancelled else ist(o.returned_at),
+                "" if cancelled else safe(office._through(o.in_via, in_name)),
+                "" if cancelled else late,
+                "Yes" if corrected else "No",
+            ]
+        cancelled_tap = o is not None and cancelled
+        status = office.CANCELLED_STATUS if cancelled_tap else _register_status(leave, o, late, now)
+        writer.writerow(
+            [
+                safe(name),
+                safe(roll_no or ""),
+                safe(hostel or ""),
+                safe(u.email if u is not None else ""),
+                safe(leave.destination),
+                leave.start_day.isoformat(),
+                leave.end_day.isoformat(),
+                nights_of(leave),
+                leave.original_end_day.isoformat() if leave.original_end_day else "",
+                status,
+                safe(decided_by or ""),
+                ist(leave.decided_at),
+                "Yes" if leave.called_parent else "No",
+                *taken,
+            ]
+        )
+    return buffer.getvalue()
 
 
 async def one(
