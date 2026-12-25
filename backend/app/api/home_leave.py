@@ -10,13 +10,15 @@ Reads are pure, so a developer's view as reads them; every change is refused the
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import AwareDatetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.admin import own_hostel
+from app.api.admin import day_range, own_hostel
 from app.api.deps import (
     CurrentUser,
     IdempotencyKey,
@@ -37,6 +39,7 @@ from app.schemas import (
     LeaveIn,
     LeaveListOut,
     LeaveOut,
+    LeavePage,
     OutingOut,
 )
 from app.security.rate_limit import Limit, RateLimited
@@ -330,6 +333,33 @@ async def list_leave(
     of the office's hostels (the one booked from)."""
     rows = await svc.queue(session, staff_, view, own_hostel(staff_, hostel_id))
     return await leave_rows(session, rows, datetime.now(UTC))
+
+
+@office.get("/past")
+async def past_leave(
+    staff_: StaffUser,
+    session: SessionDep,
+    start: Annotated[date | None, Query(alias="from")] = None,
+    end: Annotated[date | None, Query(alias="to")] = None,
+    hostel_id: uuid.UUID | None = None,
+    before: AwareDatetime | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> LeavePage:
+    """The leave register: closed leaves (back, declined, cancelled, expired), newest closed
+    first, a page at a time. `from`/`to`: leaves starting in that range (either, both or
+    neither); `before`: the previous page's `next_before`."""
+    days = day_range(start, end)
+    rows, next_before = await svc.past(
+        session,
+        staff_,
+        hostel_id=own_hostel(staff_, hostel_id),
+        days=days,
+        before=before,
+        limit=limit,
+    )
+    return LeavePage(
+        items=await leave_rows(session, rows, datetime.now(UTC)), next_before=next_before
+    )
 
 
 @office.post("/{leave_id}/decision")

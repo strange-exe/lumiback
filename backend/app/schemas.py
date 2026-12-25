@@ -1373,6 +1373,17 @@ class RecordRequestPage(BaseModel):
         return value.astimezone(IST).isoformat() if value else None
 
 
+class LeavePage(BaseModel):
+    """The office's past home leave (the leave register), newest closed first."""
+
+    items: list[AdminLeaveOut]
+    next_before: datetime | None  # a closed_at: pass as ?before= for older leaves
+
+    @field_serializer("next_before")
+    def _in_ist(self, value: datetime | None) -> str | None:
+        return value.astimezone(IST).isoformat() if value else None
+
+
 class RecordLeavePage(BaseModel):
     """A student's home leaves on their record, newest booked first."""
 

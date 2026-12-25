@@ -303,6 +303,9 @@ def test_only_booking_is_refused_while_flag_off(client, db, push, admin, warden,
         assert (r.status_code, r.json()) == (404, {"detail": "No such leave"}), (method, path)
     for view in ("waiting", "booked", "away", "past"):
         assert waiting(client, warden, view) == []
+    # The leave register's routes answer like GET /admin/leave.
+    r = client.get("/admin/leave/past", headers=warden)
+    assert (r.status_code, r.json()) == (200, {"items": [], "next_before": None})
     assert leaves(db) == []
 
 
@@ -329,6 +332,7 @@ def test_without_signing_in_every_leave_route_is_401_on_or_off(client, db, warde
                 ("DELETE", f"/leave/{some}", None),
                 ("POST", f"/leave/{some}/start", None),
                 ("GET", "/admin/leave", None),
+                ("GET", "/admin/leave/past", None),
                 ("POST", f"/admin/leave/{some}/decision", {"approve": True}),
                 ("POST", f"/admin/leave/{some}/end-day", {"end_day": today().isoformat()}),
             ]
@@ -1576,6 +1580,66 @@ def test_leave_views_filter_by_hostel(client, db, on, head, warden, anna, bina, 
     # Staff of every hostel: an unknown id matches nothing (api/admin.own_hostel, as the
     # Register).
     assert ids(head, hostel_id=str(uuid.uuid4())) == []
+
+
+def past_page(client, headers, **params):
+    return client.get("/admin/leave/past", params=params, headers=headers)
+
+
+def test_past_leave_pages_newest_closed_first_without_splitting_ties(
+    client, db, on, head, warden, anna, bina, hostels
+):
+    cancelled_ = booked(client, anna, start=5)
+    client.delete(f"/leave/{cancelled_['id']}", headers=anna)
+    tied = [booked(client, anna, start=0)["id"]]
+    for email, name in (("chitra", "Chitra"), ("dia", "Dia"), ("ema", "Ema")):
+        headers = leaver(client, f"{email}@geu.ac.in", name, hostels["A"])
+        tied.append(booked(client, headers, start=0)["id"])
+    db.execute(text("UPDATE home_leaves SET start_day = start_day - 1 WHERE closed_at IS NULL"))
+    db.commit()
+    run_sweep(client, None)  # all four expire together: one closed_at
+    last = booked(client, bina)
+    client.delete(f"/leave/{last['id']}", headers=bina)
+    booked(client, anna, start=6)  # open: not past
+    newest_first = [last["id"], *sorted(tied, reverse=True), cancelled_["id"]]
+
+    r = past_page(client, head)
+    assert r.status_code == 200, r.text
+    assert [x["id"] for x in r.json()["items"]] == newest_first
+    assert r.json()["next_before"] is None
+    # A page never ends inside a tie, so it can be longer than the limit.
+    first = past_page(client, head, limit=2).json()
+    assert [x["id"] for x in first["items"]] == newest_first[:5]
+    again = past_page(client, head, limit=2, before=first["next_before"]).json()
+    assert ([x["id"] for x in again["items"]], again["next_before"]) == ([cancelled_["id"]], None)
+    one = past_page(client, head, limit=1).json()
+    assert [x["id"] for x in one["items"]] == [last["id"]]
+    assert datetime.fromisoformat(one["next_before"]).utcoffset() == timedelta(hours=5, minutes=30)
+    # The warden: Hostel A only. Dates are the start day.
+    assert [x["id"] for x in past_page(client, warden).json()["items"]] == newest_first[1:]
+    yesterday = (today() - timedelta(days=1)).isoformat()
+    on_day = past_page(client, head, **{"from": yesterday, "to": yesterday}).json()["items"]
+    assert [x["id"] for x in on_day] == newest_first[1:5]
+    later = past_page(client, head, **{"from": today().isoformat()}).json()["items"]
+    assert [x["id"] for x in later] == [last["id"], cancelled_["id"]]
+    only_b = past_page(client, head, hostel_id=hostels["B"]).json()["items"]
+    assert [x["id"] for x in only_b] == [last["id"]]
+
+
+def test_past_leave_refuses_bad_filters(client, db, on, warden, hostels):
+    def refused(**params) -> tuple:
+        r = past_page(client, warden, **params)
+        return r.status_code, r.json()["detail"]
+
+    assert refused(**{"from": "1999-12-31"}) == (422, "Choose real dates")
+    assert refused(**{"from": "2026-12-10", "to": "2026-12-01"}) == (
+        422,
+        "The end date is before the start date",
+    )
+    assert refused(hostel_id=hostels["B"]) == (404, "Not found")
+    assert past_page(client, warden, limit=0).status_code == 422
+    assert past_page(client, warden, limit=101).status_code == 422
+    assert past_page(client, warden, before="not-a-time").status_code == 422
 
 
 def test_register_csv_leaves_out_home_leave(client, db, on, admin, warden, anna, bina):

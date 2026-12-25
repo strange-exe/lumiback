@@ -650,6 +650,49 @@ async def queue(
     return [tuple(r) for r in rows]
 
 
+def _starting_in(days: tuple[date, date] | None) -> list[ColumnElement[bool]]:
+    """Leaves whose start day is in [first, last] (a range puts a leave in by its start day)."""
+    if days is None:
+        return []
+    return [HomeLeave.start_day >= days[0], HomeLeave.start_day <= days[1]]
+
+
+async def past(
+    session: AsyncSession,
+    staff: Staff,
+    *,
+    hostel_id: uuid.UUID | None,
+    days: tuple[date, date] | None,
+    before: datetime | None,
+    limit: int,
+) -> tuple[list[tuple[HomeLeave, User | None, Outing | None]], datetime | None]:
+    """The office's closed leaves (back, declined, cancelled, expired), newest closed first; an
+    optional hostel and start-day range; `before` (a closed_at) pages back, never splitting
+    leaves closed at the same instant (one sweep expires many at once). Returns the page and
+    the next `before`, None on the last page."""
+    from app.services.records import whole_ties  # records imports services that import this
+
+    base = (
+        _office_rows()
+        .where(*_in_scope(staff, hostel_id), HomeLeave.closed_at.is_not(None), *_starting_in(days))
+        .order_by(HomeLeave.closed_at.desc(), HomeLeave.id.desc())
+    )
+    if before is not None:
+        base = base.where(HomeLeave.closed_at < before)
+    rows = list(await session.execute(base.limit(limit + 1)))
+    page, more = await whole_ties(
+        session,
+        base,
+        rows,
+        limit,
+        at=lambda row: row[0].closed_at,
+        col=HomeLeave.closed_at,
+        id_col=HomeLeave.id,
+        row_id=lambda row: row[0].id,
+    )
+    return [tuple(r) for r in page], (page[-1][0].closed_at if more else None)
+
+
 async def one(
     session: AsyncSession, leave_id: uuid.UUID
 ) -> tuple[HomeLeave, User | None, Outing | None]:
