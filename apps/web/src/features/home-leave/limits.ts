@@ -1,4 +1,4 @@
-import type { LeaveOut, LeaveView } from "../../lib/types.ts";
+import type { LeaveList, LeaveOut, LeaveView } from "../../lib/types.ts";
 import { formatDay } from "../outings/time.ts";
 
 /**
@@ -108,6 +108,18 @@ export function canStartNow(leave: LeaveOut, today: string): boolean {
     leave.start_day <= today &&
     today < leave.end_day
   );
+}
+
+/**
+ * The leave Today still shows while the student is out on an ordinary outing: one that is
+ * waiting or approved and not started, so they can read it and cancel it. Null otherwise (no
+ * leave, it couldn't be loaded, or it is under way and the outing is the leave).
+ */
+export function leaveWhileOut(list: LeaveList | null | undefined): LeaveOut | null {
+  const open = list?.open;
+  if (!open) return null;
+  if (open.status === "pending") return open;
+  return open.status === "approved" && open.phase === "booked" ? open : null;
 }
 
 /** A leave's state in a word, for its status chip. */

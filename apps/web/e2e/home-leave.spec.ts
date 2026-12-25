@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, istDate, test, type Browser, type Page } from "./fixtures";
 
 import { ADMIN_STATE, WARDEN_STATE } from "../playwright.config";
-import { E2E_PASSWORD, signIn, watchForErrors } from "./helpers";
+import { axeProblems, checkOut, E2E_PASSWORD, signIn, watchForErrors } from "./helpers";
 
 // Multi-day home leave (behind campus_settings.leave_enabled, off by default). The rules and
 // their limits are covered by the backend's tests/test_home_leave.py; here: the pages, end to
@@ -160,5 +160,25 @@ test.describe("booking and deciding home leave", () => {
     const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
     expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
     await close();
+  });
+
+  test("out on an ordinary outing, the student still sees the approved leave and can cancel it", async () => {
+    const page = student.page;
+    const errors = watchForErrors(page);
+    await checkOut(page, "Paltan Bazaar");
+    const panel = page.getByRole("region", { name: "Home leave approved" });
+    await expect(panel.getByText(/to Home, Lucknow/)).toBeVisible();
+    // Read and cancel only: no starting the leave and no new booking while out.
+    await expect(page.getByRole("button", { name: "I've left for home" })).toHaveCount(0);
+    await expect(page.getByText("Going home for a few nights?")).toHaveCount(0);
+    expect(await axeProblems(page)).toEqual([]);
+
+    await panel.getByRole("button", { name: "Cancel leave" }).click();
+    await expect(page.getByRole("heading", { name: "Home leave approved" })).toHaveCount(0);
+    // Still out: cancelling the leave leaves the outing alone.
+    await expect(page.getByRole("heading", { name: "Paltan Bazaar" })).toBeVisible();
+    await page.getByRole("button", { name: "I'm back" }).click();
+    await expect(page.getByText("Going home for a few nights?")).toBeVisible();
+    expect(errors).toEqual([]);
   });
 });

@@ -65,13 +65,20 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
   const outing = await outingsApi.current(token);
 
   if (outing) {
+    // Out on an ordinary outing: a leave that is waiting or approved still shows below, to read
+    // and to cancel. Null while leave is switched off (its routes are a 404 then), or when this
+    // outing is the leave; undefined: it couldn't be loaded.
+    const [safeReturn, leave] = await Promise.all([
+      safeReturnState(token, outing, (await searchParams).safe_return),
+      outing.home_leave ? null : leaveApi.mine(token).catch(() => undefined),
+    ]);
     return (
       <div className="flex flex-col gap-10">
-        <OutView
-          outing={outing}
-          serverNow={new Date().toISOString()}
-          safeReturn={await safeReturnState(token, outing, (await searchParams).safe_return)}
-        />
+        <OutView outing={outing} serverNow={new Date().toISOString()} safeReturn={safeReturn} />
+        {leave === undefined ? (
+          <Notice tone="danger">Couldn&apos;t load your home leave. Reload to try again.</Notice>
+        ) : null}
+        {leave ? <LeavePanel leave={leave} profile={null} today={istToday()} out /> : null}
         {board}
       </div>
     );

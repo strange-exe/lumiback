@@ -12,6 +12,7 @@ import {
   leavePhaseLabel,
   leaveSwitchedOff,
   leaveView,
+  leaveWhileOut,
   nightsText,
   startBounds,
 } from "./limits.ts";
@@ -125,6 +126,23 @@ test("the office's Leave page shows waiting unless the address names another vie
   assert.equal(leaveView("booked"), "booked");
   assert.equal(leaveView("everything"), "waiting");
   assert.equal(leaveView(["away", "past"]), "waiting");
+});
+
+test("out on an ordinary outing, a waiting or approved leave still shows; nothing else does", () => {
+  const waiting = leave({ status: "pending", phase: null });
+  assert.equal(leaveWhileOut({ open: waiting, past: [] }), waiting);
+  const booked = leave();
+  assert.equal(leaveWhileOut({ open: booked, past: [] }), booked);
+  // Under way: the outing itself is the leave, and the Out view says so.
+  assert.equal(leaveWhileOut({ open: leave({ phase: "away" }), past: [] }), null);
+  assert.equal(leaveWhileOut({ open: leave({ phase: "overdue" }), past: [] }), null);
+  // No booking form and no old news while out.
+  assert.equal(
+    leaveWhileOut({ open: null, past: [leave({ status: "declined", phase: null })] }),
+    null,
+  );
+  assert.equal(leaveWhileOut(null), null);
+  assert.equal(leaveWhileOut(undefined), null);
 });
 
 test("only the switched-off answer counts as leave being off, never a missing leave", () => {
