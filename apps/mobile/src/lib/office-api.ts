@@ -54,7 +54,8 @@ export const office = {
       body: { approve, note },
     }),
   /** Home leave in this office's hostels: waiting (oldest first), booked, away (overdue first)
-   * or past (newest first), at most 100. A 404 while leave is switched off. */
+   * or past (newest first), at most 100. Readable with leave switched off (an older server
+   * answers 404 then). */
   leave: (view: LeaveView) => api<OfficeLeave[]>(`/admin/leave?view=${encodeURIComponent(view)}`),
   /** Approve or decline a waiting leave, with the optional "called parent" tick (409 once
    * decided, or when its dates have passed). */

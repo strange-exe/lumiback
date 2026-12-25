@@ -43,15 +43,16 @@ export default function StudentHistory(): ReactNode {
   const id = isUuid(raw) ? raw.toLowerCase() : null;
   const c = useColors();
   const [tab, setTab] = useState<RecordTab>("outings");
-  // The Leave tab ships dark: it shows once an admin switches home leave on.
+  // The Leave tab shows while the office's Leave section does, or for a student with home
+  // leave on record (it stays after leave is switched off).
   const leaveOn = useData(useCallback(() => office.overview().then((o) => o.leave_enabled), []));
-  const tabs = recordTabs(leaveOn.data === true);
   const top = useData(
     useCallback(async () => {
       if (!id) throw new ApiError(404, "No such student");
       return office.studentRecord(id);
     }, [id]),
   );
+  const tabs = recordTabs(leaveOn.data === true || (top.data?.leaves ?? 0) > 0);
 
   if (!top.data) {
     return (

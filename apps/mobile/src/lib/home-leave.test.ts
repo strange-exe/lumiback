@@ -208,7 +208,7 @@ describe("leaveStatus", () => {
 });
 
 describe("showLeaveCard", () => {
-  it("shows only while leave is switched on, or for a leave the student already has", () => {
+  it("shows while bookings are open, or for a leave the student already has", () => {
     expect(showLeaveCard(undefined, null)).toBe(false);
     expect(showLeaveCard(false, null)).toBe(false);
     expect(showLeaveCard(true, null)).toBe(true);

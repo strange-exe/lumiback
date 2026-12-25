@@ -248,8 +248,12 @@ export interface Campus {
   curfew_at?: string | null;
   /** Null when the outing rules aren't set up. */
   today: TodayRules | null;
-  /** Home leave is switched on (absent from an older server: off). */
+  /** The leave area shows: home leave is switched on, or this student has an open leave
+   * (absent from an older server: off). */
   leave_enabled?: boolean;
+  /** New bookings are taken: the switch itself (absent from an older server: read as
+   * leave_enabled). */
+  leave_booking?: boolean;
 }
 
 export type RequestStatus = "pending" | "approved" | "declined" | "cancelled";
@@ -398,8 +402,9 @@ export interface OfficeOverview {
   corrections: number;
   /** Students who pressed Help, not yet handled (absent from an older server). */
   open_help?: number;
-  /** Home leave is switched on (the Leave section shows), leave requests waiting for a
-   * decision, and students away on leave and not yet due. Absent from an older server. */
+  /** The Leave section shows (home leave is switched on, or there is home leave on record in
+   * the viewer's hostels), leave requests waiting for a decision, and students away on leave
+   * and not yet due. Absent from an older server. */
   leave_enabled?: boolean;
   pending_leave?: number;
   on_leave?: number;
@@ -570,6 +575,9 @@ export interface StudentRecord {
   late: number;
   open_escalations: number;
   requests: number;
+  /** Home leaves booked from the viewer's hostels, any status (absent from an older server:
+   * read as 0). */
+  leaves?: number;
 }
 
 /** An outing in a student's history, with its corrections (oldest first) and late follow-up. */

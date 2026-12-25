@@ -167,10 +167,10 @@ export function leaveStatus(
   }
 }
 
-/** The Leave card shows while leave is switched on, or for a leave the student already has
- * (one still open when an admin switched leave off). */
-export function showLeaveCard(enabled: boolean | undefined, open: Leave | null): boolean {
-  return enabled === true || open !== null;
+/** The Leave card shows while bookings are open, or for a leave the student already has (one
+ * still open when an admin switched leave off, which keeps its whole life). */
+export function showLeaveCard(booking: boolean | undefined, open: Leave | null): boolean {
+  return booking === true || open !== null;
 }
 
 /** The days the office can move an approved leave's end day to: after its start, up to 15

@@ -22,7 +22,8 @@ import { useColors } from "@/ui/theme";
 type Toggle = NotificationSwitch;
 
 /**
- * `leave`: home leave is switched on for the campus. Its messages come under two of these
+ * `leave`: home leave shows for this student (switched on, or a leave of theirs still open).
+ * Its messages come under two of these
  * switches (the server's channels, backend/app/services/alerts.py), so they say so; while
  * leave is off, nothing here mentions it.
  */
@@ -62,7 +63,7 @@ export default function NotificationSettings(): ReactNode {
   const staff = isStaff(user?.role);
   // Return reminders and the hostel board are a student's switches (notificationSwitches).
   const shown = notificationSwitches(!staff);
-  // Whether home leave is switched on, as Today asks (absent from an older server, or no
+  // Whether home leave shows for this student, as Today asks (absent from an older server, or no
   // answer: off). The words are a student's, so staff are not asked.
   const campus = useData(
     useCallback(

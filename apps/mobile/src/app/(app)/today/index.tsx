@@ -119,9 +119,9 @@ interface TodayData {
   profile: Profile | null;
   /** The hostel board's posts (null: not loaded, so no card). */
   board: BoardPost[] | null;
-  /** Home leave is switched on (GET /campus). */
-  leaveEnabled: boolean;
-  /** The student's home leave (null: switched off, or not loaded, so no card). */
+  /** New home leave bookings are taken (GET /campus leave_booking). */
+  leaveBooking: boolean;
+  /** The student's home leave (null: no leave area for them, or not loaded, so no card). */
   leave: LeaveList | null;
   /** Lumiback can't be reached: the last trip it showed, read-only (null when online). */
   offline: OfflineView | null;
@@ -255,8 +255,8 @@ function StudentToday(): ReactNode {
         (b) => b.posts,
         () => null,
       ),
-      // Home leave ships switched off: only asked for once the server says it's on (every
-      // leave route is a 404 until then).
+      // Home leave: only asked for when the server says the leave area shows (switched on, or
+      // this student still has an open leave).
       campusCall.then((c) => (c?.leave_enabled ? student.leave().catch(() => null) : null)),
     ]);
     let outing: Outing | null;
@@ -279,7 +279,7 @@ function StudentToday(): ReactNode {
             profile: null,
             board: null,
             // Read-only offline: no leave actions either.
-            leaveEnabled: false,
+            leaveBooking: false,
             leave: null,
             offline,
           };
@@ -293,7 +293,8 @@ function StudentToday(): ReactNode {
     // Every load (focus, refresh, after an action) re-aligns the reminders, even for an
     // outing changed on the web or one that just ended.
     void syncReturnReminders(outing?.expected_return_at ?? null, Boolean(outing?.home_leave));
-    // Android's channel descriptions name home leave only where the campus has it switched on.
+    // Android's channel descriptions name home leave only where the student has it (switched
+    // on, or an open leave of theirs).
     if (campus) void syncLeaveChannels(campus.leave_enabled === true);
     if (cache && userId) void saveTodayCache(todaySnapshot(userId, outing, Date.now()), session);
     // The trip in progress is already the status card; Recent lists finished ones.
@@ -309,7 +310,8 @@ function StudentToday(): ReactNode {
       recent,
       profile,
       board,
-      leaveEnabled: campus?.leave_enabled === true,
+      // An older server sends no leave_booking: read it as leave_enabled.
+      leaveBooking: campus?.leave_booking ?? campus?.leave_enabled === true,
       leave,
       offline: null,
     };
@@ -387,9 +389,14 @@ function StudentToday(): ReactNode {
       {data?.rules ? (
         <RulesCard rules={data.rules} request={data.request} onChange={reload} />
       ) : null}
-      {/* Home leave: only while it's switched on, or for a leave the student already has. */}
-      {data?.leave && showLeaveCard(data.leaveEnabled, data.leave.open) ? (
-        <LeaveCard list={data.leave} out={data.outing !== null} onChange={reload} />
+      {/* Home leave: only while bookings are open, or for a leave the student already has. */}
+      {data?.leave && showLeaveCard(data.leaveBooking, data.leave.open) ? (
+        <LeaveCard
+          list={data.leave}
+          booking={data.leaveBooking}
+          out={data.outing !== null}
+          onChange={reload}
+        />
       ) : null}
       {/* After the live rules: what the hostel office posted. */}
       {board ? <BoardCard posts={board} onLayout={boardView.onLayout} /> : null}

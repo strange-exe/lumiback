@@ -32,14 +32,17 @@ function recentAnswer(past: Leave[], now: number): Leave | null {
 /**
  * Today's Leave card: book home leave, or the one booked (waiting, approved) with Cancel and, on
  * one of its days, "I've left for home". Once the leave is under way, the Out view takes over.
- * Shown only while leave is switched on or the student has an open leave (Today decides).
+ * Shown only while bookings are open or the student has an open leave (Today decides).
  */
 export function LeaveCard({
   list,
+  booking: canBook,
   out,
   onChange,
 }: {
   list: LeaveList;
+  /** New bookings are taken (GET /campus leave_booking). Off: only an open leave shows. */
+  booking: boolean;
   /** On an outing now: a leave can't start until they're back in. */
   out: boolean;
   onChange: () => Promise<void>;
@@ -52,7 +55,8 @@ export function LeaveCard({
   const open = list.open;
   // Under way: the Out view shows it (and its return), so this card steps aside.
   if (open && (open.phase === "away" || open.phase === "overdue")) return null;
-  const answer = open ? null : recentAnswer(list.past, now);
+  // "Declined, book again" news only while a new booking can follow it.
+  const answer = open || !canBook ? null : recentAnswer(list.past, now);
   const shown = open ?? answer;
   const status = shown ? leaveStatus(shown, now) : null;
 
@@ -128,7 +132,7 @@ export function LeaveCard({
           onPress={() => void act("cancel", () => student.cancelLeave(open.id))}
         />
       ) : null}
-      {!open ? (
+      {!open && canBook ? (
         <Button
           label={answer ? "Book home leave again" : "Book home leave"}
           variant="secondary"

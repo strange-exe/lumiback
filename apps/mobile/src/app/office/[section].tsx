@@ -87,7 +87,7 @@ async function load(section: SectionName, search: string, view: LeaveView): Prom
           outings: Object.fromEntries(away.map((o) => [o.id, o])),
         };
       } catch (e) {
-        // Every leave route is a 404 while an admin has leave switched off.
+        // An older server answers every leave route with a 404 while leave is switched off.
         if (e instanceof ApiError && e.status === 404) {
           throw new ApiError(404, "Home leave is switched off. An admin can turn it on.");
         }
@@ -131,8 +131,8 @@ export default function OfficeScreen(): ReactNode {
   const [view, setView] = useState<LeaveView>("waiting");
   const loader = useCallback(() => load(section, search, view), [section, search, view]);
   const { data, error, loading, refreshing, reload, refetch } = useData(loader);
-  // Home leave ships switched off: its tab shows once an admin turns it on (or when a leave
-  // notification opened it).
+  // Home leave: its tab shows while it's switched on or there is leave on record in this
+  // office's hostels (or when a leave notification opened it).
   const flag = useData(useCallback(() => office.overview().then((o) => o.leave_enabled), []));
   const sections = SECTIONS.filter(
     (s) => s.value !== "leave" || flag.data === true || section === "leave",
