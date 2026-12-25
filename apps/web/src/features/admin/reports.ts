@@ -138,6 +138,12 @@ export function totalLabel(report: Pick<Report, "every_hostel">): string {
   return report.every_hostel ? "All hostels" : "Your hostels";
 }
 
+/** There is home leave to count (booked or escalated), so the Home leave section shows. */
+export function hasHomeLeave(report: Report): boolean {
+  const t = report.total.leave;
+  return Boolean(t && (t.booked > 0 || t.escalations > 0));
+}
+
 /** Nothing happened in the range: no outings, home leave, escalations or decided requests. */
 export function isEmptyReport(report: Report): boolean {
   const t = report.total;

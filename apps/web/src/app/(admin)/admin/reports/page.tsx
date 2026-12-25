@@ -9,6 +9,7 @@ import { istToday } from "@/features/admin/format";
 import {
   barPercent,
   dayText,
+  hasHomeLeave,
   isEmptyReport,
   MAX_REPORT_DAYS,
   minutesText,
@@ -65,8 +66,8 @@ export default async function ReportsPage({ searchParams }: PageProps): Promise<
           </div>
           <p className="max-w-[65ch] text-muted">
             How trips went in your hostels between two dates (IST): how many, how many came back
-            late, and what the office handled. Counts only, never names. Home leave is counted on
-            its own, below.
+            late, and what the office handled. Counts only, never names.
+            {report && hasHomeLeave(report) ? " Home leave is counted on its own, below." : null}
           </p>
         </div>
         <DateRangePresets path="/admin/reports" params={{}} from={range.from} to={range.to} />
@@ -313,7 +314,7 @@ const LEAVE_COLUMNS: { key: keyof ReportLeaveStats; label: string }[] = [
 /** Home leave on its own (the numbers above leave it out), shown once there is any. */
 function HomeLeave({ report }: { report: Report }): ReactNode {
   const t = report.total.leave;
-  if (!t || (t.booked === 0 && t.escalations === 0)) return null;
+  if (!t || !hasHomeLeave(report)) return null;
   const cell = "px-3 py-3 text-right tabular-nums text-ink";
   return (
     <section aria-labelledby="home-leave-heading" className="flex flex-col gap-3">
