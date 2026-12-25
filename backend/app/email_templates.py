@@ -1114,6 +1114,31 @@ def follower_email(*, to: str, student: str, heading: str, paragraph: str, web_u
     )
 
 
+def contact_invite_email(*, to: str, owner: str, web_url: str) -> Email:
+    """To a signed-up person who doesn't use the app, invited as someone's share contact.
+    Never to an address without an account. Plain text (not in HTML_NOTICES): not
+    inbox-tested."""
+    heading = f"{owner} invited you as a share contact"
+    return notice_email(
+        Notice(
+            kind="contact_invite",
+            to=to,
+            subject=f"Lumiback: {heading}",
+            greeting="Hello,",
+            label="Share contacts",
+            tone="neutral",
+            heading=heading,
+            paragraphs=(
+                f"If you accept, {owner} can pick you when they share their live location. "
+                "Accepting does not share your location with them.",
+            ),
+            action=("Open share contacts", f"{web_url}/share/contacts"),
+            note=None,
+            reason=f"{owner} entered your email address in Lumiback",
+        )
+    )
+
+
 @dataclass(frozen=True)
 class Fix:
     """One location fix sent with a help alert."""

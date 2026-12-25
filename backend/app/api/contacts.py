@@ -12,11 +12,20 @@ from sqlalchemy import and_, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
-from app.api.deps import CurrentUser, HubDep, LimiterDep, SessionDep, SettingsDep, enforce
+from app.api.deps import (
+    CurrentUser,
+    HubDep,
+    LimiterDep,
+    OutboxDep,
+    SessionDep,
+    SettingsDep,
+    enforce,
+)
 from app.models import Contact, ContactStatus, User
 from app.realtime import AccessChanged
 from app.schemas import ContactInviteIn, ContactsOut, IncomingContact, OutgoingContact, Person
 from app.security.rate_limit import Limit
+from app.services import contacts as notices
 from app.services.verification import email_allowed
 from app.services.viewers import revoke_user_from_sharer
 
@@ -49,6 +58,7 @@ async def invite(
     session: SessionDep,
     settings: SettingsDep,
     limiter: LimiterDep,
+    sender: OutboxDep,
 ) -> OutgoingContact:
     """Invite an email. The response is the same whether or not that account exists."""
     await enforce(limiter, "contacts:invite", str(me.id), INVITES_PER_USER)
@@ -66,12 +76,19 @@ async def invite(
     ):
         raise CAP_REACHED
 
-    await session.execute(
+    created = await session.scalar(
         insert(Contact)
         .values(owner_id=me.id, contact_email=email)
         .on_conflict_do_nothing(index_elements=["owner_id", "contact_email"])
+        .returning(Contact.id)
     )
+    # Only a new invite tells anyone, and only an account with this address (N1). The answer
+    # below never depends on it.
+    notice = None
+    if created is not None:
+        notice = await notices.invited(session, me, created, email, sender.web_url)
     await session.commit()
+    sender.send_now([notice] if notice is not None else [])
 
     person = aliased(User)
     contact, accepted_person = (

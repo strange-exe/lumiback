@@ -136,7 +136,8 @@ def test_followers_without_the_app_are_emailed_and_muted_phones_respected(
     late(client, anna, 30)
     assert sent_to(push, FRIEND) == []  # muted on that phone: their choice, no email either
     assert mail_to(mailer, "friend@geu.ac.in") == []
-    [mail] = mail_to(mailer, "sam@geu.ac.in")
+    invite, mail = mail_to(mailer, "sam@geu.ac.in")  # the share contact invite came first
+    assert invite.subject == "Lumiback: Anna invited you as a share contact"
     assert "Anna" in mail.subject and "/share" in mail.body
     # The push got the v2 status title; the email keeps its plain-words heading (wave 5 changed
     # push wording only).

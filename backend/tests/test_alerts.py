@@ -963,6 +963,9 @@ def friend(client, anna):
     token(client, headers, FRIEND)
     befriend(client, anna, "friend@geu.ac.in", headers)
     share_with(client, anna, [client.get("/auth/me", headers=headers).json()["id"]])
+    # The share contact invite and its acceptance are pushed too: not what these tests watch.
+    if isinstance(client.app.state.push, MemoryPushSender):
+        client.app.state.push.outbox.clear()
     return headers
 
 

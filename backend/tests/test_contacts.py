@@ -3,26 +3,43 @@
 import pytest
 from sqlalchemy import text
 
+from tests import test_alerts as base
 from tests.helpers import befriend, register, signup
+from tests.test_alerts import mail_to, rows, sent_to, token
+
+many_sign_ups, push, mailer = base.many_sign_ups, base.push, base.mailer
 
 
 def _strip_volatile(contact: dict) -> dict:
     return {k: v for k, v in contact.items() if k not in {"id", "created_at", "email"}}
 
 
-def test_invite_looks_identical_for_existing_and_unknown_accounts(client):
-    """A12: inviting reveals nothing about whether the email is registered."""
-    _, riya = signup(client, "riya@example.com")
-    register(client, "arjun@example.com")
+def test_invite_looks_identical_for_existing_and_unknown_accounts(client, db):
+    """A12: inviting reveals nothing about whether the email is registered. Only the existing,
+    verified, active account is told (N1), after the same answer."""
+    riya_user, riya = signup(client, "riya@example.com")
+    arjun_user = register(client, "arjun@example.com")
+    register(client, "unverified@example.com", verified=False)
+    signup(client, "off@example.com")
+    db.execute(text("UPDATE users SET deactivated_at = now() WHERE email = 'off@example.com'"))
+    db.commit()
 
     existing = client.post("/contacts", json={"email": "arjun@example.com"}, headers=riya)
-    unknown = client.post("/contacts", json={"email": "nobody@example.com"}, headers=riya)
-    assert existing.status_code == unknown.status_code == 202
-    assert _strip_volatile(existing.json()) == _strip_volatile(unknown.json())
+    answers = [
+        client.post("/contacts", json={"email": email}, headers=riya)
+        for email in ("nobody@example.com", "unverified@example.com", "off@example.com")
+    ]
+    for unknown in answers:
+        assert existing.status_code == unknown.status_code == 202
+        assert _strip_volatile(existing.json()) == _strip_volatile(unknown.json())
+        assert existing.headers.keys() == unknown.headers.keys()
     assert existing.json()["person"] is None
 
     listed = client.get("/contacts", headers=riya).json()["outgoing"]
-    assert [_strip_volatile(c) for c in listed] == [_strip_volatile(unknown.json())] * 2
+    assert [_strip_volatile(c) for c in listed] == [_strip_volatile(answers[0].json())] * 4
+    assert notices(db) == [
+        (f"contact-invite:{riya_user['id']}:{arjun_user['id']}", "contact_invite", "push_or_email")
+    ]
 
 
 def test_invite_is_idempotent_and_case_insensitive(client):
@@ -190,3 +207,59 @@ def test_invites_are_rate_limited(client):
 def test_contacts_require_authentication(client):
     assert client.get("/contacts").status_code == 401
     assert client.post("/contacts", json={"email": "a@example.com"}).status_code == 401
+
+
+# ---------- notices (spec 4.6) ----------
+
+ARJUN_PHONE = "ExponentPushToken[arjunPhone0001]"
+RIYA_PHONE = "ExponentPushToken[riyaPhone00001]"
+
+
+def notices(db) -> list[tuple[str, str, str]]:
+    return [(r.key, r.kind, r.mode) for r in rows(db)]
+
+
+def test_an_invite_tells_an_invitee_with_the_app_once(client, db, push, mailer):
+    """N1, pushed. A repeat invite, or a new one after a decline, within 7 days sends nothing."""
+    _, riya = signup(client, "riya@example.com", "Riya Sharma")
+    _, arjun = signup(client, "arjun@example.com", "Arjun Mehta")
+    token(client, arjun, ARJUN_PHONE)
+
+    invite = client.post("/contacts", json={"email": "arjun@example.com"}, headers=riya).json()
+    [m] = sent_to(push, ARJUN_PHONE)
+    assert m.title == "Share contact invite: Riya Sharma"
+    assert m.body == (
+        "They want to be able to share their location with you. "
+        "Open Share contacts in Lumiback to answer."
+    )
+    assert (m.url, m.channel, m.tag, m.ttl) == (
+        "/profile/contacts",
+        "share-status",
+        f"contact-invite:{invite['id']}",
+        24 * 3600,
+    )
+    assert mail_to(mailer, "arjun@example.com") == []
+
+    client.post("/contacts", json={"email": "arjun@example.com"}, headers=riya)  # repeat
+    assert client.delete(f"/contacts/{invite['id']}", headers=arjun).status_code == 204  # decline
+    again = client.post("/contacts", json={"email": "arjun@example.com"}, headers=riya)
+    assert again.status_code == 202 and again.json()["id"] != invite["id"]
+    assert len(sent_to(push, ARJUN_PHONE)) == 1
+    assert len(rows(db)) == 1
+
+
+def test_an_invitee_without_the_app_is_emailed(client, push, mailer):
+    _, riya = signup(client, "riya@example.com", "Riya Sharma")
+    signup(client, "sam@example.com", "Sam")
+    client.post("/contacts", json={"email": "sam@example.com"}, headers=riya)
+    [mail] = mail_to(mailer, "sam@example.com")
+    assert mail.subject == "Lumiback: Riya Sharma invited you as a share contact"
+    assert "Riya Sharma invited you as a share contact" in mail.body
+    assert (
+        "If you accept, Riya Sharma can pick you when they share their live location. "
+        "Accepting does not share your location with them."
+    ) in mail.body
+    web = client.app.state.settings.web_url
+    assert f"Open share contacts: {web}/share/contacts" in mail.body
+    assert "because Riya Sharma entered your email address in Lumiback." in mail.body
+    assert "—" not in mail.body
