@@ -358,7 +358,10 @@ test.describe("booking and deciding home leave", () => {
       // The office keeps its Leave section (the leave is on record), and so does the record.
       await office.goto("/admin/leave?view=past");
       await expect(nav.getByRole("link", { name: /^Leave/ })).toBeVisible();
-      const past = office.getByRole("article").filter({ hasText: "Home, Mussoorie" });
+      const past = office
+        .getByRole("region", { name: "Past home leave" })
+        .getByRole("row")
+        .filter({ hasText: "Home, Mussoorie" });
       const href = await past.getByRole("link", { name: "Demo Student" }).getAttribute("href");
       await office.goto(href!.split("?")[0]);
       const record = office.getByRole("navigation", { name: "Record" });
