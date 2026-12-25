@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   exportBackPath,
+  exportLatestDay,
   exportMessage,
   exportProblemFor,
   exportRangeProblem,
@@ -122,4 +123,11 @@ test("the leave register says it can't be downloaded in its own words; the rest 
     assert.equal(exportMessage(key, "leave"), exportMessage(key), key);
   }
   assert.equal(exportMessage("toString", "leave"), null);
+});
+
+test("the Register downloads up to today; the leave register up to the booking window", () => {
+  assert.equal(exportLatestDay("2026-12-25"), "2026-12-25");
+  assert.equal(exportLatestDay("2026-12-25", "register"), "2026-12-25");
+  // Waiting and Booked leave can start up to 30 days ahead, and is in the leave register.
+  assert.equal(exportLatestDay("2026-12-25", "leave"), "2027-01-24");
 });

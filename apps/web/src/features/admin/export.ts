@@ -7,6 +7,7 @@
 
 export type ExportKind = "register" | "leave";
 
+import { startBounds } from "../home-leave/limits.ts";
 import { isRealDate } from "./day-param.ts";
 
 /** The backend's limit (services/admin.py MAX_EXPORT_DAYS), counting both ends. */
@@ -104,6 +105,12 @@ export function exportBackPath(
   if (id) params.set("hostel", id);
   const path = kind === "leave" ? "/admin/leave" : "/admin";
   return `${path}?${params.toString()}#export-heading`;
+}
+
+/** The latest day the download form offers: today for the Register (outings that left), and
+ * the end of the booking window for the leave register (waiting and booked leave start ahead). */
+export function exportLatestDay(today: string, kind: ExportKind = "register"): string {
+  return kind === "leave" ? startBounds(today).max : today;
 }
 
 /** A date from the URL to prefill the form with, if well formed. */

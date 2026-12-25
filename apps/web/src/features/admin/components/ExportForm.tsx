@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { FormError } from "@/components/ui/Field";
 import { DateRangePresets } from "@/features/admin/components/DateRangePresets";
+import { type ExportKind, exportLatestDay } from "@/features/admin/export";
 import { istToday } from "@/features/admin/format";
 
 /**
@@ -18,6 +19,7 @@ export function ExportForm({
   from,
   to,
   hostel,
+  kind = "register",
 }: {
   /** The download route the form sends to, e.g. "/admin/export". */
   action: string;
@@ -32,8 +34,11 @@ export function ExportForm({
   to?: string;
   /** The hostel chosen on the page: the download is narrowed to it too. */
   hostel?: string;
+  /** Which download: the leave register's dates may run into the booking window. */
+  kind?: ExportKind;
 }): ReactNode {
   const today = istToday();
+  const latest = exportLatestDay(today, kind);
   const monthStart = `${today.slice(0, 8)}01`;
   const input = "min-h-12 rounded-control border border-line bg-page px-3 font-normal text-ink";
   return (
@@ -71,7 +76,7 @@ export function ExportForm({
             type="date"
             name="from"
             defaultValue={from ?? monthStart}
-            max={today}
+            max={latest}
             required
             className={input}
           />
@@ -82,7 +87,7 @@ export function ExportForm({
             type="date"
             name="to"
             defaultValue={to ?? today}
-            max={today}
+            max={latest}
             required
             className={input}
           />

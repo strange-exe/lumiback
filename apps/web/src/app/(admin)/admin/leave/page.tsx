@@ -328,6 +328,7 @@ async function Past({
         from={from}
         to={to}
         hostel={hostel?.id}
+        kind="leave"
       />
     </>
   );
