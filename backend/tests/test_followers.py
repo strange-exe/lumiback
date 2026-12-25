@@ -436,7 +436,10 @@ def test_a_failed_sharing_started_notice_still_stores_the_location(
     """The location is committed before the notice is queued: a failure there is logged, and
     the phone still gets its normal answer for a fix that was stored."""
 
-    async def broken(*_args, **_kwargs):
+    async def broken(session, *_args, **_kwargs):
+        # Fail part-way, after touching the database, as an outbox error would: the rollback then
+        # expires the loaded share, and nothing after it may read share.id from it.
+        await session.execute(text("select 1"))
         raise RuntimeError("outbox down")
 
     monkeypatch.setattr(followers, "sharing_started", broken)

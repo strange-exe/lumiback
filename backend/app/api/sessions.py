@@ -308,9 +308,12 @@ async def put_location(
 ) -> Response:
     """Sharer's device reports its latest position. Only the latest real and the latest
     mock-location fix are kept. The first one tells the share's picked contacts it started."""
-    await enforce(limiter, "location:session", str(share.id), LOCATION_UPDATES_PER_SESSION)
+    # Read once: a rollback below expires the loaded share, and reading share.id after it would
+    # reload outside the async context (MissingGreenlet) and answer a stored fix with a 500.
+    share_id = share.id
+    await enforce(limiter, "location:session", str(share_id), LOCATION_UPDATES_PER_SESSION)
     try:
-        first = await loc_svc.upsert(session, share.id, body)
+        first = await loc_svc.upsert(session, share_id, body)
     except loc_svc.SessionNotLive:
         raise SESSION_ENDED from None
     except loc_svc.FutureTimestamp:
@@ -325,10 +328,10 @@ async def put_location(
             await session.commit()
         except Exception:
             await session.rollback()
-            logger.exception("sharing started notice failed for share %s", share.id)
+            logger.exception("sharing started notice failed for share %s", share_id)
         else:
             sender.send_now(ids)
-    await hub.publish(LocationUpdated(share.id))
+    await hub.publish(LocationUpdated(share_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
