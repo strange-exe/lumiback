@@ -1,5 +1,8 @@
 """Contacts: owner-initiated, invitee-accepted, removable from either side, no enumeration."""
 
+import threading
+import time
+
 import pytest
 from sqlalchemy import text
 
@@ -194,6 +197,42 @@ def test_share_contacts_are_capped_at_50_counting_pending_invites(client, db):
     assert client.delete(f"/contacts/{pending['id']}", headers=riya).status_code == 204
     r = client.post("/contacts", json={"email": "one-more@example.com"}, headers=riya)
     assert r.status_code == 202
+
+
+def test_the_cap_holds_against_a_concurrent_invite(client, db):
+    """Another invite's insert is in flight (not yet committed) at 49: this one must wait for
+    it and then be refused, not count 49 and make a 51st row."""
+    riya_user, riya = signup(client, "riya@example.com")
+    owner = {"r": riya_user["id"]}
+    db.execute(
+        text(
+            "INSERT INTO contacts (owner_id, contact_email) "
+            "SELECT :r, 'p' || n || '@example.com' FROM generate_series(1, 49) AS n"
+        ),
+        owner,
+    )
+    db.commit()
+    db.execute(  # the 50th, left uncommitted
+        text("INSERT INTO contacts (owner_id, contact_email) VALUES (:r, 'b@example.com')"),
+        owner,
+    )
+
+    result: dict = {}
+    worker = threading.Thread(
+        target=lambda: result.update(
+            r=client.post("/contacts", json={"email": "a@example.com"}, headers=riya)
+        )
+    )
+    worker.start()
+    time.sleep(0.5)
+    blocked = worker.is_alive()
+    db.commit()
+    worker.join(timeout=10)
+
+    assert blocked, "the invite should wait for the in-flight one"
+    assert (result["r"].status_code, result["r"].json()) == (422, {"detail": CAP})
+    count = "SELECT count(*) FROM contacts WHERE owner_id = :r"
+    assert db.execute(text(count), owner).scalar_one() == 50
 
 
 def test_invites_are_rate_limited(client):
