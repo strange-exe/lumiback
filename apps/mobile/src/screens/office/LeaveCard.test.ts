@@ -101,7 +101,7 @@ describe("the office Leave card with its outing", () => {
         onCorrect: () => undefined,
       }),
     );
-    expect(shown).toContain("Left Sat 19 Dec, 6:05 PM · Out verified at gate");
+    expect(shown).toContain("Left Sat 19 Dec, 6:05 PM · Verified at Main gate");
     expect(shown).toContain("45 min late");
     expect(shown).toContain("Record return");
     expect(shown).not.toContain("Fix return");

@@ -310,9 +310,38 @@ describe("officeLeaveLines (a leave's outing on the office's Leave card)", () =>
 
   it("says when and how they left, and nothing more while away and not due", () => {
     expect(officeLeaveLines(outing())).toEqual({
-      left: "Left Sat 19 Dec, 6:05 PM · Out verified at gate",
+      left: "Left Sat 19 Dec, 6:05 PM · Verified at Main gate",
       back: null,
       late: null,
+    });
+    expect(officeLeaveLines(outing({ out_gate: null })).left).toBe(
+      "Left Sat 19 Dec, 6:05 PM · Verified at gate",
+    );
+  });
+
+  it("marks the way out from out_via only, and how they came back on the Back line", () => {
+    // The office recorded the return: the departure was still verified at the gate.
+    expect(
+      officeLeaveLines(
+        outing({ status: "returned", returned_at: "2026-12-21T21:30:00+05:30", in_via: "staff" }),
+      ),
+    ).toMatchObject({
+      left: "Left Sat 19 Dec, 6:05 PM · Verified at Main gate",
+      back: "Back Mon 21 Dec, 9:30 PM · Recorded by the office",
+    });
+    expect(
+      officeLeaveLines(
+        outing({
+          status: "returned",
+          out_via: "self",
+          out_gate: null,
+          returned_at: "2026-12-21T21:30:00+05:30",
+          in_via: "unrecorded",
+        }),
+      ),
+    ).toMatchObject({
+      left: "Left Sat 19 Dec, 6:05 PM · Self-reported",
+      back: "Back Mon 21 Dec, 9:30 PM · Return time not recorded",
     });
   });
 
@@ -332,7 +361,7 @@ describe("officeLeaveLines (a leave's outing on the office's Leave card)", () =>
       }),
     );
     expect(lines).toEqual({
-      left: "Left Sat 19 Dec, 6:05 PM · Verified at gate",
+      left: "Left Sat 19 Dec, 6:05 PM · Verified at Main gate",
       back: "Back Mon 21 Dec, 9:30 PM",
       late: "1 h 30 min late",
     });

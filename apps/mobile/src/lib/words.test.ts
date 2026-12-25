@@ -1,4 +1,4 @@
-import { loadFailedText, sentence, viaLabel } from "./words";
+import { inViaLabel, loadFailedText, outViaLabel, sentence, viaLabel } from "./words";
 
 test("loadFailedText puts a full stop between the error and what comes next", () => {
   // Seen on the emulator 2026-11-25: "Not found Your trip..." ran two sentences together.
@@ -54,4 +54,15 @@ test("viaLabel names returns the office recorded, and ones nobody recorded", () 
       verified: false,
     });
   }
+});
+
+test("outViaLabel and inViaLabel each say one direction only", () => {
+  expect(outViaLabel("gate", "Main gate")).toBe("Verified at Main gate");
+  expect(outViaLabel("gate", null)).toBe("Verified at gate");
+  expect(outViaLabel("self", "Main gate")).toBe("Self-reported");
+  expect(inViaLabel("staff")).toBe("Recorded by the office");
+  expect(inViaLabel("unrecorded")).toBe("Return time not recorded");
+  expect(inViaLabel("gate")).toBeNull();
+  expect(inViaLabel("self")).toBeNull();
+  expect(inViaLabel(null)).toBeNull();
 });
