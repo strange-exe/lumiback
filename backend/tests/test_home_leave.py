@@ -1581,9 +1581,9 @@ def test_leave_views_filter_by_hostel(client, db, on, head, warden, anna, bina, 
     r = client.get("/admin/leave", params={"hostel_id": hostels["B"]}, headers=warden)
     assert (r.status_code, r.json()) == (404, {"detail": "Not found"})
     assert ids(warden, hostel_id=str(uuid.uuid4())) == 404
-    # Staff of every hostel: an unknown id matches nothing (api/admin.own_hostel, as the
-    # Register).
-    assert ids(head, hostel_id=str(uuid.uuid4())) == []
+    # Staff of every hostel: an unknown id is a 404 too.
+    r = client.get("/admin/leave", params={"hostel_id": str(uuid.uuid4())}, headers=head)
+    assert (r.status_code, r.json()) == (404, {"detail": "Not found"})
 
 
 def past_page(client, headers, **params):
@@ -1630,7 +1630,7 @@ def test_past_leave_pages_newest_closed_first_without_splitting_ties(
     assert [x["id"] for x in only_b] == [last["id"]]
 
 
-def test_past_leave_refuses_bad_filters(client, db, on, warden, hostels):
+def test_past_leave_refuses_bad_filters(client, db, on, head, warden, hostels):
     def refused(**params) -> tuple:
         r = past_page(client, warden, **params)
         return r.status_code, r.json()["detail"]
@@ -1641,6 +1641,8 @@ def test_past_leave_refuses_bad_filters(client, db, on, warden, hostels):
         "The end date is before the start date",
     )
     assert refused(hostel_id=hostels["B"]) == (404, "Not found")
+    r = past_page(client, head, hostel_id=str(uuid.uuid4()))
+    assert (r.status_code, r.json()) == (404, {"detail": "Not found"})
     assert past_page(client, warden, limit=0).status_code == 422
     assert past_page(client, warden, limit=101).status_code == 422
     assert past_page(client, warden, before="not-a-time").status_code == 422
@@ -1816,7 +1818,7 @@ def test_leave_register_csv_neutralises_typed_cells_and_keeps_deleted_names(
     )
 
 
-def test_leave_register_csv_refuses_bad_ranges(client, db, on, warden, hostels):
+def test_leave_register_csv_refuses_bad_ranges(client, db, on, head, warden, hostels):
     def refused(start: date, end: date, **params) -> tuple:
         r = leave_csv(client, warden, start, end, **params)
         return r.status_code, r.json()["detail"]
@@ -1827,6 +1829,8 @@ def test_leave_register_csv_refuses_bad_ranges(client, db, on, warden, hostels):
     assert refused(day, day - timedelta(days=1)) == (422, "Choose a range of at most 92 days")
     assert refused(date(1999, 12, 31), date(2000, 1, 2)) == (422, "Choose real dates")
     assert refused(day, day, hostel_id=hostels["B"]) == (404, "Not found")
+    r = leave_csv(client, head, day, day, hostel_id=str(uuid.uuid4()))
+    assert (r.status_code, r.json()) == (404, {"detail": "Not found"})
     r = client.get("/admin/leave/register.csv", params={"from": day.isoformat()}, headers=warden)
     assert r.status_code == 422
 

@@ -226,6 +226,17 @@ async def start_leave(
 # ---------- the hostel office ----------
 
 
+async def leave_hostel(
+    session: AsyncSession, staff_: staff.Staff, hostel_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """A leave view's hostel filter: one of the office's hostels (own_hostel), and for staff of
+    every hostel one that exists. Either way another or unknown id is 404 "Not found"."""
+    hostel_id = own_hostel(staff_, hostel_id)
+    if hostel_id is not None and await session.get(Hostel, hostel_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Not found")
+    return hostel_id
+
+
 async def leave_rows(
     session: AsyncSession, rows: list[tuple[HomeLeave, User | None, Outing | None]], now: datetime
 ) -> list[AdminLeaveOut]:
@@ -332,7 +343,7 @@ async def list_leave(
     """One view of the office's leaves: waiting (oldest first), booked, away (overdue first)
     or past (newest first; older phone builds: new clients page GET /past). `hostel_id`: one
     of the office's hostels (the one booked from)."""
-    rows = await svc.queue(session, staff_, view, own_hostel(staff_, hostel_id))
+    rows = await svc.queue(session, staff_, view, await leave_hostel(session, staff_, hostel_id))
     return await leave_rows(session, rows, datetime.now(UTC))
 
 
@@ -353,7 +364,7 @@ async def past_leave(
     rows, next_before = await svc.past(
         session,
         staff_,
-        hostel_id=own_hostel(staff_, hostel_id),
+        hostel_id=await leave_hostel(session, staff_, hostel_id),
         days=days,
         before=before,
         limit=limit,
@@ -373,7 +384,7 @@ async def leave_register_csv(
 ) -> Response:
     """The leave register as a spreadsheet: every leave starting in [from, to] (IST dates, at
     most MAX_EXPORT_DAYS), any status, as the Register's download (GET /admin/outings.csv)."""
-    hostel_id = own_hostel(staff_, hostel_id)
+    hostel_id = await leave_hostel(session, staff_, hostel_id)
     if end < start or (end - start).days >= MAX_EXPORT_DAYS:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
