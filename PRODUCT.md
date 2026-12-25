@@ -80,7 +80,7 @@ log and leaves location in the student's hands.
 
 ## Evidence on Hand
 
-- A working pilot: web, Android app (native builds 3 and 4), API, gate kiosk page.
+- A working pilot: web, Android app (native builds up to 6), API, gate kiosk page.
 - Changelog: `apps/web/src/lib/changelog.json` and `apps/mobile/src/updates/changelog.json`.
 - Privacy page: `apps/web/src/app/privacy`.
 - No testimonials, adoption, usage numbers, press or institutional endorsement exist. Lumiback has
