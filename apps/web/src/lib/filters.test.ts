@@ -79,8 +79,8 @@ test("a choice keeps only valid, non-default values", () => {
   assert.deepEqual(chosenFrom("people", params("hostel=all&account=all")), {});
   assert.deepEqual(chosenFrom("register", params("state=all")), {});
   assert.deepEqual(chosenFrom("register", params("state=out")), { state: "out" });
-  // Students away on home leave (the "On leave" filter).
-  assert.deepEqual(chosenFrom("register", params("state=leave")), { state: "leave" });
+  // Home leave has its own register on the Leave page: no longer a Register state.
+  assert.deepEqual(chosenFrom("register", params("state=leave")), {});
   assert.deepEqual(chosenFrom("escalations", params("state=open")), {});
   assert.deepEqual(chosenFrom("escalations", params("state=all")), { state: "all" });
   assert.deepEqual(chosenFrom("scans", params("gate=&result=")), {});

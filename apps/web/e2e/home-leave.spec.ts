@@ -168,6 +168,33 @@ test.describe("booking and deciding home leave", () => {
     expect(errors).toEqual([]);
   });
 
+  test("home leave is not a Register filter: the Register points to the Leave page", async ({
+    browser,
+  }) => {
+    const { page, close } = await contextPage(browser, WARDEN_STATE);
+    const errors = watchForErrors(page);
+    await page.goto("/admin");
+    const filter = page.getByRole("navigation", { name: "Filter" });
+    await expect(filter.getByRole("link", { name: "Everyone out" })).toBeVisible();
+    await expect(filter.getByRole("link", { name: "On leave" })).toHaveCount(0);
+    await expect(
+      page.getByText("Students away on home leave are on the Leave page.", { exact: false }),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Leave page" })).toHaveAttribute(
+      "href",
+      "/admin/leave?view=away",
+    );
+    await expect(page.getByText("Home leave is downloaded from the Leave page.")).toBeVisible();
+    // A kept or typed state=leave is just everyone out.
+    await page.goto("/admin?state=leave");
+    await expect(filter.getByRole("link", { name: "Everyone out" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await close();
+    expect(errors).toEqual([]);
+  });
+
   test("another hostel's warden sees none of it", async ({ browser }) => {
     const { page, close } = await contextPage(browser);
     await signIn(page, OTHER_WARDEN);

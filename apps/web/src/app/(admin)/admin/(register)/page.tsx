@@ -4,15 +4,14 @@ import type { ReactNode } from "react";
 
 import type { LedState } from "@/components/led/led";
 import { LedFigure } from "@/components/led/LedFigure";
-import { FormError } from "@/components/ui/Field";
 import { adminApi } from "@/features/admin/api";
 import { CorrectionDialog } from "@/features/admin/components/CorrectionForms";
-import { DateRangePresets } from "@/features/admin/components/DateRangePresets";
+import { ExportForm } from "@/features/admin/components/ExportForm";
 import { NoticeForm } from "@/features/admin/components/NoticeForm";
 import { cutList, listCount } from "@/features/admin/lists";
 import { exportDate, exportMessage } from "@/features/admin/export";
 import { Via } from "@/features/admin/components/Via";
-import { formatWhen, istToday } from "@/features/admin/format";
+import { formatWhen } from "@/features/admin/format";
 import { inViaLabel } from "@/features/outings/corrections";
 import { officeLateNote } from "@/features/outings/running-late";
 import { formatMinutes } from "@/features/outings/time";
@@ -27,8 +26,6 @@ const STATES = [
   { value: "all", label: "Everyone out" },
   { value: "overdue", label: "Late" },
   { value: "out", label: "Not yet due" },
-  // Away on home leave (overdue ones too): only while leave is switched on.
-  { value: "leave", label: "On leave" },
 ] as const;
 type State = (typeof STATES)[number]["value"];
 
@@ -55,8 +52,7 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
   // Read first (cached for the layout's counts too): whether the Leave section shows.
   const overview = await adminApi.overview(token);
   const leaveOn = Boolean(overview.leave_enabled);
-  const states = STATES.filter((s) => leaveOn || s.value !== "leave");
-  const state: State = states.find((s) => s.value === values.state)?.value ?? "all";
+  const state: State = STATES.find((s) => s.value === values.state)?.value ?? "all";
   // A hostel that isn't (or is no longer) one of theirs is simply not applied.
   const hostel = mine.find((h) => h.id === values.hostel);
   const q = extrasFrom("register", params).q ?? "";
@@ -134,12 +130,11 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
           <h2 id="out-heading" className="font-display text-xl text-ink">
             Who&apos;s out
           </h2>
-          {/* Wraps on a narrow phone once On leave makes it four. */}
           <nav
             aria-label="Filter"
             className="flex flex-wrap gap-1 rounded-control bg-accent-soft p-1"
           >
-            {states.map((s) => (
+            {STATES.map((s) => (
               // A plain link (no prefetch): following it remembers the choice.
               <a
                 key={s.value}
@@ -159,6 +154,19 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
           </nav>
         </div>
         <RegisterSearch state={state} hostel={hostel?.id} q={q} typed={typed} />
+        {leaveOn ? (
+          <p className="text-sm text-muted">
+            Students away on home leave are on the{" "}
+            <Link
+              href="/admin/leave?view=away"
+              prefetch={false}
+              className="font-bold text-link underline-offset-4 hover:underline"
+            >
+              Leave page
+            </Link>
+            . They show here only if they are late.
+          </p>
+        ) : null}
         {mine.length > 1 && (
           <nav aria-label="Hostel">
             <ul className="flex flex-wrap gap-1">
@@ -186,13 +194,11 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
         )}
         {outings.length === 0 ? (
           <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">
-            {state === "leave"
-              ? `Nobody ${where ? `${where} ` : ""}is away on home leave.`
-              : narrowed
-                ? `Nobody ${where} is ${state === "overdue" ? "late" : "out"} right now.`
-                : state === "overdue"
-                  ? "Nobody is late."
-                  : "Nobody is out right now. Students appear here when they tap out at a gate or check out in the app or on the website."}
+            {narrowed
+              ? `Nobody ${where} is ${state === "overdue" ? "late" : "out"} right now.`
+              : state === "overdue"
+                ? "Nobody is late."
+                : "Nobody is out right now. Students appear here when they tap out at a gate or check out in the app or on the website."}
           </p>
         ) : (
           <>
@@ -207,10 +213,21 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
       <LateToday late={late} cut={lateCut} nowIso={nowIso} where={where} />
 
       <ExportForm
+        action="/admin/export"
+        path="/admin"
+        params={hostel ? { hostel: hostel.id } : {}}
+        heading="Download the register"
+        blurb={
+          <>
+            Every trip that started between these dates (IST){hostel ? ` in ${hostel.name}` : ""},
+            as a spreadsheet. Cancelled taps and office corrections are marked. Up to 92 days at a
+            time.{leaveOn ? " Home leave is downloaded from the Leave page." : ""}
+          </>
+        }
         error={exportMessage(params.export_error)}
         from={exportDate(params.from)}
         to={exportDate(params.to)}
-        hostel={hostel ? { id: hostel.id, name: hostel.name } : undefined}
+        hostel={hostel?.id}
       />
     </div>
   );
@@ -432,6 +449,11 @@ function LateToday({
                   >
                     {formatMinutes(o.late_minutes)} late
                   </span>
+                  {o.home_leave ? (
+                    <span className="inline-flex rounded-full bg-accent-soft px-2.5 py-1 text-sm font-bold text-accent">
+                      Home leave
+                    </span>
+                  ) : null}
                   {o.returned_at ? (
                     <>
                       <CorrectionDialog outing={o} kind="return_time" nowIso={nowIso} />
@@ -532,87 +554,5 @@ function NeedsAction({
         </Link>
       ) : null}
     </div>
-  );
-}
-
-/** A failed download comes back here (export/route.ts) with a fixed problem key and its dates. */
-function ExportForm({
-  error,
-  from,
-  to,
-  hostel,
-}: {
-  error: string | null;
-  from?: string;
-  to?: string;
-  /** The hostel chosen above: the download is narrowed to it too. */
-  hostel?: { id: string; name: string };
-}): ReactNode {
-  const today = istToday();
-  const monthStart = `${today.slice(0, 8)}01`;
-  const input = "min-h-12 rounded-control border border-line bg-page px-3 font-normal text-ink";
-  return (
-    <section
-      aria-labelledby="export-heading"
-      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-5 sm:p-6"
-    >
-      <div className="flex flex-col gap-1">
-        <h2 id="export-heading" className="font-display text-xl text-ink">
-          Download the register
-        </h2>
-        <p className="text-sm text-muted">
-          Every trip that started between these dates (IST){hostel ? ` in ${hostel.name}` : ""}, as
-          a spreadsheet. Cancelled taps and office corrections are marked. Up to 92 days at a time.
-        </p>
-      </div>
-      {/* Fills the dates below (the page again, with them, keeping the hostel chosen above);
-          nothing downloads until Download. */}
-      <DateRangePresets
-        path="/admin"
-        params={hostel ? { hostel: hostel.id } : {}}
-        from={from ?? monthStart}
-        to={to ?? today}
-        hash="export-heading"
-      />
-      {/* Keyed by the dates: a quick range re-renders the inputs with it (defaultValue alone
-          would keep the old dates on a client-side navigation). */}
-      <form
-        key={`${from ?? ""}/${to ?? ""}`}
-        action="/admin/export"
-        method="get"
-        className="flex flex-wrap items-end gap-3"
-      >
-        {hostel && <input type="hidden" name="hostel" value={hostel.id} />}
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
-          From
-          <input
-            type="date"
-            name="from"
-            defaultValue={from ?? monthStart}
-            max={today}
-            required
-            className={input}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
-          To
-          <input
-            type="date"
-            name="to"
-            defaultValue={to ?? today}
-            max={today}
-            required
-            className={input}
-          />
-        </label>
-        <button
-          type="submit"
-          className="press min-h-12 rounded-control bg-ink px-5 font-bold text-page hover:opacity-90"
-        >
-          Download CSV
-        </button>
-      </form>
-      <FormError message={error} />
-    </section>
   );
 }

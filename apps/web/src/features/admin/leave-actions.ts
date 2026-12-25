@@ -10,7 +10,7 @@ import type { FormState } from "@/lib/types";
 
 function refreshLeave(): void {
   revalidatePath("/admin/leave");
-  revalidatePath("/admin"); // the Register's counts and its On leave list
+  revalidatePath("/admin"); // the Register's counts, and a late leave in its lists
 }
 
 /**
