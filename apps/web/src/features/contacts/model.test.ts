@@ -5,6 +5,7 @@ import type { Contacts, IncomingContact, OutgoingContact } from "../../lib/types
 import {
   BAD_EMAIL,
   emailError,
+  listOrNull,
   MAX_PICK,
   NOT_CONTACTS,
   outgoingName,
@@ -138,6 +139,23 @@ test("picked ids are checked before a share starts: account ids only, at most 20
   assert.equal(viewerIdsError(many), TOO_MANY);
   assert.equal(viewerIdsError(many.slice(0, 20)), null);
   assert.equal(NOT_CONTACTS, "You can only share with your accepted contacts");
+});
+
+test("picked ids that aren't a list of strings are refused, not thrown on", () => {
+  // A server action can be called with any arguments, not only what the form sends.
+  for (const ids of [null, ARJUN.id, { length: 1, 0: ARJUN.id }, 7, [7], [[ARJUN.id]]]) {
+    assert.equal(viewerIdsError(ids), NOT_CONTACTS);
+  }
+});
+
+test("a list that refreshes after a write: its value, or null when it can't load", async () => {
+  assert.equal(await listOrNull(async () => "lists"), "lists");
+  assert.equal(
+    await listOrNull(async () => {
+      throw new Error("offline");
+    }),
+    null,
+  );
 });
 
 test("only ticked people who can still be picked are sent", () => {

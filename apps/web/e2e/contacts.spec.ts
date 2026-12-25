@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { expect, test, type APIRequestContext, type Browser, type Page } from "./fixtures";
 
-import { STUDENT_STATE, WARDEN_STATE } from "../playwright.config";
+import { HEAD_WARDEN_STATE, STUDENT_STATE, WARDEN_STATE } from "../playwright.config";
 import {
   allowLocation,
   API,
@@ -20,6 +20,9 @@ import {
 const OWNER = "Riya Sharma";
 const INVITEE = "Meera Joshi";
 const INVITEE_EMAIL = "e2e-warden@geu.ac.in";
+// A second contact, for the picker: the seeded head warden.
+const SECOND = "Vikram Negi";
+const SECOND_EMAIL = "e2e-head@geu.ac.in";
 
 /** An access token from a session the setup project saved. */
 function tokenFrom(file: string): string {
@@ -51,19 +54,23 @@ async function clearContacts(request: APIRequestContext, file: string): Promise<
   }
 }
 
-/** The student invites the warden and the warden accepts, through the API. */
-async function befriend(request: APIRequestContext): Promise<void> {
+/** The student invites the warden (or another account) and they accept, through the API. */
+async function befriend(
+  request: APIRequestContext,
+  email = INVITEE_EMAIL,
+  state = WARDEN_STATE,
+): Promise<void> {
   const invite = await request.post(`${API}/contacts`, {
     headers: auth(STUDENT_STATE),
-    data: { email: INVITEE_EMAIL },
+    data: { email },
   });
   expect(invite.status()).toBe(202);
-  const lists = await request.get(`${API}/contacts`, { headers: auth(WARDEN_STATE) });
+  const lists = await request.get(`${API}/contacts`, { headers: auth(state) });
   const { incoming } = (await lists.json()) as { incoming: { id: string; status: string }[] };
   const pending = incoming.find((c) => c.status === "pending");
-  if (!pending) throw new Error("The warden never saw the invite");
+  if (!pending) throw new Error(`${email} never saw the invite`);
   const accept = await request.post(`${API}/contacts/${pending.id}/accept`, {
-    headers: auth(WARDEN_STATE),
+    headers: auth(state),
   });
   expect(accept.status()).toBe(200);
 }
@@ -265,10 +272,13 @@ test.describe("share contacts", () => {
       page,
       request,
     }) => {
+      // Two contacts, so one is still listed after the reload and its tick can be checked.
       await befriend(request);
+      await befriend(request, SECOND_EMAIL, HEAD_WARDEN_STATE);
       await page.goto("/share");
       await stopSharing(page);
       await page.getByRole("checkbox", { name: INVITEE }).check();
+      await page.getByRole("checkbox", { name: SECOND }).check();
 
       await clearContacts(request, WARDEN_STATE); // they leave the student's list meanwhile
       await page.getByRole("button", { name: "Start sharing" }).click();
@@ -276,7 +286,9 @@ test.describe("share contacts", () => {
         "You can only share with your accepted contacts",
       );
       await expect(page.getByRole("heading", { name: "Share your way back" })).toBeVisible();
-      await expect(page.getByText("No share contacts yet.")).toBeVisible(); // reloaded
+      await expect(page.getByRole("checkbox", { name: INVITEE })).toHaveCount(0); // reloaded
+      // Still a contact, but unticked: every tick is cleared, not only the refused one.
+      await expect(page.getByRole("checkbox", { name: SECOND })).not.toBeChecked();
     });
   });
 });

@@ -35,6 +35,7 @@ export async function startShare(
   viewerIds: string[] = [],
 ): Promise<Result<ShareSession>> {
   if (!DURATIONS.has(minutes)) return { ok: false, error: "Choose how long to share." };
+  // Checks the shape too (an array of UUID strings): the caller's types aren't enforced here.
   const problem = viewerIdsError(viewerIds);
   if (problem) return { ok: false, error: problem };
   return call<ShareSession>("/sessions", {

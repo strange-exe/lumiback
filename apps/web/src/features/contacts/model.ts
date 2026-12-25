@@ -72,9 +72,22 @@ export function toggle(ids: string[], id: string): { ids: string[]; error: strin
  * Why these picked ids can't be sent, else null. Anything but an account id (UUID) can't be an
  * accepted contact, so it reads as the API's own refusal, which clears the ticks and reloads.
  */
-export function viewerIdsError(ids: string[]): string | null {
-  if (!ids.every(isUuid)) return NOT_CONTACTS;
+export function viewerIdsError(ids: unknown): string | null {
+  // Checked at run time: a server action can be called with any arguments.
+  if (!Array.isArray(ids) || !ids.every(isUuid)) return NOT_CONTACTS;
   return ids.length > MAX_PICK ? TOO_MANY : null;
+}
+
+/**
+ * The lists after a write that worked: a failed reload must not read as a failed write, so it
+ * gives null (the page then says the lists couldn't load) instead of throwing.
+ */
+export async function listOrNull<T>(list: () => Promise<T>): Promise<T | null> {
+  try {
+    return await list();
+  } catch {
+    return null;
+  }
 }
 
 /** The ticked people who can still be picked (the list may have changed since they were ticked). */

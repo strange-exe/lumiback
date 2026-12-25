@@ -1,6 +1,6 @@
 "use server";
 
-import { emailError } from "@/features/contacts/model";
+import { emailError, listOrNull } from "@/features/contacts/model";
 import type { Result } from "@/features/share/actions";
 import { ApiError, callBackend } from "@/lib/backend";
 import { MISSING_ITEM } from "@/lib/ids";
@@ -11,17 +11,17 @@ import type { Contacts } from "@/lib/types";
 /**
  * Does one write, then returns the lists fresh from GET /contacts: the invite's 202 body is not
  * read (callBackend gives undefined for 202 and 204), and every write can change both lists.
+ * `data` is null when the write worked but the lists couldn't load again.
  */
 async function writeThenList(
   path: string,
   method: "POST" | "DELETE",
   body?: unknown,
-): Promise<Result<Contacts>> {
+): Promise<Result<Contacts | null>> {
   const token = await accessToken();
   if (!token) return redirectToSignIn();
   try {
     await callBackend<void>(path, { method, token, body });
-    return { ok: true, data: await callBackend<Contacts>("/contacts", { token }) };
   } catch (error) {
     if (error instanceof ApiError) {
       if (error.status === 401) return redirectToSignIn();
@@ -29,21 +29,22 @@ async function writeThenList(
     }
     throw error;
   }
+  return { ok: true, data: await listOrNull(() => callBackend<Contacts>("/contacts", { token })) };
 }
 
-export async function inviteContact(email: string): Promise<Result<Contacts>> {
+export async function inviteContact(email: string): Promise<Result<Contacts | null>> {
   const problem = emailError(email);
   if (problem) return { ok: false, error: problem };
   return writeThenList("/contacts", "POST", { email: email.trim() });
 }
 
-export async function acceptContact(id: string): Promise<Result<Contacts>> {
+export async function acceptContact(id: string): Promise<Result<Contacts | null>> {
   if (!isUuid(id)) return { ok: false, error: MISSING_ITEM };
   return writeThenList(`/contacts/${id}/accept`, "POST");
 }
 
 /** Remove someone I invited, leave someone's list, or decline an invite: all the same route. */
-export async function removeContact(id: string): Promise<Result<Contacts>> {
+export async function removeContact(id: string): Promise<Result<Contacts | null>> {
   if (!isUuid(id)) return { ok: false, error: MISSING_ITEM };
   return writeThenList(`/contacts/${id}`, "DELETE");
 }

@@ -11,7 +11,8 @@ import { emailError, outgoingName, sections } from "@/features/contacts/model";
 import type { Result } from "@/features/share/actions";
 import type { Contacts } from "@/lib/types";
 
-type OnChange = (contacts: Contacts) => void;
+/** The lists after a write that worked; null when they couldn't load again. */
+type OnChange = (contacts: Contacts | null) => void;
 
 const SENT = "Invite saved. If they use Lumiback, they'll see it there.";
 
@@ -26,11 +27,11 @@ const BUTTON_REMOVE =
 function useWrite(onChange: OnChange): {
   busy: boolean;
   error: string | null;
-  run: (write: () => Promise<Result<Contacts>>) => void;
+  run: (write: () => Promise<Result<Contacts | null>>) => void;
 } {
   const [busy, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const run = (write: () => Promise<Result<Contacts>>): void => {
+  const run = (write: () => Promise<Result<Contacts | null>>): void => {
     setError(null);
     startTransition(async () => {
       const result = await write();
@@ -264,7 +265,7 @@ function LoadFailed(): ReactNode {
   const [retrying, startRetry] = useTransition();
   return (
     <section aria-labelledby="load-failed" className="flex flex-col gap-3">
-      <h2 id="load-failed" className="font-display text-xl text-ink">
+      <h2 id="load-failed" tabIndex={-1} className="font-display text-xl text-ink">
         Couldn&apos;t load your share contacts
       </h2>
       <button
@@ -288,6 +289,29 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
     setContacts(initial);
   }
   const lists = contacts ? sections(contacts) : null;
+  // A write that worked, even if the lists then couldn't load again.
+  const [wrote, setWrote] = useState(false);
+
+  // After a row's write works the row is gone, and focus would fall to the page. It moves to the
+  // row's section heading instead, or the next one when the section went with the row, or to
+  // "Couldn't load" when the lists didn't load again. An invite keeps focus in its form.
+  const [focusTo, setFocusTo] = useState<{ ids: string[] } | null>(null);
+  const changed =
+    (...headings: string[]): OnChange =>
+    (next) => {
+      if (headings.length > 0) setFocusTo({ ids: next ? headings : ["load-failed"] });
+      setWrote(true);
+      setContacts(next);
+    };
+  useEffect(() => {
+    for (const id of focusTo?.ids ?? []) {
+      const heading = document.getElementById(id);
+      if (heading) {
+        heading.focus();
+        return;
+      }
+    }
+  }, [focusTo]);
 
   return (
     <div className="flex flex-col gap-10">
@@ -306,15 +330,16 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
         </p>
       </div>
 
+      {/* Outside the lists, so "Invite saved" stays when the lists can't load after an invite. */}
+      {lists || wrote ? <InviteForm onChange={changed()} /> : null}
+
       {!lists ? (
         <LoadFailed />
       ) : (
         <>
-          <InviteForm onChange={setContacts} />
-
           {lists.invites.length > 0 && (
             <section aria-labelledby="invites-heading" className="flex flex-col gap-2">
-              <h2 id="invites-heading" className="font-display text-xl text-ink">
+              <h2 id="invites-heading" tabIndex={-1} className="font-display text-xl text-ink">
                 Invites for you
               </h2>
               <ul>
@@ -324,7 +349,7 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
                     id={c.id}
                     name={c.owner.name}
                     email={c.owner.email}
-                    onChange={setContacts}
+                    onChange={changed("invites-heading", "mine-heading")}
                   />
                 ))}
               </ul>
@@ -332,7 +357,7 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
           )}
 
           <section aria-labelledby="mine-heading" className="flex flex-col gap-2">
-            <h2 id="mine-heading" className="font-display text-xl text-ink">
+            <h2 id="mine-heading" tabIndex={-1} className="font-display text-xl text-ink">
               People you can share with
             </h2>
             {lists.mine.length === 0 ? (
@@ -349,7 +374,7 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
                       email={c.person.email}
                       line="Can be picked when you share"
                       confirm={`Remove ${name}? They lose access to any share you are running now. You can invite them again later.`}
-                      onChange={setContacts}
+                      onChange={changed("mine-heading")}
                     />
                   ) : (
                     <RemovableRow
@@ -358,7 +383,7 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
                       name={name}
                       line="Invite sent. Waiting for them to accept."
                       confirm={null}
-                      onChange={setContacts}
+                      onChange={changed("mine-heading")}
                     />
                   );
                 })}
@@ -367,7 +392,7 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
           </section>
 
           <section aria-labelledby="theirs-heading" className="flex flex-col gap-2">
-            <h2 id="theirs-heading" className="font-display text-xl text-ink">
+            <h2 id="theirs-heading" tabIndex={-1} className="font-display text-xl text-ink">
               People who can share with you
             </h2>
             {lists.theirs.length === 0 ? (
@@ -382,7 +407,7 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
                     email={c.owner.email}
                     line="Can share their location with you"
                     confirm={`Remove ${c.owner.name}? You stop following any share of theirs, and they can no longer pick you. They are not told.`}
-                    onChange={setContacts}
+                    onChange={changed("theirs-heading")}
                   />
                 ))}
               </ul>
