@@ -360,6 +360,40 @@ export interface ShareSession {
   viewers: Viewer[];
 }
 
+/** An account on either end of a share contact (the backend's `Person`; `Person` below is the
+ * office's view of an account). */
+export interface ContactPerson {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/** Someone I invited, so I can pick them when I share. `person` is null until they accept. */
+export interface OutgoingContact {
+  id: string;
+  /** The address first invited; an accepted contact shows `person.email` instead. */
+  email: string;
+  status: "pending" | "accepted";
+  person: ContactPerson | null;
+  created_at: string;
+  accepted_at: string | null;
+}
+
+/** Someone who invited me, so they can pick me when they share. */
+export interface IncomingContact {
+  id: string;
+  owner: ContactPerson;
+  status: "pending" | "accepted";
+  created_at: string;
+  accepted_at: string | null;
+}
+
+/** GET /contacts: both lists newest first. */
+export interface Contacts {
+  outgoing: OutgoingContact[];
+  incoming: IncomingContact[];
+}
+
 /** A session someone shared with me. */
 export interface Watching {
   id: string;
