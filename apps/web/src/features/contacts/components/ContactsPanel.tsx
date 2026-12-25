@@ -3,7 +3,7 @@
 import { CaretLeft } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 
 import { describedBy, Field } from "@/components/ui/Field";
 import { acceptContact, inviteContact, removeContact } from "@/features/contacts/actions";
@@ -191,6 +191,7 @@ function RemovableRow({
   const removeButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const backToRow = useRef(false);
+  const confirmId = useId();
 
   useEffect(() => {
     if (asking) confirmButton.current?.focus();
@@ -206,13 +207,17 @@ function RemovableRow({
     <li className="flex flex-col gap-2 border-t border-line py-3 first:border-t-0">
       {asking && confirm ? (
         <div className="flex flex-col gap-2">
-          <p className="text-ink">{confirm}</p>
+          <p id={confirmId} className="text-ink">
+            {confirm}
+          </p>
           <div className="flex flex-wrap justify-end gap-2">
             <button
               ref={confirmButton}
               type="button"
               disabled={busy}
               onClick={remove}
+              aria-label={`Remove ${name}`}
+              aria-describedby={confirmId}
               className="min-h-12 rounded-control bg-danger px-5 font-bold text-surface hover:brightness-110 disabled:opacity-60"
             >
               Remove
@@ -224,6 +229,7 @@ function RemovableRow({
                 backToRow.current = true;
                 setAsking(false);
               }}
+              aria-label={`Keep ${name}`}
               className={BUTTON_QUIET}
             >
               Keep

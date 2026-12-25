@@ -150,17 +150,17 @@ test.describe("share contacts", () => {
 
     // Remove asks first; Keep puts focus back on the row's button.
     const remove = mine.getByRole("button", { name: `Remove ${INVITEE}` });
+    const confirmText = `Remove ${INVITEE}? They lose access to any share you are running now. You can invite them again later.`;
     await remove.click();
-    await expect(
-      mine.getByText(
-        `Remove ${INVITEE}? They lose access to any share you are running now. You can invite them again later.`,
-      ),
-    ).toBeVisible();
-    await expect(mine.getByRole("button", { name: "Remove", exact: true })).toBeFocused();
-    await mine.getByRole("button", { name: "Keep" }).click();
+    await expect(mine.getByText(confirmText)).toBeVisible();
+    // Focus lands on the confirm button; it names the person and reads the sentence.
+    const confirmRemove = mine.getByRole("button", { name: `Remove ${INVITEE}`, exact: true });
+    await expect(confirmRemove).toBeFocused();
+    await expect(confirmRemove).toHaveAccessibleDescription(confirmText);
+    await mine.getByRole("button", { name: `Keep ${INVITEE}`, exact: true }).click();
     await expect(remove).toBeFocused();
     await remove.click();
-    await mine.getByRole("button", { name: "Remove", exact: true }).click();
+    await confirmRemove.click();
     await expect(mine.getByText(INVITEE)).toHaveCount(0);
     await expect(
       page.getByText("Nobody yet. Invite someone with their Lumiback email."),
