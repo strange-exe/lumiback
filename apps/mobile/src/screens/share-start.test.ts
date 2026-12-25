@@ -243,6 +243,24 @@ describe("Start card, Share with", () => {
     expect(ticked(tree, "Arjun Mehta")).toBe(false);
   });
 
+  it("drops the too-many message with the ticks when the tab comes back", async () => {
+    const many = Array.from({ length: 21 }, (_, i) => ({
+      id: `m${i}`,
+      email: `p${i}@geu.ac.in`,
+      status: "accepted" as const,
+      person: { id: `u-${i}`, name: `Person ${i}`, email: `p${i}@geu.ac.in` },
+      created_at: at,
+      accepted_at: at,
+    }));
+    serve({ contacts: () => Promise.resolve({ outgoing: many, incoming: [] }) });
+    const tree = await render();
+    for (let i = 0; i < 21; i++) await press(tree, `Person ${i}`);
+    expect(words(tree)).toContain("You can pick up to 20 people.");
+    await act(async () => refocus());
+    expect(ticked(tree, "Person 0")).toBe(false);
+    expect(words(tree)).not.toContain("You can pick up to 20 people.");
+  });
+
   it("keeps the ticks when the start fails for another reason, such as offline (spec 9.10)", async () => {
     const offline = "Can't reach Lumiback. Check your connection and try again.";
     serve({ start: () => Promise.reject(new ApiError(0, offline)) });

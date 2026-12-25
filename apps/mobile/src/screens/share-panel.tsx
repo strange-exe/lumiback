@@ -336,7 +336,11 @@ function ShareWith({
   onPick: (picked: string[]) => void;
 }): ReactNode {
   const c = useColors();
-  const [tooMany, setTooMany] = useState<string | null>(null);
+  // Kept with the ticks it was about: a refused tick leaves the ticks as they were, and any other
+  // set of ticks (cleared on focus, or after a start) hides it. Compared by content, since
+  // `picked` is a new array on every render.
+  const [refused, setRefused] = useState<{ error: string; picked: string } | null>(null);
+  const tooMany = refused && refused.picked === picked.join() ? refused.error : null;
   const manage = (label: string) => (
     <Press
       onPress={() => router.push("/profile/contacts")}
@@ -381,7 +385,7 @@ function ShareWith({
                 onPress={() => {
                   haptic.tap();
                   const next = togglePicked(picked, p.id);
-                  setTooMany(next.error);
+                  setRefused(next.error ? { error: next.error, picked: next.picked.join() } : null);
                   onPick(next.picked);
                 }}
               />
