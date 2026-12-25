@@ -375,6 +375,8 @@ export default function Scan(): ReactNode {
           <Press
             onPress={leaveScanner}
             accessibilityLabel="Close"
+            // A 44 dp circle; the touch area is 48 dp.
+            hitSlop={2}
             style={{
               width: 44,
               height: 44,
@@ -696,7 +698,7 @@ function CantScan({ out }: { out: boolean }): ReactNode {
       accessibilityLabel={
         out ? "Go to Today to tap I'm back without scanning" : "Log a trip without scanning"
       }
-      style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
+      style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}
     >
       <Text style={[type.label, { color: c.heroAccent }]}>
         {out ? "Can't scan? Tap I'm back instead" : "Can't scan? Log a trip instead"}

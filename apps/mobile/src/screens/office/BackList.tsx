@@ -92,7 +92,7 @@ function BackRow({
       <Press
         onPress={onCorrect}
         accessibilityLabel={`Correct ${o.name}'s outing`}
-        style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+        style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
       >
         <T tone="label" style={{ color: c.link }}>
           Correct

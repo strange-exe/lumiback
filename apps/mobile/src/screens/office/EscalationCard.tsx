@@ -127,7 +127,7 @@ export function EscalationCard({
                 accessibilityLabel={`Give back ${e.name}'s follow-up`}
                 busy={busy === "claim"}
                 busyLabel="Saving…"
-                style={{ minHeight: 44 }}
+                style={{ minHeight: 48 }}
                 onPress={() => void run("claim", () => office.release(e.id), "Given back")}
               />
             ) : null}

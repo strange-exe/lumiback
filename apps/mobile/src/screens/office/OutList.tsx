@@ -125,7 +125,7 @@ function OutRow({
         <Press
           onPress={onRecord}
           accessibilityLabel={`Record ${o.name}'s return`}
-          style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+          style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
         >
           <T tone="label" style={{ color: c.link }}>
             Record return
@@ -140,7 +140,7 @@ function OutRow({
               })
             }
             accessibilityLabel={`${o.name}'s history`}
-            style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+            style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
           >
             <T tone="label" style={{ color: c.link }}>
               History

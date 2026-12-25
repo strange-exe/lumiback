@@ -248,7 +248,7 @@ function DeviceRow({
             busyLabel="Signing out…"
             accessibilityLabel={`Sign out ${name}, signed in ${signedIn}`}
             onPress={() => (disabled ? undefined : onSignOut())}
-            style={{ alignSelf: "flex-start", minHeight: 44, marginTop: space(2) }}
+            style={{ alignSelf: "flex-start", minHeight: 48, marginTop: space(2) }}
           />
         ) : null}
       </View>

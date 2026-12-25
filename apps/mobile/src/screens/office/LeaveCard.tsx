@@ -214,7 +214,7 @@ function LinkPress({
     <Press
       onPress={onPress}
       accessibilityLabel={accessibilityLabel}
-      style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+      style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
     >
       <T tone="label" style={{ color: c.link }}>
         {label}

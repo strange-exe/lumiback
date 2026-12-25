@@ -384,7 +384,7 @@ function VersionLine(): ReactNode {
         <Press
           onPress={showUpdatePrompt}
           accessibilityLabel="Update available. Opens the update."
-          style={{ minHeight: 44, justifyContent: "center" }}
+          style={{ minHeight: 48, justifyContent: "center" }}
         >
           <Badge text={status} tone="accent" />
         </Press>

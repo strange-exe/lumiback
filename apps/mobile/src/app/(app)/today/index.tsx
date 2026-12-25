@@ -217,6 +217,8 @@ function Greeting({ name, role }: { name: string; role?: Role }): ReactNode {
       <Press
         onPress={() => router.navigate("/profile")}
         accessibilityLabel="Profile"
+        // A 44 dp circle; the touch area is 48 dp.
+        hitSlop={2}
         style={{
           width: 44,
           height: 44,
@@ -589,7 +591,7 @@ function AtHostel({
               label="Log a trip without scanning"
               variant="onBoardOutline"
               accessibilityLabel="Log a trip without scanning (self-reported)"
-              style={{ minHeight: 44 }}
+              style={{ minHeight: 48 }}
               onPress={() => {
                 haptic.tap();
                 setOpen(true);
@@ -867,7 +869,7 @@ function Out({
           accessibilityLabel="I'm back, without scanning (self-reported)"
           busy={busy === "return"}
           busyLabel="Marking…"
-          style={{ minHeight: 44 }}
+          style={{ minHeight: 48 }}
           onPress={() =>
             void act("return", async () => {
               await api("/outings/current/return", { method: "POST" });
@@ -887,7 +889,7 @@ function Out({
         <Press
           onPress={() => setFixing(true)}
           accessibilityLabel="Forgot to tap in? Tell the hostel office when you came back"
-          style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
+          style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}
         >
           <Text style={[type.label, { color: c.ink, textDecorationLine: "underline" }]}>
             Forgot to tap in?
@@ -1098,7 +1100,7 @@ function RulesCard({
             router.navigate("/profile/outing-details");
           }}
           accessibilityLabel="Choose your hostel so these are your hostel's times"
-          style={{ flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 }}
+          style={{ flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 48 }}
         >
           {/* Its own tone: a setup gap to close, not the accent's "go" and not an error. */}
           <Ionicons name="home-outline" size={18} color={c.warn} />

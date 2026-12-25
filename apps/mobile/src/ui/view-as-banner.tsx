@@ -79,7 +79,7 @@ function ViewAsBanner({ role }: { role: ViewAsRole }): ReactNode {
         accessibilityLabel={`Stop viewing as ${ROLE_LABEL[role]}`}
         accessibilityState={{ busy: stopping }}
         style={{
-          minHeight: 44,
+          minHeight: 48,
           minWidth: 64,
           paddingHorizontal: space(4),
           borderRadius: radius.control,

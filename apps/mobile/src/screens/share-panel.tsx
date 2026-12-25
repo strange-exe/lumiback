@@ -460,14 +460,14 @@ function Live({
                 variant="quiet"
                 accessibilityLabel={`Decline ${v.name}`}
                 busy={busy === `revoke-${v.id}`}
-                style={{ minHeight: 44, paddingHorizontal: space(3) }}
+                style={{ minHeight: 48, paddingHorizontal: space(3) }}
                 onPress={() => void revoke(v)}
               />
               <Button
                 label="Approve"
                 accessibilityLabel={`Approve ${v.name}`}
                 busy={busy === `approve-${v.id}`}
-                style={{ minHeight: 44, paddingHorizontal: space(4) }}
+                style={{ minHeight: 48, paddingHorizontal: space(4) }}
                 onPress={() =>
                   void run(`approve-${v.id}`, () =>
                     api(`/sessions/${share.id}/viewers/${v.id}/approve`, { method: "POST" }),
@@ -502,7 +502,7 @@ function Live({
                 variant="quiet"
                 accessibilityLabel={`Remove ${v.name}`}
                 busy={busy === `revoke-${v.id}`}
-                style={{ minHeight: 44, paddingHorizontal: space(3) }}
+                style={{ minHeight: 48, paddingHorizontal: space(3) }}
                 onPress={() => void revoke(v)}
               />
             </PersonRow>
