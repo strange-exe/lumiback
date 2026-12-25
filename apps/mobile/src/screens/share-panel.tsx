@@ -258,7 +258,7 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
   const facts: { icon: React.ComponentProps<typeof Ionicons>["name"]; text: string }[] = [
     {
       icon: "checkmark-circle-outline",
-      text: "You approve every person before they see anything. The hostel office can see your last position only if you're very late and don't answer.",
+      text: "Only people you choose can see you: contacts you tick here, or someone with a code whom you approve. The hostel office can see your last position only if you're very late and don't answer.",
     },
     { icon: "notifications-outline", text: "A notification stays on the whole time you share." },
     { icon: "time-outline", text: "It ends when time runs out, or after 15 quiet minutes." },
@@ -268,7 +268,7 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
     <>
       <Heading
         title="Share your way back"
-        lede="Send a code to a friend or family member so they can follow you home."
+        lede="Pick a share contact or send a code, so a friend or family member can follow you home."
       />
       <Card style={{ alignItems: "stretch", gap: space(5) }}>
         <View style={{ alignItems: "center" }}>

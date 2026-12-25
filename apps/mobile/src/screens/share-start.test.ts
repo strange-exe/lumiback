@@ -213,6 +213,18 @@ describe("Start card, Share with", () => {
     expect(starts()).toEqual([{ source: "app", duration_minutes: 120 }]);
   });
 
+  it("says who can see you: picked contacts or approved code holders", async () => {
+    serve();
+    const tree = await render();
+    expect(words(tree)).toContain(
+      "Pick a share contact or send a code, so a friend or family member can follow you home.",
+    );
+    expect(words(tree)).toContain(
+      "Only people you choose can see you: contacts you tick here, or someone with a code whom you approve. The hostel office can see your last position only if you're very late and don't answer.",
+    );
+    expect(words(tree)).not.toContain("You approve every person before they see anything.");
+  });
+
   it("sends the people ticked", async () => {
     serve();
     const tree = await render();
