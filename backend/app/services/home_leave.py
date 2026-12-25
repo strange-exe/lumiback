@@ -417,6 +417,16 @@ async def has_open(session: AsyncSession, student_id: uuid.UUID) -> bool:
     )
 
 
+async def any_for(session: AsyncSession, staff: Staff) -> bool:
+    """Whether any leave of the staff member's hostels exists, open or closed (a pure read):
+    the Leave page is the office's register of home leave, so it stays while there is one."""
+    return bool(
+        await session.scalar(
+            select(select(HomeLeave.id).where(staff.covers(HomeLeave.hostel_id)).exists())
+        )
+    )
+
+
 async def mine(
     session: AsyncSession, student_id: uuid.UUID
 ) -> tuple[tuple[HomeLeave, Outing | None] | None, list[tuple[HomeLeave, Outing | None]]]:

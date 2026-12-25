@@ -54,6 +54,7 @@ from app.services.account_links import has_password
 from app.services.audit_trail import AUDIT_TARGET_MAX, audit, shorten
 from app.services.audit_trail import fit_pair as fit_pair  # re-exported (accounts.py, tests)
 from app.services.gates import campus_settings, kiosk_health, leave_enabled, quiet_hours
+from app.services.home_leave import any_for as home_leave_any_for
 from app.services.home_leave import brief as home_leave_brief
 from app.services.outings import rules_in_use, status_of
 from app.services.rules import ist_date
@@ -310,7 +311,7 @@ async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
             )
         )
         or 0,
-        leave_enabled=await leave_enabled(session),
+        leave_enabled=await leave_enabled(session) or await home_leave_any_for(session, staff),
         # By the hostel the student booked from, like the office's leave lists.
         pending_leave=(
             await session.scalar(

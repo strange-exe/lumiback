@@ -253,6 +253,34 @@ def test_overview_reports_the_flag_and_leave_counts(client, db, admin):
     assert client.get("/admin/overview", headers=admin).json()["leave_enabled"] is True
 
 
+def test_overview_shows_leave_while_on_or_any_leave_is_on_record_in_scope(
+    client, db, admin, warden, head, hostels, anna
+):
+    """Off, the office keeps its Leave page while any leave of its hostels exists, open or
+    closed: the Leave page is the register of home leave."""
+    warden_b = signup(client, "warden.b@geu.ac.in", "Warden B")[1]
+    assert set_role(client, admin, "warden.b@geu.ac.in", "warden", [hostels["B"]]).is_success
+
+    def shown() -> dict:
+        people = {"A": warden, "B": warden_b, "head": head, "admin": admin}
+        return {
+            k: client.get("/admin/overview", headers=h).json()["leave_enabled"]
+            for k, h in people.items()
+        }
+
+    assert shown() == {"A": False, "B": False, "head": False, "admin": False}
+    leave_on(db)
+    assert shown() == {"A": True, "B": True, "head": True, "admin": True}
+    got = booked(client, anna)
+    leave_on(db, False)
+    assert shown() == {"A": True, "B": False, "head": True, "admin": True}
+    assert client.delete(f"/leave/{got['id']}", headers=anna).status_code == 204
+    assert shown() == {"A": True, "B": False, "head": True, "admin": True}  # on record
+    db.execute(text("DELETE FROM home_leaves"))
+    db.commit()
+    assert shown() == {"A": False, "B": False, "head": False, "admin": False}
+
+
 def test_only_booking_is_refused_while_flag_off(client, db, push, admin, warden, anna):
     """Off stops new bookings only: every other leave route answers as when on (here, with no
     leave at all, empty lists and "No such leave")."""

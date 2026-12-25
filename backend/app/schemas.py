@@ -909,8 +909,9 @@ class AdminOverview(BaseModel):
     open_escalations: int = 0  # late students who didn't answer, not yet handled
     corrections: int = 0  # students' correction asks plus unrecorded returns to fix
     open_help: int = 0  # students who pressed Help, not yet handled
-    # Home leave: switched on (the office's Leave section shows), requests waiting for a
-    # decision, and students away on leave and not yet due.
+    # Home leave: the office's Leave section shows (switched on, or any leave of the viewer's
+    # hostels on record, open or closed), requests waiting for a decision, and students away
+    # on leave and not yet due.
     leave_enabled: bool = False
     pending_leave: int = 0
     on_leave: int = 0
