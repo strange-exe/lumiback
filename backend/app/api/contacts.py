@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
@@ -24,6 +24,11 @@ router = APIRouter(prefix="/contacts", tags=["contacts"])
 
 INVITES_PER_USER = Limit(max_hits=20, window_seconds=3600)
 NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Contact not found")
+CONTACTS_MAX = 50  # rows I own, pending invites included
+CAP_REACHED = HTTPException(
+    status.HTTP_422_UNPROCESSABLE_CONTENT,
+    detail=f"You can have up to {CONTACTS_MAX} share contacts. Remove one to add another.",
+)
 
 
 def _outgoing(contact: Contact, person: User | None) -> OutgoingContact:
@@ -55,6 +60,11 @@ async def invite(
         )
     if email == me.email:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="You cannot add yourself")
+    owned = await session.scalar(select(func.count(Contact.id)).where(Contact.owner_id == me.id))
+    if (owned or 0) >= CONTACTS_MAX and not await session.scalar(
+        select(exists().where(Contact.owner_id == me.id, Contact.contact_email == email))
+    ):
+        raise CAP_REACHED
 
     await session.execute(
         insert(Contact)

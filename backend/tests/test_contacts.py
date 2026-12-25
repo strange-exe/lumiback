@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy import text
 
-from tests.helpers import register, signup
+from tests.helpers import befriend, register, signup
 
 
 def _strip_volatile(contact: dict) -> dict:
@@ -118,6 +118,43 @@ def test_removing_a_contact_revokes_their_live_access(client, db, who):
     gone = client.get(f"/sessions/{share['id']}", headers=arjun)
     assert (gone.status_code, gone.json()["detail"]) == (403, "Your access to this session ended")
     assert client.get("/sessions/watching", headers=arjun).json() == []
+
+
+CAP = "You can have up to 50 share contacts. Remove one to add another."
+
+
+def test_share_contacts_are_capped_at_50_counting_pending_invites(client, db):
+    riya_user, riya = signup(client, "riya@example.com")
+    _, arjun = signup(client, "arjun@example.com")
+    befriend(client, riya, "arjun@example.com", arjun)  # one accepted
+    db.execute(  # and 49 pending (past the hourly invite limit)
+        text(
+            "INSERT INTO contacts (owner_id, contact_email) "
+            "SELECT :r, 'p' || n || '@example.com' FROM generate_series(1, 49) AS n"
+        ),
+        {"r": riya_user["id"]},
+    )
+    db.commit()
+
+    r = client.post("/contacts", json={"email": "one-more@example.com"}, headers=riya)
+    assert (r.status_code, r.json()) == (422, {"detail": CAP})
+    # Checked after the domain and self checks.
+    r = client.post("/contacts", json={"email": "riya@example.com"}, headers=riya)
+    assert r.json() == {"detail": "You cannot add yourself"}
+    # An address already on the list is still fine at the cap.
+    for email in ("P7@example.com", "arjun@example.com"):
+        assert client.post("/contacts", json={"email": email}, headers=riya).status_code == 202
+    count = "SELECT count(*) FROM contacts WHERE owner_id = :r"
+    assert db.execute(text(count), {"r": riya_user["id"]}).scalar_one() == 50
+
+    pending = next(
+        c
+        for c in client.get("/contacts", headers=riya).json()["outgoing"]
+        if c["email"] == "p1@example.com"
+    )
+    assert client.delete(f"/contacts/{pending['id']}", headers=riya).status_code == 204
+    r = client.post("/contacts", json={"email": "one-more@example.com"}, headers=riya)
+    assert r.status_code == 202
 
 
 def test_invites_are_rate_limited(client):
