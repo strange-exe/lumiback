@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.27.0",
+    "date": "2026-12-25",
+    "kind": "feature",
+    "title": "Share contacts",
+    "summary": "You can now keep a short list of share contacts in Profile and tick them when you start a share, so they can follow you without a code.",
+    "points": [
+      "In Profile, Share contacts, invite someone with their Lumiback email. When they accept, you can pick them when you share. Accepting an invite does not share your location with the person who sent it.",
+      "When you start a share on Live, tick the share contacts who can follow you this time. Nobody is ticked until you choose. Anyone else still needs a code and your approval.",
+      "A share contact you pick gets a notification when your first location arrives. Remove a share contact at any time and they lose access to your share at once.",
+      "On the website, Share contacts is on the Share page."
+    ]
+  },
+  {
     "version": "1.26.2",
     "date": "2026-12-25",
     "kind": "fix",
