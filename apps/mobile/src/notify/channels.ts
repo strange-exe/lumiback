@@ -6,6 +6,7 @@ import {
   APP_UPDATE_CATEGORY,
   APP_UPDATES_CHANNEL,
   BOARD_CHANNEL,
+  channelCopy,
   LATE_CHECK_ACTIONS,
   LATE_CHECK_CATEGORY,
   SAFETY_CHANNEL,
@@ -34,18 +35,8 @@ export function ensureChannels(): Promise<void> {
       description: "Someone asked to see your live location.",
       importance: Notifications.AndroidImportance.HIGH,
     });
-    await Notifications.setNotificationChannelAsync(CHANNELS.reminders, {
-      name: "Return reminders",
-      description: "Before and when you're due back from an outing.",
-      importance: Notifications.AndroidImportance.HIGH,
-    });
-    await Notifications.setNotificationChannelAsync(CHANNELS.status, {
-      // Same id as before: Android keeps the student's settings and updates the name.
-      name: "Sharing and requests",
-      description:
-        "When a live share ends on its own, and when the hostel office decides your outing request.",
-      importance: Notifications.AndroidImportance.DEFAULT,
-    });
+    // Without home leave in their words: syncLeaveChannels adds it where leave is switched on.
+    await setLeaveChannels(false);
     // New: Android sets a channel's importance once, when it's created. Default (sound, no
     // pop-up), and people can turn it off in Android's settings for Lumiback.
     await Notifications.setNotificationChannelAsync(APP_UPDATES_CHANNEL, {
@@ -76,6 +67,41 @@ export function ensureChannels(): Promise<void> {
     throw error;
   });
   return channels;
+}
+
+/** The two channels that also carry home leave messages, described with or without it. */
+async function setLeaveChannels(leave: boolean): Promise<void> {
+  const copy = channelCopy(leave);
+  await Notifications.setNotificationChannelAsync(CHANNELS.reminders, {
+    name: "Return reminders",
+    description: copy.reminders,
+    importance: Notifications.AndroidImportance.HIGH,
+  });
+  await Notifications.setNotificationChannelAsync(CHANNELS.status, {
+    // Same id as before: Android keeps the student's settings and updates the name.
+    name: "Sharing and requests",
+    description: copy.status,
+    importance: Notifications.AndroidImportance.DEFAULT,
+  });
+}
+
+/** What the two channels say now: ensureChannels makes them without home leave. */
+let leaveDescribed = false;
+
+/**
+ * Make Android's descriptions of those two channels match whether the campus has home leave
+ * switched on (GET /campus, when Today loads). Same ids, so Android keeps the student's
+ * settings and updates only the words. Never rejects: the words are a help, nothing more.
+ */
+export async function syncLeaveChannels(leave: boolean): Promise<void> {
+  if (Platform.OS !== "android" || leave === leaveDescribed) return;
+  try {
+    await ensureChannels();
+    await setLeaveChannels(leave);
+    leaveDescribed = leave;
+  } catch {
+    // Tried again the next time Today loads.
+  }
 }
 
 let categories: Promise<void> | null = null;

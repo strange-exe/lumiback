@@ -14,6 +14,12 @@ jest.mock("expo-router", () => {
   return { useFocusEffect: (effect: () => void) => useEffect(effect, [effect]) };
 });
 jest.mock("@/lib/auth", () => ({ useAuth: () => ({ user: { role: "student" } }) }));
+// GET /campus says whether home leave is switched on. Off unless a test says otherwise.
+const mockApi = jest.fn<Promise<unknown>, [string]>(async () => ({ today: null }));
+jest.mock("@/lib/api", () => ({
+  ...jest.requireActual("@/lib/api"),
+  api: (path: string) => mockApi(path),
+}));
 jest.mock("@/notify/push", () => ({ registerPush: jest.fn(async () => undefined) }));
 jest.mock("@/notify/notify", () => ({ allowNotifications: jest.fn() }));
 jest.mock("@/ui/haptics", () => ({ haptic: { tap: jest.fn() } }));
@@ -89,5 +95,50 @@ describe("notification switches", () => {
     const switches = root.findAllByType(Switch);
     expect(switches.length).toBeGreaterThan(0);
     for (const s of switches) expect(hidden(s)).toBe(true);
+  });
+});
+
+describe("home leave in the switch descriptions", () => {
+  const labels = async (): Promise<string[]> => {
+    await act(async () => {
+      tree = create(createElement(NotificationSettings));
+    });
+    return stops(tree!.root)
+      .filter((n) => n.props.accessibilityRole === "switch")
+      .map((n) => String(n.props.accessibilityLabel));
+  };
+
+  it("isn't mentioned while the campus has home leave switched off", async () => {
+    mockApi.mockResolvedValue({ today: null, leave_enabled: false });
+    const all = await labels();
+    expect(all).toHaveLength(4);
+    expect(all.join(" ")).not.toMatch(/leave/i);
+    expect(all).toContain(
+      "Sharing and requests, When a live share ends on its own, and when the hostel office decides your outing request.",
+    );
+  });
+
+  it("isn't mentioned by an older server, or when the campus can't be read", async () => {
+    mockApi.mockResolvedValue({ today: null });
+    expect((await labels()).join(" ")).not.toMatch(/leave/i);
+    act(() => tree!.unmount());
+    mockApi.mockRejectedValue(new Error("offline"));
+    expect((await labels()).join(" ")).not.toMatch(/leave/i);
+  });
+
+  it("is named on the two switches that carry its messages once it's switched on", async () => {
+    mockApi.mockResolvedValue({ today: null, leave_enabled: true });
+    const all = await labels();
+    expect(mockApi).toHaveBeenCalledWith("/campus");
+    expect(all.filter((l) => /home leave/.test(l)).map((l) => l.split(",")[0])).toEqual([
+      "Return reminders",
+      "Sharing and requests",
+    ]);
+    expect(all).toContain(
+      "Return reminders, 10 minutes before you're due back, and when you're due. The \"are you OK?\" alert when you're 30 minutes late always comes through. Also the reminder on the morning your home leave ends.",
+    );
+    expect(all).toContain(
+      "Sharing and requests, When a live share ends on its own, and when the hostel office decides your outing request. Also news about your home leave, such as a decision or changed dates.",
+    );
   });
 });

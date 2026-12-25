@@ -55,6 +55,7 @@ import { loadTodayCache, saveTodayCache } from "@/lib/today-cache-store";
 import { useData } from "@/lib/use-data";
 import { useNow } from "@/lib/use-now";
 import { sentence } from "@/lib/words";
+import { syncLeaveChannels } from "@/notify/channels";
 import {
   allowNotifications,
   dismissStaleBoardNotifications,
@@ -292,6 +293,8 @@ function StudentToday(): ReactNode {
     // Every load (focus, refresh, after an action) re-aligns the reminders, even for an
     // outing changed on the web or one that just ended.
     void syncReturnReminders(outing?.expected_return_at ?? null, Boolean(outing?.home_leave));
+    // Android's channel descriptions name home leave only where the campus has it switched on.
+    if (campus) void syncLeaveChannels(campus.leave_enabled === true);
     if (cache && userId) void saveTodayCache(todaySnapshot(userId, outing, Date.now()), session);
     // The trip in progress is already the status card; Recent lists finished ones.
     const recent = page ? page.items.filter((o) => o.status === "returned").slice(0, 3) : null;

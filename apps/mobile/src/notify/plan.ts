@@ -64,6 +64,25 @@ export function returnReminders(
   return all.filter((r) => r.at.getTime() > now + 5_000);
 }
 
+/**
+ * Android's descriptions of the two channels that also carry home leave messages (the morning
+ * "Home leave ends today" on return-reminders; decisions and changed dates on share-status,
+ * backend/app/services/alerts.py). Leave is named only when the campus has it switched on.
+ */
+export function channelCopy(leave: boolean): { reminders: string; status: string } {
+  return leave
+    ? {
+        reminders: "Before and when you're due back from an outing or home leave.",
+        status:
+          "When a live share ends on its own, when the hostel office decides your outing request, and news about your home leave.",
+      }
+    : {
+        reminders: "Before and when you're due back from an outing.",
+        status:
+          "When a live share ends on its own, and when the hostel office decides your outing request.",
+      };
+}
+
 /** Pending viewers we have not told the sharer about yet. */
 export function newRequests<V extends { id: string; status: string }>(
   viewers: V[],
