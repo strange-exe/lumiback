@@ -128,6 +128,18 @@ export function leavePhaseLabel(leave: Pick<LeaveOut, "status" | "phase">): stri
   }
 }
 
+/** What a leave form shows when an admin switched leave off after its page was loaded. */
+export const LEAVE_OFF = "Home leave is switched off right now.";
+
+/**
+ * Whether an API refusal means leave is switched off: every leave route answers 404 "Not Found"
+ * then (backend/app/api/deps.py leave_on). A leave that doesn't exist is a 404 in other words
+ * ("No such leave"), and keeps them.
+ */
+export function leaveSwitchedOff(status: number, detail: string): boolean {
+  return status === 404 && detail === "Not Found";
+}
+
 export const LEAVE_VIEWS: readonly { value: LeaveView; label: string }[] = [
   { value: "waiting", label: "Waiting" },
   { value: "booked", label: "Booked" },

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { pathId } from "@/features/admin/form";
 import { istToday } from "@/features/admin/format";
-import { bookingDays } from "@/features/home-leave/limits";
+import { bookingDays, LEAVE_OFF, leaveSwitchedOff } from "@/features/home-leave/limits";
 import { ApiError, callBackend } from "@/lib/backend";
 import { requestKeyFrom } from "@/lib/request-key";
 import { accessToken, redirectToSignIn } from "@/lib/session";
@@ -33,6 +33,11 @@ async function run(
   } catch (error) {
     if (error instanceof ApiError) {
       if (error.status === 401) return redirectToSignIn();
+      if (leaveSwitchedOff(error.status, error.detail)) {
+        // An admin switched leave off after this page loaded: read Today again without it.
+        revalidatePath("/", "layout");
+        return { error: LEAVE_OFF, fields };
+      }
       return { error: error.detail, fields };
     }
     throw error;

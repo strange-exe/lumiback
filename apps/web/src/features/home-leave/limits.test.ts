@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { MISSING_ITEM } from "../../lib/ids.ts";
 import type { LeaveOut } from "../../lib/types.ts";
 import {
   addDays,
   bookingDays,
   canStartNow,
   endDayError,
+  LEAVE_OFF,
   leavePhaseLabel,
+  leaveSwitchedOff,
   leaveView,
   nightsText,
   startBounds,
@@ -122,4 +125,15 @@ test("the office's Leave page shows waiting unless the address names another vie
   assert.equal(leaveView("booked"), "booked");
   assert.equal(leaveView("everything"), "waiting");
   assert.equal(leaveView(["away", "past"]), "waiting");
+});
+
+test("only the switched-off answer counts as leave being off, never a missing leave", () => {
+  // backend/app/api/deps.py leave_on: every leave route answers this while the switch is off.
+  assert.equal(leaveSwitchedOff(404, "Not Found"), true);
+  // backend/app/api/home_leave.py NOT_FOUND, and a form id that isn't a UUID (lib/ids.ts).
+  assert.equal(leaveSwitchedOff(404, "No such leave"), false);
+  assert.equal(leaveSwitchedOff(404, MISSING_ITEM), false);
+  assert.equal(leaveSwitchedOff(403, "Not Found"), false);
+  assert.equal(leaveSwitchedOff(409, "You already have a leave booked"), false);
+  assert.equal(LEAVE_OFF, "Home leave is switched off right now.");
 });
