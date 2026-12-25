@@ -362,6 +362,41 @@ export interface Watching {
   original_due_at?: string | null;
 }
 
+// ---------- share contacts ----------
+
+/** Another Lumiback account, as a share contact shows it. */
+export interface Person {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/** Someone I invited, so I can pick them when I share. `person` is null until they accept. */
+export interface OutgoingContact {
+  id: string;
+  /** The address first invited (an accepted row shows `person.email`). */
+  email: string;
+  status: "pending" | "accepted";
+  person: Person | null;
+  created_at: string;
+  accepted_at: string | null;
+}
+
+/** Someone who invited me, so they can pick me when they share. */
+export interface IncomingContact {
+  id: string;
+  owner: Person;
+  status: "pending" | "accepted";
+  created_at: string;
+  accepted_at: string | null;
+}
+
+/** GET /contacts: both lists newest first. */
+export interface Contacts {
+  outgoing: OutgoingContact[];
+  incoming: IncomingContact[];
+}
+
 export interface LiveLocation {
   lat: number;
   lng: number;

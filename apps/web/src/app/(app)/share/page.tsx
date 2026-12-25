@@ -1,11 +1,15 @@
+import { CaretRight } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { contactsApi } from "@/features/contacts/api";
+import { summary } from "@/features/contacts/model";
 import { dueLine } from "@/features/outings/running-late";
 import { formatTime } from "@/features/outings/time";
 import { shareApi } from "@/features/share/api";
 import { SharePanel } from "@/features/share/components/SharePanel";
+import { ApiError } from "@/lib/backend";
 import { requireUser } from "@/lib/session";
 import type { Watching } from "@/lib/types";
 
@@ -19,11 +23,29 @@ function DueBack({ share }: { share: Watching }): ReactNode {
 
 export default async function SharePage(): Promise<ReactNode> {
   const { token } = await requireUser();
-  const watching = await shareApi.watching(token);
+  // A failed contacts load must not break the page: the link row then shows no count.
+  const [watching, contacts] = await Promise.all([
+    shareApi.watching(token),
+    contactsApi.list(token).catch((error: unknown) => {
+      if (error instanceof ApiError) return null;
+      throw error;
+    }),
+  ]);
 
   return (
     <div className="flex flex-col gap-10">
       <SharePanel />
+
+      <Link
+        href="/share/contacts"
+        className="flex min-h-14 items-center justify-between gap-3 rounded-sheet border border-line bg-surface px-5 py-3 hover:bg-accent-soft"
+      >
+        <span className="flex flex-col">
+          <span className="font-bold text-accent">Share contacts</span>
+          {contacts ? <span className="text-sm text-muted">{summary(contacts)}</span> : null}
+        </span>
+        <CaretRight size={18} weight="bold" aria-hidden="true" className="shrink-0 text-muted" />
+      </Link>
 
       <section aria-labelledby="shared-with-you" className="flex flex-col gap-2">
         <h2 id="shared-with-you" className="font-display text-xl text-ink">
