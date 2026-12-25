@@ -220,6 +220,13 @@ describe("notificationRoute", () => {
     expect(notificationRoute({ url: "/office/nowhere" })).toBe("/today");
   });
 
+  it("opens Share contacts for a share contact invite, and nothing near it", () => {
+    expect(notificationRoute({ url: "/profile/contacts" })).toBe("/profile/contacts");
+    for (const url of ["/profile/contacts/", "/profile/contacts?x=1", "/profile/contact"]) {
+      expect(notificationRoute({ url })).toBe("/today");
+    }
+  });
+
   it("opens the corrections queue for staff and History for the student", () => {
     expect(notificationRoute({ url: "/office/corrections" })).toBe("/office/corrections");
     expect(notificationRoute({ url: "/history" })).toBe("/history");

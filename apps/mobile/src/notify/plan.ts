@@ -155,13 +155,15 @@ export const SIGNED_OUT_SHARING = {
 } as const;
 
 /** Screens a tapped notification can open. "/live?view=follow": the push telling a follower
- * they were approved opens the Follow view, where the share they follow is listed. */
+ * they were approved opens the Follow view, where the share they follow is listed.
+ * "/profile/contacts": a share contact invite opens Share contacts, to accept or decline. */
 export type NotificationRoute =
   | "/live"
   | "/live?view=follow"
   | "/today"
   | "/today/board"
   | "/history"
+  | "/profile/contacts"
   | "/office/requests"
   | "/office/escalations"
   | "/office/out"
@@ -174,6 +176,7 @@ const ROUTES: readonly string[] = [
   "/today",
   "/today/board",
   "/history",
+  "/profile/contacts",
   "/office/requests",
   "/office/escalations",
   "/office/out",
