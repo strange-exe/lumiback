@@ -1558,6 +1558,26 @@ def test_leave_rows_carry_their_outing_as_a_register_row(
     assert decide(client, warden, other["id"]).json()["outing"] is None
 
 
+def test_leave_views_filter_by_hostel(client, db, on, head, warden, anna, bina, hostels):
+    a, b = booked(client, anna), booked(client, bina)
+
+    def ids(headers, **params) -> list[str] | int:
+        r = client.get("/admin/leave", params=params, headers=headers)
+        return [x["id"] for x in r.json()] if r.status_code == 200 else r.status_code
+
+    assert sorted(ids(head)) == sorted([a["id"], b["id"]])
+    assert ids(head, hostel_id=hostels["A"]) == [a["id"]]
+    assert ids(head, hostel_id=hostels["B"], view="waiting") == [b["id"]]
+    assert ids(head, hostel_id=hostels["B"], view="booked") == []
+    assert ids(warden, hostel_id=hostels["A"]) == [a["id"]]
+    r = client.get("/admin/leave", params={"hostel_id": hostels["B"]}, headers=warden)
+    assert (r.status_code, r.json()) == (404, {"detail": "Not found"})
+    assert ids(warden, hostel_id=str(uuid.uuid4())) == 404
+    # Staff of every hostel: an unknown id matches nothing (api/admin.own_hostel, as the
+    # Register).
+    assert ids(head, hostel_id=str(uuid.uuid4())) == []
+
+
 def test_register_csv_leaves_out_home_leave(client, db, on, admin, warden, anna, bina):
     got = approved(client, warden, anna)
     start(client, anna, got["id"])

@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.admin import own_hostel
 from app.api.deps import (
     CurrentUser,
     IdempotencyKey,
@@ -319,11 +320,15 @@ async def leave_rows(
 
 @office.get("")
 async def list_leave(
-    staff_: StaffUser, session: SessionDep, view: svc.View = "waiting"
+    staff_: StaffUser,
+    session: SessionDep,
+    view: svc.View = "waiting",
+    hostel_id: uuid.UUID | None = None,
 ) -> list[AdminLeaveOut]:
     """One view of the office's leaves: waiting (oldest first), booked, away (overdue first)
-    or past (newest first)."""
-    rows = await svc.queue(session, staff_, view)
+    or past (newest first; older phone builds: new clients page GET /past). `hostel_id`: one
+    of the office's hostels (the one booked from)."""
+    rows = await svc.queue(session, staff_, view, own_hostel(staff_, hostel_id))
     return await leave_rows(session, rows, datetime.now(UTC))
 
 

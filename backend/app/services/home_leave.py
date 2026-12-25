@@ -620,20 +620,32 @@ def _in_view(view: View) -> tuple[ColumnElement[bool], tuple]:
     return HomeLeave.closed_at.is_not(None), (HomeLeave.closed_at.desc(),)
 
 
-async def queue(
-    session: AsyncSession, staff: Staff, view: View
-) -> list[tuple[HomeLeave, User | None, Outing | None]]:
-    """One view of the office's leaves (a warden: their hostels only), at most LISTED rows.
-    waiting: oldest first; booked: by start day; away: the earliest due (overdue) first;
-    past: closed, newest first."""
-    where, order = _in_view(view)
-    rows = await session.execute(
+def _office_rows():
+    return (
         select(HomeLeave, User, Outing)
         .outerjoin(User, User.id == HomeLeave.student_id)
         .outerjoin(Outing, Outing.home_leave_id == HomeLeave.id)
-        .where(staff.covers(HomeLeave.hostel_id), where)
-        .order_by(*order)
-        .limit(LISTED)
+    )
+
+
+def _in_scope(staff: Staff, hostel_id: uuid.UUID | None) -> list[ColumnElement[bool]]:
+    """The office's leaves (by the hostel booked from), optionally one of its hostels (checked
+    by the caller)."""
+    where = [staff.covers(HomeLeave.hostel_id)]
+    if hostel_id is not None:
+        where.append(HomeLeave.hostel_id == hostel_id)
+    return where
+
+
+async def queue(
+    session: AsyncSession, staff: Staff, view: View, hostel_id: uuid.UUID | None = None
+) -> list[tuple[HomeLeave, User | None, Outing | None]]:
+    """One view of the office's leaves (a warden: their hostels only; `hostel_id`: one of
+    them), at most LISTED rows. waiting: oldest first; booked: by start day; away: the
+    earliest due (overdue) first; past: closed, newest first."""
+    where, order = _in_view(view)
+    rows = await session.execute(
+        _office_rows().where(*_in_scope(staff, hostel_id), where).order_by(*order).limit(LISTED)
     )
     return [tuple(r) for r in rows]
 
