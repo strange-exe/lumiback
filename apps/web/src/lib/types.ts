@@ -693,6 +693,8 @@ export interface Escalation {
   purpose: string | null;
   left_at: string;
   expected_return_at: string;
+  /** Late back from home leave, not from an outing (absent from an older API). */
+  home_leave?: boolean;
   /** IST; set once the student is back, even while the escalation is still open. */
   returned_at?: string | null;
   late_minutes: number;
