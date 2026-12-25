@@ -38,7 +38,10 @@ export function correctionText(correction: Correction, leftAt: string): Correcti
   };
 }
 
-/** "leave": home leave, shown as a tab only while leave is switched on (the page decides). */
+/**
+ * "leave": home leave, shown as a tab while the Leave section shows or the student has leave on
+ * record (the page decides).
+ */
 export const RECORD_TABS = ["outings", "requests", "leave", "scans"] as const;
 export type RecordTab = (typeof RECORD_TABS)[number];
 

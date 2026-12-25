@@ -52,7 +52,7 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
     rememberedFilters().then((kept) => resolveFilters("register", params, kept)),
     adminApi.myHostels(token),
   ]);
-  // Read first (cached for the layout's counts too): whether home leave is switched on.
+  // Read first (cached for the layout's counts too): whether the Leave section shows.
   const overview = await adminApi.overview(token);
   const leaveOn = Boolean(overview.leave_enabled);
   const states = STATES.filter((s) => leaveOn || s.value !== "leave");

@@ -151,7 +151,7 @@ export const adminApi = {
     return callBackend<RecordLeavePage>(recordPath(id, "leave", before), { token });
   },
 
-  /** One view of the office's home leave (a 404 while leave is switched off). */
+  /** One view of the office's home leave (readable with leave switched off). */
   leave(token: string, view: LeaveView): Promise<AdminLeave[]> {
     const query = new URLSearchParams({ view });
     return callBackend<AdminLeave[]>(`/admin/leave?${query.toString()}`, { token });

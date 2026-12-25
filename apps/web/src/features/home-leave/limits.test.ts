@@ -11,6 +11,7 @@ import {
   LEAVE_LISTED,
   LEAVE_OFF,
   leaveCutNotice,
+  leavePanelView,
   leavePhaseLabel,
   leaveSwitchedOff,
   leaveView,
@@ -183,13 +184,33 @@ test("a leave under way with no outing to record a return on is missing its retu
   assert.equal(returnFormMissing(leave({ status: "cancelled", phase: null }), null), false);
 });
 
-test("only the switched-off answer counts as leave being off, never a missing leave", () => {
-  // backend/app/api/deps.py leave_on: every leave route answers this while the switch is off.
-  assert.equal(leaveSwitchedOff(404, "Not Found"), true);
+test("only the refused booking counts as leave being off, never a missing leave", () => {
+  // backend/app/api/home_leave.py book_leave: only POST /leave is refused while the switch is off.
+  assert.equal(leaveSwitchedOff(409, LEAVE_OFF), true);
+  assert.equal(LEAVE_OFF, "Home leave is switched off right now.");
+  // No leave route answers the old bare 404 any more.
+  assert.equal(leaveSwitchedOff(404, "Not Found"), false);
   // backend/app/api/home_leave.py NOT_FOUND, and a form id that isn't a UUID (lib/ids.ts).
   assert.equal(leaveSwitchedOff(404, "No such leave"), false);
   assert.equal(leaveSwitchedOff(404, MISSING_ITEM), false);
-  assert.equal(leaveSwitchedOff(403, "Not Found"), false);
+  assert.equal(leaveSwitchedOff(409, "This leave has already started or closed."), false);
   assert.equal(leaveSwitchedOff(409, "You already have a leave booked"), false);
-  assert.equal(LEAVE_OFF, "Home leave is switched off right now.");
+});
+
+test("the leave panel offers booking only while bookings are taken", () => {
+  const waiting = leave({ status: "pending", phase: null, decided_at: null });
+  // An open leave shows whether or not new bookings are taken.
+  assert.equal(leavePanelView({ open: waiting, past: [] }, false, false), "waiting");
+  assert.equal(leavePanelView({ open: waiting, past: [] }, true, false), "waiting");
+  assert.equal(leavePanelView({ open: leave(), past: [] }, false, false), "booked");
+  // Under way: Today shows the outing instead.
+  assert.equal(leavePanelView({ open: leave({ phase: "away" }), past: [] }, true, false), null);
+  // No open leave: the form only while booking is open.
+  const declined = leave({ status: "declined", phase: null });
+  assert.equal(leavePanelView({ open: null, past: [declined] }, false, false), null);
+  assert.equal(leavePanelView({ open: null, past: [] }, false, false), null);
+  assert.equal(leavePanelView({ open: null, past: [] }, true, false), "book");
+  // Out on an outing: never the form, but an open leave still shows.
+  assert.equal(leavePanelView({ open: null, past: [] }, true, true), null);
+  assert.equal(leavePanelView({ open: waiting, past: [] }, false, true), "waiting");
 });

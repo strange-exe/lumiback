@@ -93,8 +93,8 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
             Let students book home leave
           </label>
           <p id="leave-hint" className="text-sm text-muted">
-            1 to 15 nights, approved by wardens on the Leave page. Off stops bookings and decisions,
-            not returns.
+            1 to 15 nights, approved by wardens on the Leave page. Off stops new bookings. Leave
+            already booked or waiting stays until it ends.
           </p>
         </fieldset>
       ) : null}

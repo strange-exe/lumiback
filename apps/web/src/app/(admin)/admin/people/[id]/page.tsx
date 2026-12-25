@@ -96,9 +96,11 @@ export default async function StudentRecordPage({
     orNotFound(readTab(token, id, tab, before)),
     adminApi.overview(token).catch(() => null),
   ]);
-  // The Home leave tab shows while leave is switched on (or when the address asks for it: a
-  // past leave stays readable after leave is switched off).
-  const tabs = RECORD_TABS.filter((t) => t !== "leave" || overview?.leave_enabled || tab === t);
+  // The Home leave tab shows while the office's Leave section does, for any student with leave
+  // on record (it stays readable after leave is switched off), or when the address asks for it.
+  const tabs = RECORD_TABS.filter(
+    (t) => t !== "leave" || overview?.leave_enabled || (record.leaves ?? 0) > 0 || tab === t,
+  );
   const { student } = record;
   const status = STATUS[student.status];
   const older =

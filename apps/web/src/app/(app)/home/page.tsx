@@ -66,9 +66,10 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
 
   if (outing) {
     // Out on an ordinary outing: a leave that is waiting or approved still shows below, to read
-    // and to cancel. Read only while leave is switched on, as on the in view below, so a campus
-    // without home leave never hears that it failed to load. Null while leave is off (or the
-    // campus couldn't be read), or when this outing is the leave; undefined: it couldn't be loaded.
+    // and to cancel. Read only while campus.leave_enabled (switched on, or this student has an
+    // open leave), as on the in view below, so a campus without home leave never hears that it
+    // failed to load. Null without it (or when the campus couldn't be read), or when this outing
+    // is the leave; undefined: it couldn't be loaded.
     const leaveRead = outing.home_leave
       ? null
       : outingsApi
@@ -86,7 +87,9 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
         {leave === undefined ? (
           <Notice tone="danger">Couldn&apos;t load your home leave. Reload to try again.</Notice>
         ) : null}
-        {leave ? <LeavePanel leave={leave} profile={null} today={istToday()} out /> : null}
+        {leave ? (
+          <LeavePanel leave={leave} profile={null} today={istToday()} booking={false} out />
+        ) : null}
         {board}
       </div>
     );
@@ -102,8 +105,8 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
   const formNeeded = Boolean(rules?.needs_form) && !free && closed !== "after";
   // undefined: the request couldn't be loaded (null: there is none today).
   // The profile also says whether safe return can be offered at check-out.
-  // Home leave only while it's switched on (its routes are a 404 otherwise); undefined: it
-  // couldn't be loaded.
+  // Home leave only while campus.leave_enabled (switched on, or this student has an open
+  // leave); the form only while campus.leave_booking. Undefined: it couldn't be loaded.
   const [request, profile, leave] = await Promise.all([
     formNeeded ? outingsApi.request(token).catch(() => undefined) : null,
     outingsApi.profile(token).catch(() => null),
@@ -179,7 +182,14 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
         {leave === undefined ? (
           <Notice tone="danger">Couldn&apos;t load your home leave. Reload to try again.</Notice>
         ) : null}
-        {leave ? <LeavePanel leave={leave} profile={profile} today={istToday(now)} /> : null}
+        {leave ? (
+          <LeavePanel
+            leave={leave}
+            profile={profile}
+            today={istToday(now)}
+            booking={campus?.leave_booking ?? campus?.leave_enabled ?? false}
+          />
+        ) : null}
       </section>
       {board}
     </div>

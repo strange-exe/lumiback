@@ -140,16 +140,34 @@ export function leavePhaseLabel(leave: Pick<LeaveOut, "status" | "phase">): stri
   }
 }
 
-/** What a leave form shows when an admin switched leave off after its page was loaded. */
+/**
+ * What Today's leave area shows: the open leave ("waiting", or "booked" and not started), the
+ * booking form ("book"), or nothing. An open leave shows whether or not bookings are taken; the
+ * form only while `booking` (campus.leave_booking). Under way, Today shows the outing instead.
+ * `out`: the student is out on an ordinary outing, so never the form.
+ */
+export function leavePanelView(
+  leave: LeaveList,
+  booking: boolean,
+  out: boolean,
+): "waiting" | "booked" | "book" | null {
+  if (out && !leaveWhileOut(leave)) return null;
+  const open = leave.open;
+  if (open?.status === "pending") return "waiting";
+  if (open?.status === "approved" && open.phase === "booked") return "booked";
+  if (open) return null;
+  return booking ? "book" : null;
+}
+
+/** The API's refusal of a new booking while leave is switched off (POST /leave, 409). */
 export const LEAVE_OFF = "Home leave is switched off right now.";
 
 /**
- * Whether an API refusal means leave is switched off: every leave route answers 404 "Not Found"
- * then (backend/app/api/deps.py leave_on). A leave that doesn't exist is a 404 in other words
- * ("No such leave"), and keeps them.
+ * Whether an API refusal means leave is switched off: only a new booking is refused then
+ * (409 with LEAVE_OFF); every leave that exists keeps working.
  */
 export function leaveSwitchedOff(status: number, detail: string): boolean {
-  return status === 404 && detail === "Not Found";
+  return status === 409 && detail === LEAVE_OFF;
 }
 
 export const LEAVE_VIEWS: readonly { value: LeaveView; label: string }[] = [

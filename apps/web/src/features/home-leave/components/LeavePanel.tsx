@@ -9,7 +9,7 @@ import { SubmitButton } from "@/components/ui/SubmitButton";
 import { formatPhone } from "@/features/admin/format";
 import { cancelLeave, startLeave } from "@/features/home-leave/actions";
 import { LeaveForm } from "@/features/home-leave/components/LeaveForm";
-import { canStartNow, datesText, dayText, leaveWhileOut } from "@/features/home-leave/limits";
+import { canStartNow, datesText, dayText, leavePanelView } from "@/features/home-leave/limits";
 import type { FormState, LeaveList, LeaveOut, Profile } from "@/lib/types";
 
 const INITIAL: FormState = { error: null };
@@ -22,32 +22,34 @@ function sentence(text: string): string {
 }
 
 /**
- * Home leave on Today (shown only while leave is switched on): the open leave's state
- * (waiting, or approved with "I've left for home" on its days), or the booking form, with the
- * latest decline or expiry while its dates are still to come. A leave under way shows as the
- * outing itself (OutView), not here. `out`: the student is out on an ordinary outing, so only a
- * waiting or approved leave shows, to read and to cancel: no booking, and no starting it until
- * they are back in (as the Android app's Leave card does).
+ * Home leave on Today (shown while campus.leave_enabled: leave is switched on, or the student
+ * has an open leave): the open leave's state (waiting, or approved with "I've left for home" on
+ * its days), or, only while `booking`, the booking form with the latest decline or expiry while
+ * its dates are still to come. A leave under way shows as the outing itself (OutView), not here.
+ * `out`: the student is out on an ordinary outing, so only a waiting or approved leave shows, to
+ * read and to cancel: no booking, and no starting it until they are back in (as the Android
+ * app's Leave card does).
  */
 export function LeavePanel({
   leave,
   profile,
   today,
+  booking,
   out = false,
 }: {
   leave: LeaveList;
   profile: Profile | null;
   /** The server's IST date (YYYY-MM-DD), so the choices match on server and browser. */
   today: string;
+  /** New bookings are taken (campus.leave_booking). */
+  booking: boolean;
   out?: boolean;
 }): ReactNode {
-  if (out && !leaveWhileOut(leave)) return null;
+  const view = leavePanelView(leave, booking, out);
   const open = leave.open;
-  if (open?.status === "pending") return <Waiting leave={open} />;
-  if (open?.status === "approved" && open.phase === "booked") {
-    return <Booked leave={open} today={today} out={out} />;
-  }
-  if (open) return null; // under way: Today shows the outing
+  if (view === "waiting" && open) return <Waiting leave={open} />;
+  if (view === "booked" && open) return <Booked leave={open} today={today} out={out} />;
+  if (view !== "book") return null; // under way (Today shows the outing), or booking is closed
   const latest = leave.past[0];
   const news =
     latest &&

@@ -32,8 +32,9 @@ const INTRO: Record<LeaveView, string> = {
 };
 
 /**
- * The office's home leave (only while leave is switched on: the API is a 404 otherwise, and so
- * is this page): waiting for a decision, booked, away and past, one view at a time.
+ * The office's home leave (only while overview.leave_enabled: leave is switched on, or this
+ * office's hostels have any leave on record; a 404 otherwise): waiting for a decision, booked,
+ * away and past, one view at a time.
  */
 export default async function LeavePage({ searchParams }: PageProps): Promise<ReactNode> {
   const { token } = await requireStaff();

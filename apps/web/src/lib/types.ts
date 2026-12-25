@@ -244,8 +244,13 @@ export interface Campus {
   curfew?: string | null;
   curfew_at?: string | null;
   today: TodayRules | null;
-  /** Home leave is switched on. Missing (older server): off. */
+  /**
+   * The leave UI shows: leave is switched on, or this student has an open leave. Missing (older
+   * server): off.
+   */
   leave_enabled?: boolean;
+  /** New bookings are taken (the switch itself). Missing: read as leave_enabled. */
+  leave_booking?: boolean;
 }
 
 /** Today's outing request for a day that needs approval (the form), as the student sees it. */
@@ -412,7 +417,10 @@ export interface AdminOverview {
   corrections?: number;
   /** Students who pressed Help, not yet handled. */
   open_help?: number;
-  /** Home leave is switched on (the Leave section shows). Missing (older server): off. */
+  /**
+   * The leave UI shows (the Leave section): leave is switched on, or this office's hostels have
+   * any home leave on record. Missing (older server): off.
+   */
   leave_enabled?: boolean;
   /** Home leave waiting for a decision, in this office's hostels. */
   pending_leave?: number;
@@ -568,6 +576,8 @@ export interface StudentRecord {
   late: number;
   open_escalations: number;
   requests: number;
+  /** Home leaves booked from the viewer's hostels, any status. Missing: 0. */
+  leaves?: number;
 }
 
 export interface RecordEscalation {

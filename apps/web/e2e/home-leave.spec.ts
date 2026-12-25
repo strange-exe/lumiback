@@ -257,6 +257,63 @@ test.describe("booking and deciding home leave", () => {
     await expect(page.getByRole("heading", { name: "Heading out?" })).toBeVisible();
   });
 
+  test("a leave booked before leave is switched off stays reachable for the student and the office", async ({
+    browser,
+  }) => {
+    const page = student.page;
+    const errors = watchForErrors(page);
+    await page.goto("/home");
+    await page.getByText("Going home for a few nights?").click();
+    await page.getByLabel("Leaving on").fill(istDate(3));
+    await page.getByLabel("Going to").fill("Home, Mussoorie");
+    await page.getByLabel("My parent or guardian knows I'm going home").check();
+    await page.getByRole("button", { name: "Send for approval" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Home leave: waiting for approval" }),
+    ).toBeVisible();
+
+    await setLeave(browser, false);
+    try {
+      // Off stops new bookings only: the waiting leave still shows, with no booking form.
+      await page.goto("/home");
+      await expect(
+        page.getByRole("heading", { name: "Home leave: waiting for approval" }),
+      ).toBeVisible();
+      await expect(page.getByText("Going home for a few nights?")).toHaveCount(0);
+
+      const { page: office, close } = await contextPage(browser, ADMIN_STATE);
+      const nav = office.getByRole("navigation", { name: "Hostel office" });
+      await office.goto("/admin/leave");
+      await expect(nav.getByRole("link", { name: /^Leave/ })).toBeVisible();
+      const card = office.getByRole("article").filter({ hasText: "Home, Mussoorie" });
+      await card.getByRole("button", { name: "Approve" }).click();
+      await expect(office.getByText(/No leave waiting for a decision/)).toBeVisible();
+
+      await page.goto("/home");
+      await expect(page.getByRole("heading", { name: "Home leave approved" })).toBeVisible();
+      await page.getByRole("button", { name: "Cancel leave" }).click();
+      await expect(page.getByRole("heading", { name: "Home leave approved" })).toHaveCount(0);
+      // Nothing open and bookings closed: the leave area is gone.
+      await page.goto("/home");
+      await expect(page.getByRole("heading", { name: "Heading out?" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: /^Home leave/ })).toHaveCount(0);
+      await expect(page.getByText("Going home for a few nights?")).toHaveCount(0);
+
+      // The office keeps its Leave section (the leave is on record), and so does the record.
+      await office.goto("/admin/leave?view=past");
+      await expect(nav.getByRole("link", { name: /^Leave/ })).toBeVisible();
+      const past = office.getByRole("article").filter({ hasText: "Home, Mussoorie" });
+      const href = await past.getByRole("link", { name: "Demo Student" }).getAttribute("href");
+      await office.goto(href!.split("?")[0]);
+      const record = office.getByRole("navigation", { name: "Record" });
+      await expect(record.getByRole("link", { name: "Home leave" })).toBeVisible();
+      await close();
+      expect(errors).toEqual([]);
+    } finally {
+      await setLeave(browser, true); // as it was, for the next test
+    }
+  });
+
   test("a booking sent after an admin switched leave off takes the form away, with no raw error", async ({
     browser,
   }) => {
