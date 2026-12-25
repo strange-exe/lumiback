@@ -39,11 +39,17 @@ A summary by area. The running API's OpenAPI docs (FastAPI's `/docs`) are the fu
 | Location | `PUT /sessions/{id}/location`, `GET /sessions/{id}/location` `/sessions/{id}/access-log` |
 | Outings | `POST /outings`, `GET /outings` `/outings/current` `/outings/summary`, `POST /outings/current/return` `/outings/current/late-reply` `/outings/{id}/correction` |
 | Outing requests | `GET /outings/request`, `POST /outings/request`, `DELETE /outings/request/{id}` |
+| Home leave | `GET /leave`, `POST /leave`, `DELETE /leave/{id}`, `POST /leave/{id}/start`. Off by default: every route here answers 404 until an admin switches home leave on in Settings |
+| Hostel board | `GET /board`, `POST /board/seen` (what the hostel office posted for the student's hostel) |
 | Live | `WS /ws`: authenticate in the first message, then subscribe to session ids |
-| Gates | `GET /campus`, `POST /gates/scan` (students tap out / in), `GET /kiosk/qr` (gate tablet, `X-Kiosk-Token`) |
+| Gates | `GET /campus`, `POST /gates/scan` (students tap out / in), `GET /kiosk/qr` (gate tablet, `X-Kiosk-Token`), `POST /kiosk/pair` (a gate tablet trades an admin's pairing code for its kiosk token) |
 | Devices | `POST /devices/push-token` `/devices/push-token/remove` |
-| Admin: monitoring | `GET /admin/overview` `/admin/outings` `/admin/outings.csv` `/admin/late-today` `/admin/scans` `/admin/escalations`, `POST /admin/escalations/{id}/resolve` |
-| Admin: gates, settings | `/admin/gates` (list, create, edit, delete), `POST /admin/gates/{id}/kiosk-token`, `GET`/`PUT /admin/settings` |
+| Error reports | `POST /errors` (the website and app report a crash), `GET /errors` (developers only) |
+| Admin: monitoring | `GET /admin/overview` `/admin/outings` `/admin/outings.csv` `/admin/late-today` `/admin/scans` `/admin/escalations`, `POST /admin/escalations/{id}/resolve`, `GET /admin/reports` `/admin/reports.csv`, `GET /admin/audit` (admins) |
+| Admin: a student's record | `GET /admin/students/{id}` `/admin/students/{id}/outings` `/admin/students/{id}/requests` `/admin/students/{id}/leave` `/admin/students/{id}/scans` |
+| Admin: home leave | `GET /admin/leave`, `POST /admin/leave/{id}/decision` `/admin/leave/{id}/end-day`. 404 until home leave is switched on in Settings |
+| Admin: hostel board | `GET /admin/board` `/admin/board/reach` `/admin/board/draft`, `POST /admin/board` `/admin/board/{id}/withdraw` |
+| Admin: gates, settings | `/admin/gates` (list, create, edit, delete), `POST /admin/gates/{id}/kiosk-token` `/admin/gates/{id}/pairing-code`, `GET`/`PUT /admin/settings` |
 | Admin: people | `GET /admin/users` `/admin/students`, `POST /admin/people` `/admin/students/import` `/admin/students/{id}/hostel` `/admin/users/{id}/role` `/admin/users/{id}/active` `/admin/users/{id}/password-link`, `PATCH /admin/users/{id}`, `DELETE /admin/users/{id}/invite` |
 | Admin: rules | `/admin/rule-sets` (list, create, edit, delete, `POST .../{id}/default`), `/admin/hostels` (list, create, edit, delete, `GET /admin/my-hostels`, `PATCH .../{id}/contact`), `/admin/holidays` (`GET`, `PUT`/`DELETE .../{day}`) |
 | Admin: decisions | `GET /admin/requests` `/admin/corrections`, `POST /admin/requests/{id}/decision` `/admin/corrections/{id}/decision` `/admin/outings/{id}/correction` |
@@ -77,7 +83,9 @@ The workflow needs two repository secrets: `EXPO_TOKEN` (an Expo robot token) an
 `GOOGLE_SERVICES_JSON_BASE64` (`apps/mobile/google-services.json`, base64-encoded, unchanged byte for
 byte, because it is part of the runtime fingerprint). With a third, `RELEASE_TOKEN` (a fine-grained
 token with Contents and Workflows read and write on this repository), releases and feed commits are
-made under that token's owner instead of `github-actions`.
+made under that token's owner instead of `github-actions`. An optional repository variable (not a
+secret), `EAS_ROBOT_ID`, holds the Expo robot's account id: when it is set, the workflow publishes
+only builds that robot started, and refuses a build anyone else started.
 
 ## Hosting
 
@@ -90,6 +98,11 @@ only talks to the website, which talks to the API server-side.
 - **Free-plan sleep.** Render spins a free service down after 15 minutes without traffic, and
   wakes it in about a minute. The late-alert sweep runs inside the API, so it pauses while the API
   sleeps. Supabase pauses a free project after about a week of low activity.
+- **Waking page.** A second Cloudflare Worker (`infra/web-wake`) sits on the route
+  `lumiback.abhinesh.codes/*`. It passes every request through, and when a page request gets no
+  answer within 8 seconds or a server error, it shows Lumiback's own "Starting Lumiback" page,
+  which reloads once the site is up, instead of Render's loading page or Cloudflare's error 524.
+  It stores nothing and has no secrets. Deploy it with `npx wrangler deploy` from its folder.
 - **Keep-awake.** A Cloudflare Worker cron (`infra/support-email`) pings each service every 10
   minutes inside its own IST window. The API's ping runs `SELECT 1`, which also keeps Supabase
   active. Both services share Render's 750 free hours a month, and running out suspends both, so
