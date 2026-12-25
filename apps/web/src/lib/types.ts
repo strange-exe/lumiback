@@ -870,6 +870,24 @@ export interface ReportStats {
   requests_approved: number;
   requests_declined: number;
   running_late: number;
+  /** Home leave, counted on its own (none of the numbers above include it). Missing: none. */
+  leave?: ReportLeaveStats;
+}
+
+/** Home leave that starts in the report's range, by the hostel it was booked from. */
+export interface ReportLeaveStats {
+  /** Every booking, any status. */
+  booked: number;
+  approved: number;
+  declined: number;
+  /** Started (a mistaken tap the office cancelled doesn't count). */
+  taken: number;
+  back: number;
+  returned_late: number;
+  /** returned_late / back, 0 to 1; null with nobody back. */
+  late_rate: number | null;
+  /** Escalations opened in the range on leave outings. */
+  escalations: number;
 }
 
 export interface ReportHostel extends ReportStats {

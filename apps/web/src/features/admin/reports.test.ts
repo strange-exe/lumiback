@@ -121,6 +121,26 @@ test("a report with nothing in it is empty", () => {
   };
   assert.equal(isEmptyReport(report), true);
   assert.equal(isEmptyReport({ ...report, total: { ...zero, requests_declined: 1 } }), false);
+  // Home leave is counted on its own: a range with only leave in it is not empty.
+  const leave = {
+    booked: 0,
+    approved: 0,
+    declined: 0,
+    taken: 0,
+    back: 0,
+    returned_late: 0,
+    late_rate: null,
+    escalations: 0,
+  };
+  assert.equal(isEmptyReport({ ...report, total: { ...zero, leave } }), true);
+  assert.equal(
+    isEmptyReport({ ...report, total: { ...zero, leave: { ...leave, booked: 1 } } }),
+    false,
+  );
+  assert.equal(
+    isEmptyReport({ ...report, total: { ...zero, leave: { ...leave, escalations: 1 } } }),
+    false,
+  );
 });
 
 test("the total row says whose hostels it adds up", () => {

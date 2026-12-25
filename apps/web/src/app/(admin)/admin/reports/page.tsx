@@ -22,7 +22,7 @@ import {
 } from "@/features/admin/reports";
 import { ApiError } from "@/lib/api-error";
 import { requireStaff } from "@/lib/session";
-import type { Report, ReportHostel, ReportStats, ReportWeek } from "@/lib/types";
+import type { Report, ReportHostel, ReportLeaveStats, ReportStats, ReportWeek } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -65,7 +65,8 @@ export default async function ReportsPage({ searchParams }: PageProps): Promise<
           </div>
           <p className="max-w-[65ch] text-muted">
             How trips went in your hostels between two dates (IST): how many, how many came back
-            late, and what the office handled. Counts only, never names.
+            late, and what the office handled. Counts only, never names. Home leave is counted on
+            its own, below.
           </p>
         </div>
         <DateRangePresets path="/admin/reports" params={{}} from={range.from} to={range.to} />
@@ -83,13 +84,14 @@ export default async function ReportsPage({ searchParams }: PageProps): Promise<
           data-state="empty"
           className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted"
         >
-          Nothing to count between {dayText(report.start)} and {dayText(report.end)}: no trips,
-          escalations or decided requests. Try a longer range.
+          Nothing to count between {dayText(report.start)} and {dayText(report.end)}: no trips, home
+          leave, escalations or decided requests. Try a longer range.
         </p>
       ) : (
         <div data-state="ready" className="flex flex-col gap-8">
           <Summary report={report} />
           <HostelTable report={report} />
+          <HomeLeave report={report} />
           <WeekBars weeks={report.weeks} />
           <Download
             from={report.start}
@@ -295,6 +297,100 @@ function HostelRow({ row }: { row: ReportHostel }): ReactNode {
         </td>
       ))}
     </tr>
+  );
+}
+
+const LEAVE_COLUMNS: { key: keyof ReportLeaveStats; label: string }[] = [
+  { key: "booked", label: "Booked" },
+  { key: "approved", label: "Approved" },
+  { key: "declined", label: "Declined" },
+  { key: "taken", label: "Taken" },
+  { key: "back", label: "Back" },
+  { key: "returned_late", label: "Back late" },
+  { key: "escalations", label: "Escalations" },
+];
+
+/** Home leave on its own (the numbers above leave it out), shown once there is any. */
+function HomeLeave({ report }: { report: Report }): ReactNode {
+  const t = report.total.leave;
+  if (!t || (t.booked === 0 && t.escalations === 0)) return null;
+  const cell = "px-3 py-3 text-right tabular-nums text-ink";
+  return (
+    <section aria-labelledby="home-leave-heading" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h2 id="home-leave-heading" className="font-display text-xl text-ink">
+          Home leave
+        </h2>
+        <p className="text-sm text-muted">Leave that starts between these dates.</p>
+      </div>
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-sheet border border-line bg-line md:grid-cols-4">
+        <Figure term="Booked" value={String(t.booked)}>
+          {t.approved} approved, {t.declined} declined
+        </Figure>
+        <Figure term="Taken" value={String(t.taken)}>
+          {t.back} back so far
+        </Figure>
+        <Figure term="Back late" value={percentText(t.late_rate)}>
+          {t.returned_late} of {t.back} back
+        </Figure>
+        <Figure term="Escalations" value={String(t.escalations)}>
+          Late from leave
+        </Figure>
+      </dl>
+      <div
+        role="region"
+        aria-label="Home leave by hostel"
+        tabIndex={0}
+        className="overflow-x-auto rounded-sheet border border-line bg-surface"
+      >
+        <table className="w-full min-w-[40rem] text-left text-sm">
+          <thead className="border-b border-line text-muted">
+            <tr>
+              <th scope="col" className="sticky left-0 bg-surface px-4 py-3 font-normal">
+                Hostel
+              </th>
+              {LEAVE_COLUMNS.map((column) => (
+                <th key={column.key} scope="col" className="px-3 py-3 text-right font-normal">
+                  {column.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {report.hostels.map((row) => (
+              <tr key={row.hostel_id ?? "none"}>
+                <th
+                  scope="row"
+                  className="sticky left-0 whitespace-nowrap bg-surface px-4 py-3 font-bold text-ink"
+                >
+                  {row.hostel}
+                </th>
+                {LEAVE_COLUMNS.map((column) => (
+                  <td key={column.key} className={cell}>
+                    {String(row.leave?.[column.key] ?? 0)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="border-t-2 border-line font-bold">
+            <tr>
+              <th
+                scope="row"
+                className="sticky left-0 whitespace-nowrap bg-surface px-4 py-3 text-ink"
+              >
+                {totalLabel(report)}
+              </th>
+              {LEAVE_COLUMNS.map((column) => (
+                <td key={column.key} className={cell}>
+                  {String(t[column.key] ?? 0)}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
   );
 }
 
