@@ -62,6 +62,23 @@ test("with leave switched off, students see no booking and the office no Leave s
   expect(errors).toEqual([]);
 });
 
+test("with leave switched off, a student who is out never hears about home leave", async ({
+  page,
+}) => {
+  await checkOut(page, "Rajpur Road");
+  // Were the out view to read /leave here, the read would fail (src/lib/test-faults.ts).
+  const fail = (route: Route): Promise<void> =>
+    route.continue({ headers: { ...route.request().headers(), [FAULT_HEADER]: "/leave" } });
+  const site = (url: URL): boolean => url.origin === "http://localhost:3000";
+  await page.route(site, fail);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Rajpur Road" })).toBeVisible();
+  await expect(page.getByText(/Couldn't load your home leave/)).toHaveCount(0);
+  await page.unroute(site, fail);
+  await page.getByRole("button", { name: "I'm back" }).click();
+  await expect(page.getByRole("heading", { name: "Heading out?" })).toBeVisible();
+});
+
 test.describe("booking and deciding home leave", () => {
   test.skip(!process.env.E2E_DEMO, "needs the demo accounts: E2E_DEMO=1");
   test.describe.configure({ mode: "serial", timeout: 90_000 });

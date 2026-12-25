@@ -66,11 +66,19 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
 
   if (outing) {
     // Out on an ordinary outing: a leave that is waiting or approved still shows below, to read
-    // and to cancel. Null while leave is switched off (its routes are a 404 then), or when this
-    // outing is the leave; undefined: it couldn't be loaded.
+    // and to cancel. Read only while leave is switched on, as on the in view below, so a campus
+    // without home leave never hears that it failed to load. Null while leave is off (or the
+    // campus couldn't be read), or when this outing is the leave; undefined: it couldn't be loaded.
+    const leaveRead = outing.home_leave
+      ? null
+      : outingsApi
+          .campus(token)
+          .then((campus) =>
+            campus?.leave_enabled ? leaveApi.mine(token).catch(() => undefined) : null,
+          );
     const [safeReturn, leave] = await Promise.all([
       safeReturnState(token, outing, (await searchParams).safe_return),
-      outing.home_leave ? null : leaveApi.mine(token).catch(() => undefined),
+      leaveRead,
     ]);
     return (
       <div className="flex flex-col gap-10">
