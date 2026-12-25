@@ -162,6 +162,40 @@ def test_removing_a_contact_revokes_their_live_access(client, db, who):
     assert client.get("/sessions/watching", headers=arjun).json() == []
 
 
+def test_a_share_started_while_a_contact_is_removed_does_not_grant_them(client, db):
+    """The removal (uncommitted) has deleted the contact but its revoke can only reach viewer
+    rows already committed: a share picking that contact waits for the removal and is then
+    refused, instead of granting a viewer row the revoke never saw."""
+    _, riya = signup(client, "riya@example.com")
+    arjun_user, arjun = signup(client, "arjun@example.com")
+    invite = client.post("/contacts", json={"email": "arjun@example.com"}, headers=riya).json()
+    assert client.post(f"/contacts/{invite['id']}/accept", headers=arjun).status_code == 200
+    db.execute(text("DELETE FROM contacts WHERE id = :c"), {"c": invite["id"]})
+
+    result: dict = {}
+    worker = threading.Thread(
+        target=lambda: result.update(
+            r=client.post(
+                "/sessions",
+                json={"source": "app", "viewer_user_ids": [arjun_user["id"]]},
+                headers=riya,
+            )
+        )
+    )
+    worker.start()
+    time.sleep(0.5)
+    blocked = worker.is_alive()
+    db.commit()
+    worker.join(timeout=10)
+
+    assert blocked, "the share should wait for the removal in flight"
+    assert (result["r"].status_code, result["r"].json()) == (
+        422,
+        {"detail": "You can only share with your accepted contacts"},
+    )
+    assert db.execute(text("SELECT count(*) FROM share_viewers")).scalar_one() == 0
+
+
 CAP = "You can have up to 50 share contacts. Remove one to add another."
 
 
@@ -201,7 +235,8 @@ def test_share_contacts_are_capped_at_50_counting_pending_invites(client, db):
 
 def test_the_cap_holds_against_a_concurrent_invite(client, db):
     """Another invite's insert is in flight (not yet committed) at 49: this one must wait for
-    it and then be refused, not count 49 and make a 51st row."""
+    it and then be refused, not count 49 and make a 51st row. The other invite holds the
+    owner's row as invite() does (it is the only code that adds contacts)."""
     riya_user, riya = signup(client, "riya@example.com")
     owner = {"r": riya_user["id"]}
     db.execute(
@@ -212,6 +247,7 @@ def test_the_cap_holds_against_a_concurrent_invite(client, db):
         owner,
     )
     db.commit()
+    db.execute(text("SELECT id FROM users WHERE id = :r FOR NO KEY UPDATE"), owner)
     db.execute(  # the 50th, left uncommitted
         text("INSERT INTO contacts (owner_id, contact_email) VALUES (:r, 'b@example.com')"),
         owner,
@@ -233,6 +269,33 @@ def test_the_cap_holds_against_a_concurrent_invite(client, db):
     assert (result["r"].status_code, result["r"].json()) == (422, {"detail": CAP})
     count = "SELECT count(*) FROM contacts WHERE owner_id = :r"
     assert db.execute(text(count), owner).scalar_one() == 50
+
+
+def test_two_people_inviting_each_other_at_once_both_get_through(client, db):
+    """Arjun's invite to Riya is in flight: it holds his own row, and its notice to Riya
+    references hers (the outbox's foreign key takes KEY SHARE on it). Riya's invite to Arjun
+    must not wait on that reference, or the two wait on each other (a deadlock, one 500)."""
+    riya_user, riya = signup(client, "riya@example.com")
+    arjun_user, _ = signup(client, "arjun@example.com")
+    db.execute(
+        text("SELECT id FROM users WHERE id = :a FOR NO KEY UPDATE"), {"a": arjun_user["id"]}
+    )
+    db.execute(text("SELECT id FROM users WHERE id = :r FOR KEY SHARE"), {"r": riya_user["id"]})
+
+    result: dict = {}
+    worker = threading.Thread(
+        target=lambda: result.update(
+            r=client.post("/contacts", json={"email": "arjun@example.com"}, headers=riya)
+        )
+    )
+    worker.start()
+    worker.join(timeout=5)
+    blocked = worker.is_alive()
+    db.rollback()
+    worker.join(timeout=10)
+
+    assert not blocked, "Riya's invite waited on Arjun's invite in flight"
+    assert result["r"].status_code == 202
 
 
 def test_invites_are_rate_limited(client):

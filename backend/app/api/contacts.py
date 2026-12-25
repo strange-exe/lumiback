@@ -70,10 +70,12 @@ async def invite(
         )
     if email == me.email:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="You cannot add yourself")
-    # One invite per owner at a time, so the count below can't go stale before the insert.
-    # FOR UPDATE (not NO KEY) also waits for any uncommitted contacts insert of this owner,
-    # which holds a KEY SHARE lock on the row through its foreign key.
-    await session.execute(select(User.id).where(User.id == me.id).with_for_update())
+    # One invite per owner at a time, so the count below can't go stale before the insert: this
+    # is the only code that adds contacts, and it adds them under this lock. NO KEY UPDATE, not
+    # FOR UPDATE: another invite's notice to this person references the row through the
+    # outbox's foreign key (KEY SHARE), and FOR UPDATE would wait on it, so two people inviting
+    # each other at once would deadlock.
+    await session.execute(select(User.id).where(User.id == me.id).with_for_update(key_share=True))
     owned = await session.scalar(select(func.count(Contact.id)).where(Contact.owner_id == me.id))
     if (owned or 0) >= CONTACTS_MAX and not await session.scalar(
         select(exists().where(Contact.owner_id == me.id, Contact.contact_email == email))
