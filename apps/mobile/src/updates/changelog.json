@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.26.2",
+    "date": "2026-12-25",
+    "kind": "fix",
+    "title": "I'm safe on a late check opens Lumiback",
+    "summary": "On a late check, I'm safe now opens Lumiback and sends your answer there. On my way still answers from the notification.",
+    "points": [
+      "When a late check shows its buttons, I'm safe now opens Lumiback and sends your answer from there. If your phone is locked, unlock it first. On my way still answers from the notification."
+    ]
+  },
+  {
     "version": "1.26.1",
     "date": "2026-12-25",
     "kind": "fix",
