@@ -149,11 +149,20 @@ export interface OfficeLeave {
   original_end_day: string | null;
   /** A pending leave: with the hostel's wardens, or with the head wardens. */
   waiting_on: "warden" | "head_office" | null;
+  /** The leave's outing once it started, as the Register shows it (null before; absent from
+   * an older server). */
+  outing?: OfficeOuting | null;
 }
 
 export type LeaveView = "waiting" | "booked" | "away" | "past";
 
 export interface RecordLeavePage {
+  items: OfficeLeave[];
+  next_before: string | null;
+}
+
+/** GET /admin/leave/past: closed leave, newest closed first, a page at a time. */
+export interface LeavePage {
   items: OfficeLeave[];
   next_before: string | null;
 }
@@ -248,8 +257,12 @@ export interface Campus {
   curfew_at?: string | null;
   /** Null when the outing rules aren't set up. */
   today: TodayRules | null;
-  /** Home leave is switched on (absent from an older server: off). */
+  /** The leave area shows: home leave is switched on, or this student has an open leave
+   * (absent from an older server: off). */
   leave_enabled?: boolean;
+  /** New bookings are taken: the switch itself (absent from an older server: read as
+   * leave_enabled). */
+  leave_booking?: boolean;
 }
 
 export type RequestStatus = "pending" | "approved" | "declined" | "cancelled";
@@ -347,6 +360,40 @@ export interface ShareSession {
   viewers: Viewer[];
 }
 
+/** An account on either end of a share contact (the backend's `Person`; `Person` below is the
+ * office's view of an account). */
+export interface ContactPerson {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/** Someone I invited, so I can pick them when I share. `person` is null until they accept. */
+export interface OutgoingContact {
+  id: string;
+  /** The address first invited; an accepted contact shows `person.email` instead. */
+  email: string;
+  status: "pending" | "accepted";
+  person: ContactPerson | null;
+  created_at: string;
+  accepted_at: string | null;
+}
+
+/** Someone who invited me, so they can pick me when they share. */
+export interface IncomingContact {
+  id: string;
+  owner: ContactPerson;
+  status: "pending" | "accepted";
+  created_at: string;
+  accepted_at: string | null;
+}
+
+/** GET /contacts: both lists newest first. */
+export interface Contacts {
+  outgoing: OutgoingContact[];
+  incoming: IncomingContact[];
+}
+
 /** A session someone shared with me. */
 export interface Watching {
   id: string;
@@ -398,8 +445,9 @@ export interface OfficeOverview {
   corrections: number;
   /** Students who pressed Help, not yet handled (absent from an older server). */
   open_help?: number;
-  /** Home leave is switched on (the Leave section shows), leave requests waiting for a
-   * decision, and students away on leave and not yet due. Absent from an older server. */
+  /** The Leave section shows (home leave is switched on, or there is home leave on record in
+   * the viewer's hostels), leave requests waiting for a decision, and students away on leave
+   * and not yet due. Absent from an older server. */
   leave_enabled?: boolean;
   pending_leave?: number;
   on_leave?: number;
@@ -570,6 +618,9 @@ export interface StudentRecord {
   late: number;
   open_escalations: number;
   requests: number;
+  /** Home leaves booked from the viewer's hostels, any status (absent from an older server:
+   * read as 0). */
+  leaves?: number;
 }
 
 /** An outing in a student's history, with its corrections (oldest first) and late follow-up. */

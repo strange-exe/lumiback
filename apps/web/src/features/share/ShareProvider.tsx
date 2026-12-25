@@ -52,7 +52,8 @@ interface ShareContextValue {
   sendFor(sessionId: string): void;
   /** Stop sending from this tab, and stop the tab share it sends. Never throws. */
   beforeSignOut(): Promise<void>;
-  start(minutes: number): Promise<string | null>;
+  /** `viewerIds`: share contacts ticked to see it from the start (account ids). */
+  start(minutes: number, viewerIds: string[]): Promise<string | null>;
   stop(): Promise<string | null>;
   /** Replace the session after an approve/remove (the action returns the fresh view). */
   update(session: ShareSession): void;
@@ -348,7 +349,7 @@ export function ShareProvider({
   // A double tap (or a second tap while the browser asks for location) must not start two shares.
   const startingNow = useRef(false);
   const start = useCallback(
-    async (minutes: number): Promise<string | null> => {
+    async (minutes: number, viewerIds: string[]): Promise<string | null> => {
       if (startingNow.current) return null;
       startingNow.current = true;
       setStarting(true);
@@ -364,7 +365,7 @@ export function ShareProvider({
           setProblem(message);
           return message;
         }
-        const result = await startShare(minutes);
+        const result = await startShare(minutes, viewerIds);
         if (!result.ok) return result.error;
         const first = toFix(position);
         setProblem(null);

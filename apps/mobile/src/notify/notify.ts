@@ -14,6 +14,7 @@ import {
   followRequestNotice,
   isDataOnlyPush,
   lateAnswer,
+  opensApp,
   RETURN_DUE,
   RETURN_SOON,
   returnReminders,
@@ -136,15 +137,19 @@ export async function notifySignedOutSharing(): Promise<void> {
 /**
  * Make the scheduled reminders match the current outing (null: none open). Called whenever the
  * outing is loaded, so a change made on the web is picked up the next time the app opens.
+ * `leave`: the outing is a home leave (its own wording: no "I'm back" on leave).
  */
-export async function syncReturnReminders(expectedReturnAt: string | null): Promise<void> {
+export async function syncReturnReminders(
+  expectedReturnAt: string | null,
+  leave = false,
+): Promise<void> {
   try {
     await Notifications.cancelScheduledNotificationAsync(RETURN_SOON);
     await Notifications.cancelScheduledNotificationAsync(RETURN_DUE);
     // Viewing as another role (developers): no reminders from a preview.
     const prefs = await loadPrefs();
     const enabled = prefs.returnReminders && !(await loadViewAs());
-    const plan = enabled ? returnReminders(expectedReturnAt, Date.now()) : [];
+    const plan = enabled ? returnReminders(expectedReturnAt, Date.now(), leave) : [];
     if (plan.length === 0) return;
     await ensureChannels();
     if (!(await Notifications.getPermissionsAsync()).granted) return;
@@ -225,16 +230,18 @@ export function useNotificationRoutes(enabled: boolean): void {
  * A late check's button answers in place: with the app open Android hands it to the app, not
  * to the background task (expo-notifications 57.0.26 ExpoHandlingDelegate
  * handleNotificationResponse runs the task only when the app isn't in the foreground), so the
- * app answers it here and the screen stays put. A press kept for the next launch was answered
- * by the task when it happened: it only opens Today.
+ * app answers it here and the screen stays put. I'm safe opens the app (plan.ts), and only the
+ * app answers it: the press that launched the app (`live` false) is answered here too, on
+ * Today. On my way kept for the next launch was answered by the task when it happened: it
+ * only opens Today.
  */
 export function openResponse(response: Notifications.NotificationResponse, live: boolean): void {
   Notifications.clearLastNotificationResponse(); // handled: don't reopen on the next mount
   const { identifier, content } = response.notification.request;
   const answer = lateAnswer(response.actionIdentifier, identifier);
   if (answer) {
-    if (live) void answerLateCheck(answer);
-    else router.navigate("/today");
+    if (live || opensApp(answer.reply)) void answerLateCheck(answer);
+    if (!live) router.navigate("/today");
     return;
   }
   const target = tapTarget(content.data, response.actionIdentifier);

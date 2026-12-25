@@ -220,7 +220,7 @@ def test_app_shares_survive_short_silences_but_end_when_the_phone_goes_quiet(cli
     assert still["ends_when"] == "duration"
 
 
-def test_app_shares_take_viewers_by_code_only_and_last_at_most_8_hours(client):
+def test_app_shares_take_only_accepted_contacts_and_last_at_most_8_hours(client):
     _, riya = signup(client, "riya@example.com", "Riya")
     too_long = client.post(
         "/sessions", json={"source": "app", "duration_minutes": 481}, headers=riya
@@ -232,3 +232,4 @@ def test_app_shares_take_viewers_by_code_only_and_last_at_most_8_hours(client):
         headers=riya,
     )
     assert by_id.status_code == 422
+    assert by_id.json()["detail"] == "You can only share with your accepted contacts"

@@ -130,7 +130,6 @@ export function reportBackPath(problem: ReportProblem, from: unknown, to: unknow
   return `/admin/reports?${params.toString()}#report-download`;
 }
 
-/** Nothing happened in the range: no outings, escalations or decided requests. */
 /**
  * The total row's name. A warden's report covers only their hostels, so its total isn't the
  * campus's (the backend's CSV names it the same way: services/reports.py total_label).
@@ -139,7 +138,15 @@ export function totalLabel(report: Pick<Report, "every_hostel">): string {
   return report.every_hostel ? "All hostels" : "Your hostels";
 }
 
+/** There is home leave to count (booked or escalated), so the Home leave section shows. */
+export function hasHomeLeave(report: Report): boolean {
+  const t = report.total.leave;
+  return Boolean(t && (t.booked > 0 || t.escalations > 0));
+}
+
+/** Nothing happened in the range: no outings, home leave, escalations or decided requests. */
 export function isEmptyReport(report: Report): boolean {
   const t = report.total;
-  return t.outings + t.escalations + t.requests_approved + t.requests_declined === 0;
+  const leave = (t.leave?.booked ?? 0) + (t.leave?.escalations ?? 0);
+  return t.outings + t.escalations + t.requests_approved + t.requests_declined + leave === 0;
 }

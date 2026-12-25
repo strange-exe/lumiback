@@ -525,6 +525,7 @@ class FollowUp:
     realerts: int  # this escalation's re-alert number (0 for the hand-over)
     handed_over: bool  # True: the hand-over to the head wardens
     recipients: list[User]
+    hostel_id: uuid.UUID | None  # the outing's hostel: who may still have the alert when sent
 
 
 async def follow_ups(
@@ -562,10 +563,10 @@ async def follow_ups(
         if e.handed_over_at is None and e.created_at <= now - hand_over_after:
             e.handed_over_at = now
             e.realerted_at = now
-            out.append(FollowUp(e.id, 0, True, head))
+            out.append(FollowUp(e.id, 0, True, head, hostel_id))
         elif e.realerts < MAX_REALERTS and (e.realerted_at or e.created_at) <= now - realert_every:
             e.realerted_at = now
             e.realerts += 1
             who = head if e.handed_over_at else await office_for(session, hostel_id)
-            out.append(FollowUp(e.id, e.realerts, False, who))
+            out.append(FollowUp(e.id, e.realerts, False, who, hostel_id))
     return out

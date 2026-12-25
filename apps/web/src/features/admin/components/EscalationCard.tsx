@@ -53,6 +53,11 @@ export function EscalationCard({
           </p>
         </div>
         <span className="flex flex-wrap gap-1.5">
+          {e.home_leave ? (
+            <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-sm font-bold text-accent">
+              Home leave
+            </span>
+          ) : null}
           {open && e.handed_over_at ? (
             <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-sm font-bold text-accent">
               With the head warden

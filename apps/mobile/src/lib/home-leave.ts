@@ -6,7 +6,10 @@
  */
 import { addDays, dayText, istDay } from "@/lib/corrections";
 import { timeLate, timeLeft, type LedReading } from "@/lib/led";
-import type { Leave, LeaveBody, LeavePhase, LeaveStatus } from "@/lib/types";
+import { SEP } from "@/lib/marks";
+import { formatMinutes, formatStamp } from "@/lib/time";
+import type { Leave, LeaveBody, LeavePhase, LeaveStatus, OfficeOuting } from "@/lib/types";
+import { inViaLabel, outViaLabel } from "@/lib/words";
 // A type only (erased): this module still loads without React Native.
 import type { ChipTone } from "@/ui/kit";
 
@@ -167,10 +170,10 @@ export function leaveStatus(
   }
 }
 
-/** The Leave card shows while leave is switched on, or for a leave the student already has
- * (one still open when an admin switched leave off). */
-export function showLeaveCard(enabled: boolean | undefined, open: Leave | null): boolean {
-  return enabled === true || open !== null;
+/** The Leave card shows while bookings are open, or for a leave the student already has (one
+ * still open when an admin switched leave off, which keeps its whole life). */
+export function showLeaveCard(booking: boolean | undefined, open: Leave | null): boolean {
+  return booking === true || open !== null;
 }
 
 /** The days the office can move an approved leave's end day to: after its start, up to 15
@@ -230,6 +233,24 @@ const OFFICE_PHASE: Record<LeavePhase, { label: string; tone: ChipTone }> = {
   overdue: { label: "Overdue", tone: "danger" },
   back: { label: "Back", tone: "muted" },
 };
+
+/** A started leave's outing on the office's Leave card: when and how they left (from out_via
+ * alone), when and, if the office or nobody recorded it, how they came back (null while away),
+ * and how late (so far while out, final once back; null when not). */
+export function officeLeaveLines(outing: OfficeOuting): {
+  left: string;
+  back: string | null;
+  late: string | null;
+} {
+  const backVia = inViaLabel(outing.in_via);
+  return {
+    left: `Left ${formatStamp(outing.left_at)}${SEP}${outViaLabel(outing.out_via, outing.out_gate)}`,
+    back: outing.returned_at
+      ? `Back ${formatStamp(outing.returned_at)}${backVia ? `${SEP}${backVia}` : ""}`
+      : null,
+    late: outing.late_minutes > 0 ? `${formatMinutes(outing.late_minutes)} late` : null,
+  };
+}
 
 /** A leave's chip in the office: the phase of an approved one, else its status. */
 export function officeLeaveChip(leave: { status: LeaveStatus; phase: LeavePhase | null }): {

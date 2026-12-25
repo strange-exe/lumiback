@@ -6,10 +6,13 @@ min late, running late, or when a share with them times out while the student is
 gets nothing; the safe-return contact keeps its own emails and isn't told twice.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy import text
 
+from app.services import followers
+from app.services.followers import hhmm
 from tests import test_alerts as base
 from tests.helpers import befriend, share_with, signup
 from tests.test_alerts import ANNA, FRIEND, deliver, go_out, mail_to, rows, run_sweep, sent_to
@@ -136,7 +139,8 @@ def test_followers_without_the_app_are_emailed_and_muted_phones_respected(
     late(client, anna, 30)
     assert sent_to(push, FRIEND) == []  # muted on that phone: their choice, no email either
     assert mail_to(mailer, "friend@geu.ac.in") == []
-    [mail] = mail_to(mailer, "sam@geu.ac.in")
+    invite, mail = mail_to(mailer, "sam@geu.ac.in")  # the share contact invite came first
+    assert invite.subject == "Lumiback: Anna invited you as a share contact"
     assert "Anna" in mail.subject and "/share" in mail.body
     # The push got the v2 status title; the email keeps its plain-words heading (wave 5 changed
     # push wording only).
@@ -323,3 +327,126 @@ def test_the_safe_return_contact_who_also_follows_is_not_told_twice(
     kinds = [r.kind for r in rows(db)]
     assert "follower_late" not in kinds and "follower_back" not in kinds
     assert sent_to(push, FRIEND) == []
+
+
+# ---------- sharing started (share contacts, N3) ----------
+
+ARJUN = "ExponentPushToken[arjunPhone0001]"
+
+
+def fix() -> dict:
+    return {"lat": 30.3, "lng": 78.0, "accuracy_m": 8, "recorded_at": datetime.now(UTC).isoformat()}
+
+
+@pytest.fixture
+def arjun(client, push, anna):
+    """Anna's accepted share contact, with the app. (Its invite pushes are cleared.)"""
+    user, headers = signup(client, "arjun@geu.ac.in", "Arjun")
+    base.token(client, headers, ARJUN)
+    befriend(client, anna, "arjun@geu.ac.in", headers)
+    push.outbox.clear()
+    return {"id": user["id"], "headers": headers}
+
+
+def start(client, anna, *viewer_ids: str) -> dict:
+    r = client.post(
+        "/sessions", json={"source": "app", "viewer_user_ids": list(viewer_ids)}, headers=anna
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def locate(client, anna, share) -> None:
+    r = client.put(f"/sessions/{share['id']}/location", json=fix(), headers=anna)
+    assert r.status_code == 204, r.text
+
+
+def started(db) -> list:
+    return [r for r in rows(db) if r.kind == "share_started"]
+
+
+def test_picked_contacts_are_told_once_the_first_location_arrives(client, db, push, anna, arjun):
+    share = start(client, anna, arjun["id"])
+    assert sent_to(push, ARJUN) == [] and started(db) == []  # nothing at create
+    locate(client, anna, share)
+    [m] = sent_to(push, ARJUN)
+    until = hhmm(datetime.fromisoformat(share["ends_at"]))
+    anna_id = client.get("/auth/me", headers=anna).json()["id"]
+    assert m.title == "Anna is sharing their location with you"
+    assert m.body == f"Until {until}. Open Lumiback to follow."
+    assert (m.url, m.channel, m.tag, m.ttl) == (
+        FOLLOW_URL,
+        "share-status",
+        f"follow:{anna_id}",
+        24 * 3600,
+    )
+    [row] = started(db)
+    assert (row.key, row.mode) == (f"share-started:{share['id']}:{arjun['id']}", "push_or_email")
+    locate(client, anna, share)  # the second location tells nobody
+    assert len(sent_to(push, ARJUN)) == 1 and len(started(db)) == 1
+    assert sent_to(push, ANNA) == []
+
+
+def test_a_picked_contact_without_the_app_is_emailed(client, push, mailer, anna):
+    user, sam = signup(client, "sam@geu.ac.in", "Sam")
+    befriend(client, anna, "sam@geu.ac.in", sam)
+    share = start(client, anna, user["id"])
+    locate(client, anna, share)
+    until = hhmm(datetime.fromisoformat(share["ends_at"]))
+    *_, mail = mail_to(mailer, "sam@geu.ac.in")  # after the share contact invite
+    assert mail.subject == "Lumiback: Anna is sharing their location with you"
+    assert f"You can follow Anna on Lumiback until {until}, or until they stop." in mail.body
+    assert f"See who you follow: {client.app.state.settings.web_url}/share" in mail.body
+
+
+@pytest.mark.parametrize("cut_off", ["revoked", "stopped"])
+def test_a_picked_contact_cut_off_before_the_send_gets_nothing(
+    client, db, push, mailer, anna, arjun, cut_off
+):
+    share = start(client, anna, arjun["id"])
+    client.app.state.push = None  # queued, not sent yet
+    locate(client, anna, share)
+    if cut_off == "revoked":
+        viewer = share["viewers"][0]["id"]
+        r = client.post(f"/sessions/{share['id']}/viewers/{viewer}/revoke", headers=anna)
+    else:
+        r = client.post(f"/sessions/{share['id']}/stop", headers=anna)
+    assert r.status_code == 200, r.text
+    deliver(client, push, mailer)
+    assert sent_to(push, ARJUN) == [] and mail_to(mailer, "arjun@geu.ac.in") == []
+    [row] = started(db)
+    assert row.failed_at is not None and row.payload == {}
+
+
+def test_someone_approved_by_code_later_is_not_told_sharing_started(client, db, push, anna):
+    share = start(client, anna)
+    locate(client, anna, share)
+    _, sam = signup(client, "sam@geu.ac.in", "Sam")
+    code = client.post(f"/sessions/{share['id']}/codes", headers=anna).json()["code"]
+    joined = client.post("/codes/redeem", json={"code": code}, headers=sam).json()
+    r = client.post(f"/sessions/{share['id']}/viewers/{joined['viewer_id']}/approve", headers=anna)
+    assert r.status_code == 200, r.text
+    locate(client, anna, share)
+    assert started(db) == []
+
+
+def test_a_failed_sharing_started_notice_still_stores_the_location(
+    client, db, push, anna, arjun, monkeypatch, caplog
+):
+    """The location is committed before the notice is queued: a failure there is logged, and
+    the phone still gets its normal answer for a fix that was stored."""
+
+    async def broken(session, *_args, **_kwargs):
+        # Fail part-way, after touching the database, as an outbox error would: the rollback then
+        # expires the loaded share, and nothing after it may read share.id from it.
+        await session.execute(text("select 1"))
+        raise RuntimeError("outbox down")
+
+    monkeypatch.setattr(followers, "sharing_started", broken)
+    share = start(client, anna, arjun["id"])
+    locate(client, anna, share)  # 204, not a 500
+    stored = client.get(f"/sessions/{share['id']}/location", headers=anna).json()
+    assert stored["location"]["lat"] == 30.3
+    assert "sharing started notice failed" in caplog.text and "RuntimeError" in caplog.text
+    assert started(db) == [] and sent_to(push, ARJUN) == []
+    locate(client, anna, share)  # the share keeps taking fixes

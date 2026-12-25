@@ -4,7 +4,8 @@ A student books 1 to 15 nights, starting at most 30 days ahead; the warden of th
 approves or declines it (head wardens and admins may decide any). Once started, a leave is an
 ordinary open outing (outings.home_leave_id) due back on the end day, so the late alert,
 escalation and return work as for any outing. One open leave per student, by the database.
-Everything here is behind campus_settings.leave_enabled (api/deps.LeaveOn).
+campus_settings.leave_enabled stops new bookings only (api/home_leave.book_leave): a leave that
+exists lives on whether it is on or off.
 
 "Today" is the campus (IST) date. Booking, cancelling and deciding take `now` so tests can set
 the clock. Nothing here commits: the routes audit, queue alerts and commit together.
@@ -17,18 +18,23 @@ office may move an approved leave's end day (change_end), within the same 15 nig
 sweep expires leaves that can no longer happen and sends the reminders (alerts.leave_sweep).
 """
 
+import csv
+import io
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
 from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models import (
     Escalation,
+    Gate,
     HomeLeave,
+    Hostel,
     LeaveStatus,
     Outing,
     User,
@@ -63,6 +69,10 @@ class Refused(Exception):
         self.message = message
 
 
+class AccountOff(Exception):
+    """The student's account was deleted or turned off while the booking waited for it."""
+
+
 class AlreadyOpen(Exception):
     """The student already has a leave waiting, booked or under way."""
 
@@ -77,6 +87,10 @@ class NotOpen(Exception):
 
 class DatesPassed(Exception):
     """An approval after the leave's start day: it could no longer start as booked."""
+
+
+class Busy(Exception):
+    """An open leave's row is held by someone else right now: a start, a decision, a cancel."""
 
 
 class NotStartable(Exception):
@@ -304,8 +318,10 @@ async def book(session: AsyncSession, student: User, body: LeaveIn, now: datetim
     locked = await session.get(
         User, student.id, with_for_update={"read": True}, populate_existing=True
     )
-    if locked is None:
-        raise Refused(NO_HOSTEL)
+    if locked is None or not locked.active:
+        # Deleted or turned off after the request signed in: turning an account off closes its
+        # open leave, and a booking that waited on it must not leave a new one behind.
+        raise AccountOff
     student = locked
     if student.hostel_id is None:
         raise Refused(NO_HOSTEL)
@@ -351,6 +367,75 @@ async def cancel(
     leave.closed_at = now
     await outbox.cancel(session, alert_keys(leave.id))
     return leave
+
+
+# The office's note on a leave closed because the account was turned off (it shows on the
+# student's record and, once the account is back on, to the student).
+ACCOUNT_OFF_NOTE = "Closed when the account was turned off."
+NOTE_MAX = 200  # HomeLeave.note's length
+
+
+async def lock_open(session: AsyncSession, student_id: uuid.UUID) -> list[HomeLeave]:
+    """The student's open leaves under a row lock, as the database has them. Busy if one is
+    held by someone else (a start, a decision, a cancel): never waited for, as a start then
+    needs the student's row to save its outing, which the caller (turning the account off)
+    holds, and the two would wait on each other."""
+    open_ = (HomeLeave.student_id == student_id, HomeLeave.closed_at.is_(None))
+    held = list(
+        await session.scalars(
+            select(HomeLeave)
+            .where(*open_)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+    )
+    every = await session.scalar(select(func.count()).select_from(HomeLeave).where(*open_))
+    if every != len(held):
+        raise Busy
+    return held
+
+
+async def close_account_off(
+    session: AsyncSession, leave: HomeLeave, by: uuid.UUID, now: datetime
+) -> None:
+    """The student's account was turned off (by `by`) before this leave started (waiting or
+    booked; the caller holds it from `lock_open` and has checked they aren't out). It closes
+    and stays on their record as declined by that staff member, the note saying why: the one
+    final status that shows the office's note and who closed it wherever leaves are listed
+    ("cancelled" reads as the student's own doing). A booked leave's approval stays in the
+    audit log. Its alerts still queued are given up. The student isn't told: they're signed
+    out, and nothing is sent to an account that is off."""
+    leave.status = LeaveStatus.DECLINED
+    leave.decided_by = by
+    leave.decided_at = now
+    leave.called_parent = False  # that was about the approval, if there was one
+    leave.closed_at = now
+    note = f"{ACCOUNT_OFF_NOTE} Earlier note: {leave.note}" if leave.note else ACCOUNT_OFF_NOTE
+    leave.note = note[:NOTE_MAX]
+    await outbox.cancel(session, alert_keys(leave.id))
+
+
+async def has_open(session: AsyncSession, student_id: uuid.UUID) -> bool:
+    """Whether the student has a leave waiting, booked or under way (a pure read)."""
+    return bool(
+        await session.scalar(
+            select(
+                select(HomeLeave.id)
+                .where(HomeLeave.student_id == student_id, HomeLeave.closed_at.is_(None))
+                .exists()
+            )
+        )
+    )
+
+
+async def any_for(session: AsyncSession, staff: Staff) -> bool:
+    """Whether any leave of the staff member's hostels exists, open or closed (a pure read):
+    the Leave page is the office's register of home leave, so it stays while there is one."""
+    return bool(
+        await session.scalar(
+            select(select(HomeLeave.id).where(staff.covers(HomeLeave.hostel_id)).exists())
+        )
+    )
 
 
 async def mine(
@@ -431,11 +516,17 @@ class EndChanged:
 
 def end_refusal(leave: HomeLeave, end_day: date, away: bool, now: datetime) -> str | None:
     """Why the office can't move this leave's end day to `end_day`, or None: the same 1 to 15
-    nights as a booking (spec Q4), and once away, not to a day already gone."""
+    nights as a booking (spec Q4); once away, not to a day already gone; and before it has
+    started, not to today or earlier (it starts only before its end day, so it could never
+    start and the sweep would expire it). Its own end day again is no move, and isn't refused
+    for that."""
     if problem := _nights_refusal(leave.start_day, end_day):
         return problem
-    if away and end_day < rules.ist_date(now):
+    today = rules.ist_date(now)
+    if away and end_day < today:
         return "The return day has already passed."
+    if not away and end_day != leave.end_day and end_day <= today:
+        return "This leave hasn't started. Pick a return day after today."
     return None
 
 
@@ -540,22 +631,205 @@ def _in_view(view: View) -> tuple[ColumnElement[bool], tuple]:
     return HomeLeave.closed_at.is_not(None), (HomeLeave.closed_at.desc(),)
 
 
-async def queue(
-    session: AsyncSession, staff: Staff, view: View
-) -> list[tuple[HomeLeave, User | None, Outing | None]]:
-    """One view of the office's leaves (a warden: their hostels only), at most LISTED rows.
-    waiting: oldest first; booked: by start day; away: the earliest due (overdue) first;
-    past: closed, newest first."""
-    where, order = _in_view(view)
-    rows = await session.execute(
+def _office_rows():
+    return (
         select(HomeLeave, User, Outing)
         .outerjoin(User, User.id == HomeLeave.student_id)
         .outerjoin(Outing, Outing.home_leave_id == HomeLeave.id)
-        .where(staff.covers(HomeLeave.hostel_id), where)
-        .order_by(*order)
-        .limit(LISTED)
+    )
+
+
+def _in_scope(staff: Staff, hostel_id: uuid.UUID | None) -> list[ColumnElement[bool]]:
+    """The office's leaves (by the hostel booked from), optionally one of its hostels (checked
+    by the caller)."""
+    where = [staff.covers(HomeLeave.hostel_id)]
+    if hostel_id is not None:
+        where.append(HomeLeave.hostel_id == hostel_id)
+    return where
+
+
+async def queue(
+    session: AsyncSession, staff: Staff, view: View, hostel_id: uuid.UUID | None = None
+) -> list[tuple[HomeLeave, User | None, Outing | None]]:
+    """One view of the office's leaves (a warden: their hostels only; `hostel_id`: one of
+    them), at most LISTED rows. waiting: oldest first; booked: by start day; away: the
+    earliest due (overdue) first; past: closed, newest first."""
+    where, order = _in_view(view)
+    rows = await session.execute(
+        _office_rows().where(*_in_scope(staff, hostel_id), where).order_by(*order).limit(LISTED)
     )
     return [tuple(r) for r in rows]
+
+
+def _starting_in(days: tuple[date, date] | None) -> list[ColumnElement[bool]]:
+    """Leaves whose start day is in [first, last] (a range puts a leave in by its start day)."""
+    if days is None:
+        return []
+    return [HomeLeave.start_day >= days[0], HomeLeave.start_day <= days[1]]
+
+
+async def past(
+    session: AsyncSession,
+    staff: Staff,
+    *,
+    hostel_id: uuid.UUID | None,
+    days: tuple[date, date] | None,
+    before: datetime | None,
+    limit: int,
+) -> tuple[list[tuple[HomeLeave, User | None, Outing | None]], datetime | None]:
+    """The office's closed leaves (back, declined, cancelled, expired), newest closed first; an
+    optional hostel and start-day range; `before` (a closed_at) pages back, never splitting
+    leaves closed at the same instant (one sweep expires many at once). Returns the page and
+    the next `before`, None on the last page."""
+    from app.services.records import whole_ties  # records imports services that import this
+
+    base = (
+        _office_rows()
+        .where(*_in_scope(staff, hostel_id), HomeLeave.closed_at.is_not(None), *_starting_in(days))
+        .order_by(HomeLeave.closed_at.desc(), HomeLeave.id.desc())
+    )
+    if before is not None:
+        base = base.where(HomeLeave.closed_at < before)
+    rows = list(await session.execute(base.limit(limit + 1)))
+    page, more = await whole_ties(
+        session,
+        base,
+        rows,
+        limit,
+        at=lambda row: row[0].closed_at,
+        col=HomeLeave.closed_at,
+        id_col=HomeLeave.id,
+        row_id=lambda row: row[0].id,
+    )
+    return [tuple(r) for r in page], (page[-1][0].closed_at if more else None)
+
+
+# The leave register download's columns, in order (as the Register's download: plain words,
+# every time on the campus clock).
+REGISTER_COLUMNS = (
+    "Student",
+    "Roll number",
+    "Hostel",
+    "Email",
+    "Destination",
+    "Start day",
+    "Return day",
+    "Nights",
+    "Return day first booked",
+    "Status",
+    "Decided by",
+    "Decided (IST)",
+    "Called parent",
+    "Left (IST)",
+    "Left through",
+    "Due back (IST)",
+    "Back (IST)",
+    "Came back through",
+    "Minutes late",
+    "Corrected by office",
+)
+_CLOSED_WORDS = {
+    LeaveStatus.DECLINED: "Declined",
+    LeaveStatus.CANCELLED: "Cancelled by student",
+    LeaveStatus.EXPIRED: "Expired",
+}
+
+
+def _register_status(leave: HomeLeave, outing: Outing | None, late: int, now: datetime) -> str:
+    if outing is not None:
+        if outing.returned_at is not None:
+            return "Back late" if late > 0 else "Back on time"
+        return "Late, not back" if outing.expected_return_at < now else "Away"
+    if leave.status is LeaveStatus.PENDING:
+        return "Waiting"
+    return _CLOSED_WORDS.get(leave.status, "Booked")
+
+
+async def register_csv(
+    session: AsyncSession,
+    staff: Staff,
+    first: date,
+    last: date,
+    hostel_id: uuid.UUID | None = None,
+) -> str:
+    """Every leave of the office's hostels (optionally one, checked by the caller) starting in
+    [first, last], any status, by start day then when booked: who, where, what was decided,
+    and when and how the student left and came back. Typed cells are neutralised as in the
+    Register's download (services/admin.outings_csv)."""
+    from app.services import admin as office  # admin imports this module
+
+    decider = aliased(User)
+    out_gate, in_gate = aliased(Gate), aliased(Gate)
+    rows = await session.execute(
+        select(
+            HomeLeave,
+            User,
+            Outing,
+            Hostel.name,
+            decider.name,
+            out_gate.name,
+            in_gate.name,
+            office.CORRECTED,
+            office.CANCELLED,
+        )
+        .outerjoin(User, User.id == HomeLeave.student_id)
+        .outerjoin(Outing, Outing.home_leave_id == HomeLeave.id)
+        .outerjoin(Hostel, Hostel.id == HomeLeave.hostel_id)  # the hostel booked from
+        .outerjoin(decider, decider.id == HomeLeave.decided_by)
+        .outerjoin(out_gate, out_gate.id == Outing.out_gate_id)
+        .outerjoin(in_gate, in_gate.id == Outing.in_gate_id)
+        .where(*_in_scope(staff, hostel_id), *_starting_in((first, last)))
+        .order_by(HomeLeave.start_day, HomeLeave.created_at)
+    )
+    safe, ist = office._safe, office._ist
+    buffer = io.StringIO()
+    buffer.write(office.CSV_BOM)
+    writer = csv.writer(buffer)
+    writer.writerow(REGISTER_COLUMNS)
+    now = datetime.now(UTC)
+    for leave, u, o, hostel, decided_by, out_name, in_name, corrected, cancelled in rows:
+        if u is not None:
+            name = u.name
+        else:  # a deleted account: only a leave its outing used is kept, with the name on it
+            name = office.student_name(o, u) if o is not None else "(deleted account)"
+        roll_no = u.roll_no if u is not None else (o.student_roll_no if o is not None else None)
+        late = 0
+        taken: list[str | int] = [""] * 7  # never started
+        if o is not None:
+            late = max(
+                0, int(((o.returned_at or now) - o.expected_return_at).total_seconds() // 60)
+            )
+            # A cancel closed the record at the time it started: no return, no lateness.
+            taken = [
+                ist(o.left_at),
+                safe(office._through(o.out_via, out_name)),
+                ist(o.expected_return_at),
+                "" if cancelled else ist(o.returned_at),
+                "" if cancelled else safe(office._through(o.in_via, in_name)),
+                "" if cancelled else late,
+                "Yes" if corrected else "No",
+            ]
+        cancelled_tap = o is not None and cancelled
+        status = office.CANCELLED_STATUS if cancelled_tap else _register_status(leave, o, late, now)
+        writer.writerow(
+            [
+                safe(name),
+                safe(roll_no or ""),
+                safe(hostel or ""),
+                safe(u.email if u is not None else ""),
+                safe(leave.destination),
+                leave.start_day.isoformat(),
+                leave.end_day.isoformat(),
+                nights_of(leave),
+                leave.original_end_day.isoformat() if leave.original_end_day else "",
+                status,
+                safe(decided_by or ""),
+                ist(leave.decided_at),
+                "Yes" if leave.called_parent else "No",
+                *taken,
+            ]
+        )
+    return buffer.getvalue()
 
 
 async def one(

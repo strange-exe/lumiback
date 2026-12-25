@@ -6,13 +6,18 @@ never names a student. Scoped like the register: an outing, escalation or reques
 the hostel the student was in at the time (outings.hostel_id), and a warden sees only theirs.
 
 What counts:
-- outings: those that left in the range, except a mistaken tap the office cancelled;
+- outings: those that left in the range, except a mistaken tap the office cancelled and home
+  leave (counted on its own, below);
 - gate vs self-reported: how each left (a gate scan, or the app or website);
 - back and late: returns with a recorded time (not "not recorded": a later tap-out closed
   them, so when they came back isn't known), late when at least a full minute past the due
   time (the moved time, for running late), as on the register;
-- escalations: opened in the range; requests: approved or declined, for days in the range;
-- running late: outings whose student moved their due time.
+- escalations: opened in the range, home leave's aside; requests: approved or declined, for
+  days in the range;
+- running late: outings whose student moved their due time;
+- leave: home leaves booked from the hostel (HomeLeave.hostel_id) starting in the range, any
+  status; taken (an outing that isn't a cancelled mistaken tap), back and late as for trips;
+  escalations opened in the range on leave outings, by the outing's hostel.
 """
 
 import csv
@@ -26,15 +31,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
     Escalation,
+    HomeLeave,
     Hostel,
     InVia,
+    LeaveStatus,
     Outing,
     OutingRequest,
     RequestStatus,
     User,
     Via,
 )
-from app.schemas import Report, ReportHostel, ReportStats, ReportWeek
+from app.schemas import Report, ReportHostel, ReportLeaveStats, ReportStats, ReportWeek
 from app.services.admin import CANCELLED, CSV_BOM, IST, _safe, ist_days
 from app.services.staff import Staff
 
@@ -68,7 +75,11 @@ _minutes_late = func.floor(
 def _counted(staff: Staff, start: date, end: date):  # noqa: ANN202 - a SQL condition
     since, until = ist_days(start, end)
     return and_(
-        staff.covers(Outing.hostel_id), Outing.left_at >= since, Outing.left_at < until, ~CANCELLED
+        staff.covers(Outing.hostel_id),
+        Outing.left_at >= since,
+        Outing.left_at < until,
+        ~CANCELLED,
+        Outing.home_leave_id.is_(None),
     )
 
 
@@ -101,7 +112,11 @@ async def _outings(session: AsyncSession, staff: Staff, start: date, end: date) 
     )
 
 
-async def _escalations(session: AsyncSession, staff: Staff, start: date, end: date) -> dict:
+async def _escalations(
+    session: AsyncSession, staff: Staff, start: date, end: date, *, leave: bool = False
+) -> dict:
+    """Escalations opened in the range, by the outing's hostel: of trips, or (`leave`) of home
+    leave outings."""
     since, until = ist_days(start, end)
     hostel = Outing.hostel_id
     return _rows(
@@ -114,8 +129,35 @@ async def _escalations(session: AsyncSession, staff: Staff, start: date, end: da
             .select_from(Escalation)
             .join(Outing, Outing.id == Escalation.outing_id)
             .where(
-                staff.covers(hostel), Escalation.created_at >= since, Escalation.created_at < until
+                staff.covers(hostel),
+                Escalation.created_at >= since,
+                Escalation.created_at < until,
+                Outing.home_leave_id.is_not(None) if leave else Outing.home_leave_id.is_(None),
             )
+            .group_by(func.rollup(hostel))
+        )
+    )
+
+
+async def _leave(session: AsyncSession, staff: Staff, start: date, end: date) -> dict:
+    """Home leaves booked from each hostel starting in the range, with their outings."""
+    hostel = HomeLeave.hostel_id
+    taken = and_(Outing.id.is_not(None), ~CANCELLED)
+    return _rows(
+        await session.execute(
+            select(
+                hostel.label("hostel_id"),
+                func.grouping(hostel).label("total"),
+                func.count().label("booked"),
+                func.count().filter(HomeLeave.status == LeaveStatus.APPROVED).label("approved"),
+                func.count().filter(HomeLeave.status == LeaveStatus.DECLINED).label("declined"),
+                func.count().filter(taken).label("taken"),
+                func.count().filter(taken, _back).label("back"),
+                func.count().filter(taken, _late).label("returned_late"),
+            )
+            .select_from(HomeLeave)
+            .outerjoin(Outing, Outing.home_leave_id == HomeLeave.id)
+            .where(staff.covers(hostel), HomeLeave.start_day >= start, HomeLeave.start_day <= end)
             .group_by(func.rollup(hostel))
         )
     )
@@ -198,7 +240,18 @@ async def _weeks(session: AsyncSession, staff: Staff, start: date, end: date) ->
     return weeks
 
 
-def _stats(*parts: dict | None) -> ReportStats:
+def _leave_stats(leave: dict | None, escalations: dict | None) -> ReportLeaveStats:
+    names = ("booked", "approved", "declined", "taken", "back", "returned_late")
+    counts = {k: (leave or {}).get(k, 0) for k in names}
+    back = counts["back"]
+    return ReportLeaveStats(
+        **counts,
+        late_rate=counts["returned_late"] / back if back else None,
+        escalations=(escalations or {}).get("escalations", 0),
+    )
+
+
+def _stats(*parts: dict | None, leave: ReportLeaveStats | None = None) -> ReportStats:
     merged = dict(_EMPTY)
     for part in parts:
         if part:
@@ -210,6 +263,7 @@ def _stats(*parts: dict | None) -> ReportStats:
         late_rate=late / back if back else None,
         # Half a minute rounds up, as people count.
         median_minutes_late=math.floor(median + 0.5) if median is not None else None,
+        leave=leave or ReportLeaveStats(),
     )
 
 
@@ -222,27 +276,32 @@ async def build(session: AsyncSession, staff: Staff, start: date, end: date) -> 
     outings = await _outings(session, staff, start, end)
     escalations = await _escalations(session, staff, start, end)
     requests = await _requests(session, staff, start, end)
-    rows = [
-        ReportHostel(
-            hostel_id=hostel_id,
-            hostel=name,
-            **_stats(
-                outings.get(hostel_id), escalations.get(hostel_id), requests.get(hostel_id)
-            ).model_dump(),
+    leave = await _leave(session, staff, start, end)
+    leave_escalations = await _escalations(session, staff, start, end, leave=True)
+
+    def stats(key: uuid.UUID | None | str) -> ReportStats:
+        return _stats(
+            outings.get(key),
+            escalations.get(key),
+            requests.get(key),
+            leave=_leave_stats(leave.get(key), leave_escalations.get(key)),
         )
+
+    rows = [
+        ReportHostel(hostel_id=hostel_id, hostel=name, **stats(hostel_id).model_dump())
         for hostel_id, name in hostels
     ]
-    # Students who hadn't chosen a hostel: a row of their own, only when there is something
-    # in it (only every-hostel staff can see it: a warden's scope never covers no hostel).
-    if any(None in part for part in (outings, escalations, requests)):
-        none = _stats(outings.get(None), escalations.get(None), requests.get(None))
-        rows.append(ReportHostel(hostel_id=None, hostel=NO_HOSTEL, **none.model_dump()))
+    # Students who hadn't chosen a hostel (or leave booked from a hostel since deleted): a row
+    # of their own, only when there is something in it (only every-hostel staff can see it:
+    # a warden's scope never covers no hostel).
+    if any(None in part for part in (outings, escalations, requests, leave, leave_escalations)):
+        rows.append(ReportHostel(hostel_id=None, hostel=NO_HOSTEL, **stats(None).model_dump()))
     return Report(
         start=start,
         end=end,
         every_hostel=staff.every_hostel,
         hostels=rows,
-        total=_stats(outings.get("total"), escalations.get("total"), requests.get("total")),
+        total=stats("total"),
         weeks=await _weeks(session, staff, start, end),
     )
 
@@ -260,6 +319,13 @@ CSV_COLUMNS = (
     "Requests approved",
     "Requests declined",
     "Running late used",
+    "Home leave booked",
+    "Home leave approved",
+    "Home leave declined",
+    "Home leave taken",
+    "Back from leave",
+    "Back late from leave",
+    "Home leave escalations",
 )
 
 
@@ -277,6 +343,13 @@ def _csv_row(name: str, s: ReportStats) -> list[object]:
         s.requests_approved,
         s.requests_declined,
         s.running_late,
+        s.leave.booked,
+        s.leave.approved,
+        s.leave.declined,
+        s.leave.taken,
+        s.leave.back,
+        s.leave.returned_late,
+        s.leave.escalations,
     ]
 
 

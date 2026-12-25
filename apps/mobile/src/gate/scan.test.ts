@@ -3,6 +3,7 @@ import {
   answersAfter,
   answersCarry,
   blockedTapCopy,
+  checkoutNotice,
   confirmCopy,
   doneCopy,
   gateCode,
@@ -224,6 +225,35 @@ describe("doneCopy", () => {
       ).detail,
     ).toBe(
       "Tapped in at North Gate, 1 h 30 min late. This is recorded as late. Your leave is closed.",
+    );
+  });
+});
+
+describe("checkoutNotice", () => {
+  const leave = { id: "l1", start_day: "2026-12-19", end_day: "2026-12-21" };
+
+  // Safe return is ticked on Today before the gate asks "home leave or short trip?", so the
+  // tick can arrive with a leave. A leave never starts safe return: no session id, by design.
+  it("never blames the email limit when a home leave started with safe return ticked", () => {
+    const notice = checkoutNotice(true, { safe_return_session_id: null, home_leave: leave }, null);
+    expect(notice).toMatch(/^Safe return doesn't run on home leave/);
+    expect(notice).not.toMatch(/too many/);
+  });
+
+  it("says nothing on a leave when safe return wasn't ticked", () => {
+    expect(
+      checkoutNotice(false, { safe_return_session_id: null, home_leave: leave }, null),
+    ).toBeNull();
+  });
+
+  it("is the usual safe-return notice on an ordinary trip", () => {
+    expect(checkoutNotice(true, { safe_return_session_id: null, home_leave: null }, null)).toMatch(
+      /too many safe-return emails/,
+    );
+    expect(checkoutNotice(true, { safe_return_session_id: null }, null)).toMatch(/too many/);
+    expect(checkoutNotice(true, { safe_return_session_id: "s1" }, "started")).toBeNull();
+    expect(checkoutNotice(true, { safe_return_session_id: "s1" }, "denied")).toMatch(
+      /Allow location/,
     );
   });
 });

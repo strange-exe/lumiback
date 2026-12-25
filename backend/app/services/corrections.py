@@ -39,7 +39,7 @@ from app.models import (
 )
 from app.schemas import AdminOuting, CorrectionAsk, CorrectionIn, CorrectionOut, CorrectionQueue
 from app.services import outings, safe_return
-from app.services.admin import CORRECTABLE_FOR, _register_row, audit, student_name
+from app.services.admin import CORRECTABLE_FOR, audit, register_row, student_name
 from app.services.rules import IST, clock
 from app.services.staff import Staff
 
@@ -328,7 +328,7 @@ async def _register(
         .limit(limit)
         .execution_options(populate_existing=True)
     )
-    return [_register_row(o, u, gate, hostel, now) for o, u, gate, hostel in rows]
+    return [register_row(o, u, gate, hostel, now) for o, u, gate, hostel in rows]
 
 
 async def queue(session: AsyncSession, staff: Staff) -> CorrectionQueue:

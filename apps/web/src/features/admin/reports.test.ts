@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   barPercent,
   dayText,
+  hasHomeLeave,
   isEmptyReport,
   minutesText,
   percentText,
@@ -121,6 +122,71 @@ test("a report with nothing in it is empty", () => {
   };
   assert.equal(isEmptyReport(report), true);
   assert.equal(isEmptyReport({ ...report, total: { ...zero, requests_declined: 1 } }), false);
+  // Home leave is counted on its own: a range with only leave in it is not empty.
+  const leave = {
+    booked: 0,
+    approved: 0,
+    declined: 0,
+    taken: 0,
+    back: 0,
+    returned_late: 0,
+    late_rate: null,
+    escalations: 0,
+  };
+  assert.equal(isEmptyReport({ ...report, total: { ...zero, leave } }), true);
+  assert.equal(
+    isEmptyReport({ ...report, total: { ...zero, leave: { ...leave, booked: 1 } } }),
+    false,
+  );
+  assert.equal(
+    isEmptyReport({ ...report, total: { ...zero, leave: { ...leave, escalations: 1 } } }),
+    false,
+  );
+});
+
+test("the Home leave section shows only once there is leave booked or escalated", () => {
+  const zero = {
+    outings: 3,
+    gate_out: 3,
+    self_out: 0,
+    back: 3,
+    returned_late: 0,
+    late_rate: null,
+    median_minutes_late: null,
+    escalations: 0,
+    requests_approved: 0,
+    requests_declined: 0,
+    running_late: 0,
+  };
+  const leave = {
+    booked: 0,
+    approved: 0,
+    declined: 0,
+    taken: 0,
+    back: 0,
+    returned_late: 0,
+    late_rate: null,
+    escalations: 0,
+  };
+  const report = {
+    start: "2026-10-01",
+    end: "2026-10-31",
+    every_hostel: true,
+    hostels: [],
+    total: zero,
+    weeks: [],
+  };
+  // No leave block (an older API) or one with nothing in it: no section, so no lede sentence.
+  assert.equal(hasHomeLeave(report), false);
+  assert.equal(hasHomeLeave({ ...report, total: { ...zero, leave } }), false);
+  assert.equal(
+    hasHomeLeave({ ...report, total: { ...zero, leave: { ...leave, booked: 1 } } }),
+    true,
+  );
+  assert.equal(
+    hasHomeLeave({ ...report, total: { ...zero, leave: { ...leave, escalations: 1 } } }),
+    true,
+  );
 });
 
 test("the total row says whose hostels it adds up", () => {

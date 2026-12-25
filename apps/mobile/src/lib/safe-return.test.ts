@@ -32,6 +32,17 @@ test("ticked but not started says the contact wasn't emailed", () => {
   expect(safeReturnNotice(true, null, null)).toMatch(/wasn't emailed/);
 });
 
+// A home leave never starts safe return (backend/app/services/home_leave.py), so there is no
+// session id, and the email limit has nothing to do with it.
+test("ticked, then a home leave started: says safe return doesn't run, not the email limit", () => {
+  const notice = safeReturnNotice(true, null, null, true);
+  expect(notice).toBe(
+    "Safe return doesn't run on home leave, so your emergency contact wasn't emailed. You can still share your location from Live.",
+  );
+  expect(notice).not.toMatch(/too many/);
+  expect(safeReturnNotice(false, null, null, true)).toBeNull();
+});
+
 test("emailed but location can't be sent says how to fix it", () => {
   expect(safeReturnNotice(true, "id", "denied")).toMatch(/Allow location/);
   expect(safeReturnNotice(true, "id", "servicesOff")).toMatch(/Turn on location/);

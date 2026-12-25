@@ -332,7 +332,7 @@ async def scan(
     going_out = open_outing is None or (stale and body.intent == "out")
 
     leave = None
-    if going_out and await leave_enabled(session):
+    if going_out:  # leave switched on or off: switching off stops only new bookings
         student = await session.get(User, user_id)
         assert student is not None  # the caller is signed in as this user
         # Only a student's leave starts (staff never act on their own: see set_role).

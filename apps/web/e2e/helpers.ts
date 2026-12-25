@@ -31,6 +31,9 @@ export async function signIn(page: Page, who = STUDENT): Promise<void> {
 export async function ensureIn(page: Page): Promise<void> {
   await page.goto("/home");
   const back = page.getByRole("button", { name: "I'm back" });
+  // isVisible() doesn't wait: read before the out view has drawn, it says false and the student
+  // stays out for every later test. Wait until the page shows one state or the other.
+  await expect(back.or(page.getByRole("heading", { name: "Heading out?" }))).toBeVisible();
   if (await back.isVisible()) {
     await back.click();
     await expect(page.getByRole("heading", { name: "Heading out?" })).toBeVisible();

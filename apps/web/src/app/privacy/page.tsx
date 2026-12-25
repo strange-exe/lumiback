@@ -29,8 +29,9 @@ const PARTS: Part[] = [
       "If you say you're running late: how much later (15, 30 or 60 minutes), when you said it, the due-back time before and after, and the optional reason you give.",
       "Your location, only while you are sharing it. We keep just your latest position, never a trail.",
       "Who looked at your share and when, so you can see it. Guests who follow you give a name for you to recognise.",
+      "Share contacts: the email addresses you invite and who accepted, so you can pick them when you share. A contact gives nobody your location by itself. It is deleted when either of you removes it, or when either account is deleted.",
       "When you tap out or in at a gate: which gate, the time, whether the scan was accepted, how far your phone was from the gate and how precise its GPS was. Never your coordinates.",
-      "If you allow notifications in the app: a push token for your phone, used to tell you about follow requests, approvals, reminders before you're due back, when you're 30 minutes past your return time, news about someone you follow (back, late, running late, sharing timed out), new hostel board posts, and app update notices. If you don't use the app, request decisions and the late alert are emailed to your university address instead.",
+      "If you allow notifications in the app: a push token for your phone, used to tell you about follow requests, approvals, reminders before you're due back, when you're 30 minutes past your return time, news about someone you follow (back, late, running late, sharing timed out), share contact invites, when someone accepts your share contact invite, when someone who picked you for a share starts sharing their location with you, new hostel board posts, and app update notices. If you don't use the app, request decisions, the late alert, share contact invites and “sharing with you” notices are emailed to your university address instead.",
       "Hostel board: the posts the hostel office (or a Lumiback developer, who can do anything the office can) puts up for your hostel or for every hostel (timings, mess, laundry, maintenance), a record of which posts were shown to you, so new ones can be marked New, and a record of which posts were for you when they were sent. Neither record has a time or anything else in it.",
       "On your phone, while you're out: a copy of your current trip (destination, times and your hostel office's number) so the app can show it without a connection. The app drops it the next time it loads after you're back, and deletes it when you sign in or out.",
       "Error reports: when something breaks on the website or in the app, it sends us what went wrong so we can fix it: the error message, where in the code it happened, the page's path (never what follows a ? or #), the app version and whether it was the website, Android or iPhone. Before anything is stored, our server removes emails, phone numbers, roll numbers, your name, coordinates, tokens and other secrets from it. The same error is counted together, and only the latest report is kept with a link to your account, if you were signed in. When something breaks on our own server, it keeps only the kind of error, where in our code it happened and which feature was in use, never what you sent or who you are.",
@@ -39,7 +40,7 @@ const PARTS: Part[] = [
   {
     heading: "Who can see it",
     items: [
-      "Nobody sees your location unless you start sharing and approve them. That includes hostel admins, with one safety exception below.",
+      "Nobody sees your location unless you start sharing and choose them: a share contact you pick for that share, or someone with a code whom you approve. That includes hostel admins, with one safety exception below.",
       "Hostel admins (wardens and security staff given admin access) see the outing register: your name, email, roll number, hostel, destination, when you left, when you're due and when you returned, and whether each was scanned at a gate or self-reported. They also see gate scans, including refused ones, and can download the register as a spreadsheet.",
       "Admins can also download the People list: students and staff (wardens, head wardens and admins), with each person's name, email, roll number, role, hostel, whether the account is set up, and phone number, never an emergency contact. Wardens and head wardens can download only the students in the hostels they look after, for example to follow up with students who haven't set up yet.",
       "Admins see your outing requests, including the phone numbers on them, so they can decide and call if needed.",
@@ -78,7 +79,7 @@ const PARTS: Part[] = [
   {
     heading: "Where it's stored",
     items: [
-      "The app runs on Render, the database on Supabase, emails (sign-up codes and password-reset links, a notice to your address when your password is changed or reset, a notice to your old address, if you had confirmed it, when the hostel office changes your account's email, request decisions and “Are you OK?” alerts to students who don't use the app, late-student alerts to admins, and safe-return emails to an emergency contact you chose) are sent through Resend, and app notifications through Expo's push service (Firebase on Android). They process data only to run Lumiback.",
+      "The app runs on Render, the database on Supabase, emails (sign-up codes and password-reset links, a notice to your address when your password is changed or reset, a notice to your old address, if you had confirmed it, when the hostel office changes your account's email, request decisions and “Are you OK?” alerts to students who don't use the app, share contact invites and “sharing with you” notices to contacts who don't use the app, late-student alerts to admins, and safe-return emails to an emergency contact you chose) are sent through Resend, and app notifications through Expo's push service (Firebase on Android). They process data only to run Lumiback.",
       `Emails to ${SUPPORT_EMAIL} are forwarded to the Lumiback team's inbox and answered from there; an automatic reply confirms we got it.`,
       "Map images come from OpenStreetMap's tile servers, which see your IP address and the map area shown; “Open in Google Maps” sends the position to Google only when you click it.",
     ],
@@ -86,7 +87,7 @@ const PARTS: Part[] = [
   {
     heading: "Your choices",
     items: [
-      "Stop a share or remove a viewer at any time; they lose access at once.",
+      "Stop a share, remove a viewer or remove a share contact at any time; they lose access at once.",
       <>
         Download a copy of your data from the <Link href="/account">Account</Link> page, or Profile
         in the app: a JSON file with your account, contacts, outings, requests, home leave, shares

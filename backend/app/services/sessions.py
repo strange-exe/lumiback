@@ -42,14 +42,19 @@ async def create(session: AsyncSession, sharer: User, body: SessionCreateIn) -> 
     source = ShareSource(body.source)
     wanted = set(body.viewer_user_ids)
     if wanted:
+        # FOR SHARE: a removal of one of these contacts in flight is waited for, and then the
+        # row is gone (refused); one that comes after waits for this share's commit, so its
+        # revoke reaches the viewer rows granted here.
         allowed = set(
             (
                 await session.execute(
-                    select(Contact.contact_user_id).where(
+                    select(Contact.contact_user_id)
+                    .where(
                         Contact.owner_id == sharer.id,
                         Contact.status == ContactStatus.ACCEPTED,
                         Contact.contact_user_id.in_(wanted),
                     )
+                    .with_for_update(read=True)
                 )
             ).scalars()
         )

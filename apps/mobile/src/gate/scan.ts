@@ -2,6 +2,7 @@
  * Gate scanning, as pure functions (no Expo imports) so they are unit-tested.
  * The scan screen turns these into camera, location and API calls.
  */
+import { safeReturnNotice, type OutingShareStart } from "@/lib/safe-return";
 import { formatMinutes } from "@/lib/time";
 
 /** Same shape the API accepts (backend/app/security/gate_codes.py): a /g/ URL or the bare triple. */
@@ -249,6 +250,24 @@ export function doneCopy(
     title: "Welcome back",
     detail: outing.late_minutes > 0 ? tapped : `${tapped} Your trip is closed.`,
   };
+}
+
+/**
+ * What to say about safe return after a tap-out, if anything. The tick is made on Today, before
+ * the gate asks "home leave or short trip?", so it can arrive with a leave: that gets its own
+ * sentence, never the email-limit one.
+ */
+export function checkoutNotice(
+  safeReturn: boolean,
+  outing: { safe_return_session_id?: string | null; home_leave?: unknown },
+  started: OutingShareStart | null,
+): string | null {
+  return safeReturnNotice(
+    safeReturn,
+    outing.safe_return_session_id,
+    started,
+    Boolean(outing.home_leave),
+  );
 }
 
 /**

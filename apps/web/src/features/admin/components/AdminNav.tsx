@@ -18,7 +18,7 @@ interface Section {
   for: readonly Role[] | "staff";
   /** What the guided tour calls it (features/tour/steps.ts). */
   tour?: TargetId;
-  /** Shown only while home leave is switched on. */
+  /** Shown only while overview.leave_enabled (switched on, or any leave on record). */
   leave?: true;
 }
 
@@ -74,7 +74,7 @@ export function AdminNav({
   viewAs?: boolean;
   /** What waits in each queue (features/admin/live.ts); null shows no counts. */
   counts?: Attention | null;
-  /** Home leave is switched on: the Leave section shows. */
+  /** overview.leave_enabled (switched on, or any leave on record): the Leave section shows. */
   leave?: boolean;
 }): ReactNode {
   const path = usePathname();

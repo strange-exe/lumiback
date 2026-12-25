@@ -206,8 +206,6 @@ class SessionCreateIn(Input):
             raise ValueError(f"{self.source} sessions last at most {cap} minutes")
         if self.source == "manual" and not self.viewer_user_ids:
             raise ValueError("choose at least one contact to share with")
-        if self.source in ("tab_live", "app") and self.viewer_user_ids:
-            raise ValueError(f"{self.source} viewers join with a code, not by id")
         if len(set(self.viewer_user_ids)) != len(self.viewer_user_ids):
             raise ValueError("viewer_user_ids contains duplicates")
         return self
@@ -780,8 +778,11 @@ class CampusOut(BaseModel):
     curfew: str | None = None  # "20:00", IST
     curfew_at: datetime | None = None
     today: TodayRulesOut | None = None
-    # Home leave is switched on (campus_settings.leave_enabled). Older apps ignore it.
+    # Home leave shows for this student: switched on (campus_settings.leave_enabled), or they
+    # have a leave open. Older apps ignore it.
     leave_enabled: bool = False
+    # New bookings are taken: the switch itself.
+    leave_booking: bool = False
 
     @field_serializer("curfew_at")
     def _in_ist(self, value: datetime | None) -> str | None:
@@ -906,8 +907,9 @@ class AdminOverview(BaseModel):
     open_escalations: int = 0  # late students who didn't answer, not yet handled
     corrections: int = 0  # students' correction asks plus unrecorded returns to fix
     open_help: int = 0  # students who pressed Help, not yet handled
-    # Home leave: switched on (the office's Leave section shows), requests waiting for a
-    # decision, and students away on leave and not yet due.
+    # Home leave: the office's Leave section shows (switched on, or any leave of the viewer's
+    # hostels on record, open or closed), requests waiting for a decision, and students away
+    # on leave and not yet due.
     leave_enabled: bool = False
     pending_leave: int = 0
     on_leave: int = 0
@@ -987,6 +989,8 @@ class StudentRecordOut(BaseModel):
     late: int
     open_escalations: int
     requests: int
+    # Home leaves booked from the viewer's hostels, any status (the record's Leave tab).
+    leaves: int = 0
 
 
 class CorrectionAsk(BaseModel):
@@ -1347,6 +1351,9 @@ class AdminLeaveOut(BaseModel):
     # A pending leave: still with the hostel's wardens, or with the head wardens (the hostel
     # has no warden, or they were told to back them up).
     waiting_on: Literal["warden", "head_office"] | None = None
+    # Its outing once it started, as a Register row (home_leave filled): when and how the
+    # student left and came back, and how late.
+    outing: AdminOuting | None = None
 
     @field_serializer("parent_knows_at", "decided_at", "created_at", "expected_return_at")
     def _in_ist(self, value: datetime | None) -> str | None:
@@ -1358,6 +1365,17 @@ class RecordRequestPage(BaseModel):
 
     items: list[AdminRequestOut]
     next_before: datetime | None  # a created_at: pass as ?before= for older requests
+
+    @field_serializer("next_before")
+    def _in_ist(self, value: datetime | None) -> str | None:
+        return value.astimezone(IST).isoformat() if value else None
+
+
+class LeavePage(BaseModel):
+    """The office's past home leave (the leave register), newest closed first."""
+
+    items: list[AdminLeaveOut]
+    next_before: datetime | None  # a closed_at: pass as ?before= for older leaves
 
     @field_serializer("next_before")
     def _in_ist(self, value: datetime | None) -> str | None:
@@ -1640,9 +1658,23 @@ class AnnouncementStatus(BaseModel):
 # ---------- wave 4: reports (the office) ----------
 
 
+class ReportLeaveStats(BaseModel):
+    """Home leave's own figures: leaves booked from the hostel whose start day is in the range."""
+
+    booked: int = 0  # any status
+    approved: int = 0  # by current status
+    declined: int = 0
+    taken: int = 0  # has an outing that isn't a cancelled mistaken tap
+    back: int = 0  # of `taken`, as `back` for trips
+    returned_late: int = 0
+    late_rate: float | None = None  # returned_late / back; None with nobody back
+    escalations: int = 0  # opened in the range on leave outings
+
+
 class ReportStats(BaseModel):
     """One hostel's numbers (or the campus's) for a range of IST days. Counts only: never a
-    student's name, roll number or anything else that says who."""
+    student's name, roll number or anything else that says who. Home leave is counted on its
+    own (`leave`), never in the trip numbers."""
 
     outings: int  # left in the range (a cancelled mistaken tap isn't one)
     gate_out: int  # left through a gate scan
@@ -1655,6 +1687,7 @@ class ReportStats(BaseModel):
     requests_approved: int  # outing requests for days in the range
     requests_declined: int
     running_late: int  # outings where the student moved their due time
+    leave: ReportLeaveStats = ReportLeaveStats()
 
 
 class ReportHostel(ReportStats):

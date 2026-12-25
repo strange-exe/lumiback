@@ -12,9 +12,10 @@ export const RECORD_TABS = [
 ] as const;
 export type RecordTab = (typeof RECORD_TABS)[number]["value"];
 
-/** The tabs to show: Leave only while home leave is switched on (it ships dark). */
-export function recordTabs(leaveOn: boolean): (typeof RECORD_TABS)[number][] {
-  return RECORD_TABS.filter((t) => leaveOn || t.value !== "leave");
+/** The tabs to show: Leave only when there is leave to show (the office's Leave section
+ * shows, or this student has home leave on record). */
+export function recordTabs(leave: boolean): (typeof RECORD_TABS)[number][] {
+  return RECORD_TABS.filter((t) => leave || t.value !== "leave");
 }
 
 const PER_PAGE = 20;

@@ -152,7 +152,7 @@ export function OutingRow({
           onPress={onFix}
           accessibilityRole="button"
           accessibilityLabel={`Something wrong with ${outing.destination ?? "this outing"}? Ask the hostel office to fix it`}
-          style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+          style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
         >
           <T tone="label" style={{ color: c.link }}>
             Something wrong?

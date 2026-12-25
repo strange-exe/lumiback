@@ -185,7 +185,7 @@ async def _leave_upkeep(
     try:
         async with session.begin_nested():
             campus = await session.get(CampusSettings, 1)
-    except Exception as e:  # the approval reminders wait (as if leave were off); the rest run
+    except Exception as e:  # every step still runs; expiry news only drops "Book again"
         failed.append(("settings", e))
     done = await alerts.leave_sweep(
         session,

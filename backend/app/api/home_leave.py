@@ -1,5 +1,6 @@
 """Multi-day home leave: the student's bookings (/leave) and the hostel office's decisions
-(/admin/leave). Every route exists only while an admin has switched leave on (deps.LeaveOn).
+(/admin/leave). Every route checks the caller first. Switching leave off (Settings) stops new
+bookings only: every leave that exists lives on (read, cancel, start, decide, move, return).
 
 The office sees only its own hostels' leaves (by the hostel the student booked from); another
 hostel's leave is a 404, as if it didn't exist. It decides waiting leaves and moves an
@@ -9,16 +10,19 @@ Reads are pure, so a developer's view as reads them; every change is refused the
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
+from pydantic import AwareDatetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.admin import NO_STORE, day_range, own_hostel
 from app.api.deps import (
+    UNAUTHORIZED,
     CurrentUser,
     IdempotencyKey,
-    LeaveOn,
     LimiterDep,
     OutboxDep,
     PushDep,
@@ -27,7 +31,8 @@ from app.api.deps import (
     enforce,
     too_many,
 )
-from app.models import HomeLeave, Hostel, LeaveStatus, Outing, User
+from app.db import allow_long_queries
+from app.models import Gate, HomeLeave, Hostel, LeaveStatus, Outing, User
 from app.push import DAY, PushMessage
 from app.schemas import (
     AdminLeaveOut,
@@ -36,16 +41,17 @@ from app.schemas import (
     LeaveIn,
     LeaveListOut,
     LeaveOut,
+    LeavePage,
     OutingOut,
 )
 from app.security.rate_limit import Limit, RateLimited
-from app.services import alerts, idempotency, outings, staff
+from app.services import alerts, gates, idempotency, outings, staff
 from app.services import home_leave as svc
-from app.services.admin import person_label, student_name
+from app.services.admin import MAX_EXPORT_DAYS, person_label, register_row, student_name
 from app.services.audit_trail import AUDIT_TARGET_MAX, audit
 
-router = APIRouter(prefix="/leave", tags=["home leave"], dependencies=[LeaveOn])
-office = APIRouter(prefix="/admin/leave", tags=["home leave"], dependencies=[LeaveOn])
+router = APIRouter(prefix="/leave", tags=["home leave"])
+office = APIRouter(prefix="/admin/leave", tags=["home leave"])
 
 # Each booking pushes the hostel's wardens: a few an hour is plenty (one open leave at a time).
 LEAVE_ASKS = Limit(max_hits=10, window_seconds=3600)
@@ -63,6 +69,7 @@ ALREADY_OPEN = HTTPException(
     status.HTTP_409_CONFLICT,
     detail="You already have home leave booked or waiting. Cancel it first to book another.",
 )
+LEAVE_OFF = HTTPException(status.HTTP_409_CONFLICT, detail="Home leave is switched off right now.")
 
 
 async def _student_only(session: AsyncSession, me: User) -> None:
@@ -128,7 +135,8 @@ async def book_leave(
     key: IdempotencyKey = None,
 ) -> LeaveOut:
     """Books home leave for the hostel's office to decide, and tells its wardens. A retry with
-    the same Idempotency-Key gets that leave as it is now, with no second booking or push."""
+    the same Idempotency-Key gets that leave as it is now, with no second booking or push,
+    even once leave is switched off; a new booking then is refused (LEAVE_OFF)."""
     await _student_only(session, me)
     student_id, name = me.id, me.name  # readable after a rollback
     digest = idempotency.fingerprint(body)
@@ -136,12 +144,16 @@ async def book_leave(
         first := await idempotency.replay(session, student_id, LEAVE_ROUTE, key, digest)
     ) is not None:
         return await _replayed(session, first, student_id)
+    if not await gates.leave_enabled(session):
+        raise LEAVE_OFF
     await enforce(limiter, "leave:user", str(student_id), LEAVE_ASKS)
     now = datetime.now(UTC)
     try:
         leave = await svc.book(session, me, body, now)
     except svc.Refused as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=e.message) from None
+    except svc.AccountOff:
+        raise UNAUTHORIZED from None  # as sign-in answers a turned-off account: the app signs out
     except svc.AlreadyOpen:
         # A copy of this request (same key) that got there first: its answer, not a 409.
         first = await idempotency.replay(session, student_id, LEAVE_ROUTE, key, digest)
@@ -217,12 +229,31 @@ async def start_leave(
 # ---------- the hostel office ----------
 
 
+async def leave_hostel(
+    session: AsyncSession, staff_: staff.Staff, hostel_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """A leave view's hostel filter: one of the office's hostels (own_hostel), and for staff of
+    every hostel one that exists. Either way another or unknown id is 404 "Not found"."""
+    hostel_id = own_hostel(staff_, hostel_id)
+    if hostel_id is not None and await session.get(Hostel, hostel_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Not found")
+    return hostel_id
+
+
 async def leave_rows(
     session: AsyncSession, rows: list[tuple[HomeLeave, User | None, Outing | None]], now: datetime
 ) -> list[AdminLeaveOut]:
     """Rows for the office (the Leave page and a student's record, api/records.py), with
-    hostel and decider names read once for the page."""
+    hostel, gate and decider names read once for the page. A started leave carries its outing
+    as a Register row."""
     hostel_ids = {leave.hostel_id for leave, _, _ in rows if leave.hostel_id}
+    hostel_ids |= {o.hostel_id for _, _, o in rows if o is not None and o.hostel_id}
+    gate_ids = {o.out_gate_id for _, _, o in rows if o is not None and o.out_gate_id}
+    gates_ = (
+        dict((await session.execute(select(Gate.id, Gate.name).where(Gate.id.in_(gate_ids)))).all())
+        if gate_ids
+        else {}
+    )
     hostels = (
         dict(
             (
@@ -290,6 +321,16 @@ async def leave_rows(
                 emergency_phone=contact.emergency_phone if contact else None,
                 original_end_day=leave.original_end_day,
                 waiting_on=svc.waiting_on(leave, staffed),
+                outing=register_row(
+                    o,
+                    u,
+                    gates_.get(o.out_gate_id) if o.out_gate_id else None,
+                    hostels.get(o.hostel_id) if o.hostel_id else None,
+                    now,
+                    leave,
+                )
+                if o is not None
+                else None,
             )
         )
     return out
@@ -297,12 +338,73 @@ async def leave_rows(
 
 @office.get("")
 async def list_leave(
-    staff_: StaffUser, session: SessionDep, view: svc.View = "waiting"
+    staff_: StaffUser,
+    session: SessionDep,
+    view: svc.View = "waiting",
+    hostel_id: uuid.UUID | None = None,
 ) -> list[AdminLeaveOut]:
     """One view of the office's leaves: waiting (oldest first), booked, away (overdue first)
-    or past (newest first)."""
-    rows = await svc.queue(session, staff_, view)
+    or past (newest first; older phone builds: new clients page GET /past). `hostel_id`: one
+    of the office's hostels (the one booked from)."""
+    rows = await svc.queue(session, staff_, view, await leave_hostel(session, staff_, hostel_id))
     return await leave_rows(session, rows, datetime.now(UTC))
+
+
+@office.get("/past")
+async def past_leave(
+    staff_: StaffUser,
+    session: SessionDep,
+    start: Annotated[date | None, Query(alias="from")] = None,
+    end: Annotated[date | None, Query(alias="to")] = None,
+    hostel_id: uuid.UUID | None = None,
+    before: AwareDatetime | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> LeavePage:
+    """The leave register: closed leaves (back, declined, cancelled, expired), newest closed
+    first, a page at a time. `from`/`to`: leaves starting in that range (either, both or
+    neither); `before`: the previous page's `next_before`."""
+    days = day_range(start, end)
+    rows, next_before = await svc.past(
+        session,
+        staff_,
+        hostel_id=await leave_hostel(session, staff_, hostel_id),
+        days=days,
+        before=before,
+        limit=limit,
+    )
+    return LeavePage(
+        items=await leave_rows(session, rows, datetime.now(UTC)), next_before=next_before
+    )
+
+
+@office.get("/register.csv")
+async def leave_register_csv(
+    staff_: StaffUser,
+    session: SessionDep,
+    start: Annotated[date, Query(alias="from")],
+    end: Annotated[date, Query(alias="to")],
+    hostel_id: uuid.UUID | None = None,
+) -> Response:
+    """The leave register as a spreadsheet: every leave starting in [from, to] (IST dates, at
+    most MAX_EXPORT_DAYS), any status, as the Register's download (GET /admin/outings.csv)."""
+    hostel_id = await leave_hostel(session, staff_, hostel_id)
+    if end < start or (end - start).days >= MAX_EXPORT_DAYS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Choose a range of at most {MAX_EXPORT_DAYS} days",
+        )
+    if start.year < 2000 or end.year > 2999:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Choose real dates")
+    await allow_long_queries(session)
+    body = await svc.register_csv(session, staff_, start, end, hostel_id)
+    return Response(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="home-leave-{start}-to-{end}.csv"',
+            **NO_STORE,
+        },
+    )
 
 
 @office.post("/{leave_id}/decision")

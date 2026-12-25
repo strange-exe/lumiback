@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   exportBackPath,
+  exportLatestDay,
   exportMessage,
   exportProblemFor,
   exportRangeProblem,
@@ -91,4 +92,42 @@ test("a failed download keeps the chosen hostel", () => {
     exportBackPath("busy", "2026-11-01", "2026-11-07", "<b>"),
     "/admin?export_error=busy&from=2026-11-01&to=2026-11-07#export-heading",
   );
+});
+
+test("the leave register downloads from its own route and comes back to Leave, Past", () => {
+  assert.equal(
+    exportUpstreamPath("2026-11-01", "2026-11-07", null, "leave"),
+    "/admin/leave/register.csv?from=2026-11-01&to=2026-11-07",
+  );
+  assert.equal(
+    exportUpstreamPath("2026-11-01", "2026-11-07", HOSTEL, "leave"),
+    `/admin/leave/register.csv?from=2026-11-01&to=2026-11-07&hostel_id=${HOSTEL}`,
+  );
+  assert.equal(
+    exportBackPath("range", "2026-01-01", "2026-06-30", HOSTEL, "leave"),
+    `/admin/leave?view=past&export_error=range&from=2026-01-01&to=2026-06-30&hostel=${HOSTEL}#export-heading`,
+  );
+  assert.equal(
+    exportBackPath("dates", "javascript:alert(1)", null, null, "leave"),
+    "/admin/leave?view=past&export_error=dates#export-heading",
+  );
+});
+
+test("the leave register says it can't be downloaded in its own words; the rest are shared", () => {
+  assert.equal(
+    exportMessage("denied", "leave"),
+    "The leave register can't be downloaded right now.",
+  );
+  assert.equal(exportMessage("denied"), "Only admins can download the register.");
+  for (const key of ["dates", "order", "range", "unavailable", "busy", "failed"]) {
+    assert.equal(exportMessage(key, "leave"), exportMessage(key), key);
+  }
+  assert.equal(exportMessage("toString", "leave"), null);
+});
+
+test("the Register downloads up to today; the leave register up to the booking window", () => {
+  assert.equal(exportLatestDay("2026-12-25"), "2026-12-25");
+  assert.equal(exportLatestDay("2026-12-25", "register"), "2026-12-25");
+  // Waiting and Booked leave can start up to 30 days ahead, and is in the leave register.
+  assert.equal(exportLatestDay("2026-12-25", "leave"), "2027-01-24");
 });

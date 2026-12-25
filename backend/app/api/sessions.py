@@ -4,6 +4,7 @@ Visibility rules (PLAN §4.5): no relation to a session -> 404 (its existence is
 a viewer whose access ended -> 403; the sharer sees everything about their own session.
 """
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -16,6 +17,7 @@ from app.api.deps import (
     HubDep,
     LeaveTimerDep,
     LimiterDep,
+    OutboxDep,
     PrincipalDep,
     PushDep,
     SessionDep,
@@ -47,10 +49,13 @@ from app.schemas import (
 )
 from app.security.rate_limit import Limit
 from app.services import codes as code_svc
+from app.services import followers as follower_svc
 from app.services import leaving as leave_svc
 from app.services import locations as loc_svc
 from app.services import sessions as svc
 from app.services.authz import Role, is_live, resolve_access, resolve_user_access
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -293,20 +298,40 @@ LOCATION_UPDATES_PER_SESSION = Limit(max_hits=120, window_seconds=60)
 
 @router.put("/{session_id}/location", status_code=status.HTTP_204_NO_CONTENT)
 async def put_location(
-    body: LocationIn, share: OwnSession, session: SessionDep, hub: HubDep, limiter: LimiterDep
+    body: LocationIn,
+    share: OwnSession,
+    me: CurrentUser,
+    session: SessionDep,
+    hub: HubDep,
+    limiter: LimiterDep,
+    sender: OutboxDep,
 ) -> Response:
     """Sharer's device reports its latest position. Only the latest real and the latest
-    mock-location fix are kept."""
-    await enforce(limiter, "location:session", str(share.id), LOCATION_UPDATES_PER_SESSION)
+    mock-location fix are kept. The first one tells the share's picked contacts it started."""
+    # Read once: a rollback below expires the loaded share, and reading share.id after it would
+    # reload outside the async context (MissingGreenlet) and answer a stored fix with a 500.
+    share_id = share.id
+    await enforce(limiter, "location:session", str(share_id), LOCATION_UPDATES_PER_SESSION)
     try:
-        await loc_svc.upsert(session, share.id, body)
+        first = await loc_svc.upsert(session, share_id, body)
     except loc_svc.SessionNotLive:
         raise SESSION_ENDED from None
     except loc_svc.FutureTimestamp:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail="recorded_at is in the future"
         ) from None
-    await hub.publish(LocationUpdated(share.id))
+    if first:
+        # Best effort: the fix is already committed, so a failed notice must not turn its answer
+        # into a 500. Not tried again: later fixes are not the first.
+        try:
+            ids = await follower_svc.sharing_started(session, me, share, sender.web_url)
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            logger.exception("sharing started notice failed for share %s", share_id)
+        else:
+            sender.send_now(ids)
+    await hub.publish(LocationUpdated(share_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

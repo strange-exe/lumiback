@@ -13,6 +13,7 @@ import {
   isDeveloper,
   isStaff,
   kioskLink,
+  leavePastQuery,
   outingsQuery,
   pairingSteps,
   parseHolidayDate,
@@ -47,8 +48,20 @@ describe("outingsQuery (wave 5: search the office's outings)", () => {
     expect(outingsQuery({ q: " riya " })).toBe("?q=riya");
     expect(outingsQuery({ q: "r" })).toBe("");
     expect(outingsQuery({ state: "back", q: "22CS" })).toBe("?state=back&q=22CS");
-    // Away on home leave (the Leave section's Away list records their return).
-    expect(outingsQuery({ state: "leave" })).toBe("?state=leave");
+  });
+
+  it("no longer asks for home leave: a leave's outing comes with the leave itself", () => {
+    // @ts-expect-error "leave" is not one of the office's outing states any more.
+    outingsQuery({ state: "leave" });
+  });
+});
+
+describe("leavePastQuery (the Leave section's Past, 20 a page)", () => {
+  it("asks for the newest page, then the page before a closed time", () => {
+    expect(leavePastQuery(null)).toBe("limit=20");
+    expect(leavePastQuery("2026-12-20T21:04:11+05:30")).toBe(
+      "limit=20&before=2026-12-20T21%3A04%3A11%2B05%3A30",
+    );
   });
 });
 

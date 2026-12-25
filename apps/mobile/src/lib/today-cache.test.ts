@@ -1,5 +1,9 @@
 import {
   MAX_CACHE_LENGTH,
+  offlineBackBy,
+  offlineFooter,
+  offlineLeftAt,
+  offlineReading,
   offlineView,
   parseTodayCache,
   serializeTodayCache,
@@ -171,6 +175,97 @@ describe("offlineView", () => {
 
   test("nothing saved, nothing shown", () => {
     expect(offlineView(null, ME, SAVED)).toBeNull();
+  });
+});
+
+describe("home leave offline", () => {
+  // Left on Friday evening, due back on Monday evening.
+  const DUE = Date.parse("2026-11-09T20:00:00+05:30");
+  const away: Outing = {
+    ...outing,
+    destination: "Haldwani",
+    left_at: "2026-11-06T17:30:00+05:30",
+    expected_return_at: "2026-11-09T20:00:00+05:30",
+    original_return_at: null,
+    safe_return_session_id: null,
+    home_leave: { id: "55555555-5555-4555-8555-555555555555" } as Outing["home_leave"],
+  };
+  const cache = todaySnapshot(ME, away, SAVED);
+  const trip = todaySnapshot(ME, outing, SAVED).outing!;
+
+  test("the kept copy says it is a home leave, and nothing more about it", () => {
+    expect(cache.outing?.home_leave).toBe(true);
+    expect(serializeTodayCache(cache)).not.toContain("55555555");
+    expect(parseTodayCache(serializeTodayCache(cache))).toEqual(cache);
+    // A trip's copy is written as before.
+    expect("home_leave" in trip).toBe(false);
+  });
+
+  test("a copy kept by an older app (no flag) still reads, as a trip", () => {
+    const old = JSON.parse(serializeTodayCache(cache)) as { outing: Record<string, unknown> };
+    delete old.outing.home_leave;
+    const read = parseTodayCache(JSON.stringify(old));
+    expect(read?.outing?.destination).toBe("Haldwani");
+    expect(read?.outing?.home_leave).toBeUndefined();
+    // Anything but true is not a leave, and doesn't spoil the rest.
+    old.outing.home_leave = "yes";
+    expect(parseTodayCache(JSON.stringify(old))?.outing?.home_leave).toBeUndefined();
+  });
+
+  test("a leave's copy is kept until its return time, not for one day", () => {
+    const view = offlineView(cache, ME, DUE - 60 * MINUTE);
+    expect(view?.state).toBe("out");
+    expect(view?.asOf).toBe("Offline: as of Sun 8 Nov, 8:14 PM");
+    // Late and still offline: it stays for a day past the return time, then goes.
+    expect(offlineView(cache, ME, DUE + TODAY_CACHE_MAX_AGE_MS)?.state).toBe("late");
+    expect(offlineView(cache, ME, DUE + TODAY_CACHE_MAX_AGE_MS + 1)).toBeNull();
+  });
+
+  test("a leave due within the day is still kept for a day, like a trip", () => {
+    const soon = todaySnapshot(
+      ME,
+      { ...away, expected_return_at: "2026-11-08T21:00:00+05:30" },
+      SAVED,
+    );
+    expect(offlineView(soon, ME, SAVED + TODAY_CACHE_MAX_AGE_MS)).not.toBeNull();
+  });
+
+  test("the return shows its day with the time; a trip's shows the time", () => {
+    expect(offlineBackBy(cache.outing!)).toBe("Mon 9 Nov, 8:00 PM");
+    expect(offlineBackBy(trip)).toBe("10:00 PM");
+    expect(offlineLeftAt(cache.outing!)).toBe("Fri 6 Nov, 5:30 PM");
+    expect(offlineLeftAt(trip)).toBe("6:02 PM");
+  });
+
+  test("the board counts a leave in days, and a trip in hours and minutes", () => {
+    expect(offlineReading(cache.outing!, DUE - 2 * 24 * 60 * MINUTE)).toMatchObject({
+      text: "2",
+      unit: "days left",
+    });
+    expect(offlineReading(cache.outing!, DUE - 90 * MINUTE)).toMatchObject({ text: "1:30" });
+    expect(offlineReading(cache.outing!, DUE + 30_000)).toMatchObject({ state: "late" });
+    expect(offlineReading(cache.outing!, DUE + 26 * 60 * MINUTE)).toMatchObject({
+      text: "+1",
+      unit: "day late",
+    });
+    const tripDue = Date.parse(trip.expected_return_at);
+    expect(offlineReading(trip, tripDue - 32 * MINUTE)).toMatchObject({
+      text: "32",
+      unit: "min left",
+    });
+    expect(offlineReading(trip, tripDue + 18 * MINUTE)).toMatchObject({ text: "+18" });
+  });
+
+  test("the footer never offers I'm back or running late on a leave", () => {
+    const words = offlineFooter(cache.outing);
+    expect(words).not.toMatch(/I'm back|running late/i);
+    expect(words).toBe(
+      "Scanning in at the gate and Help alerts need a connection. Calling the hostel office doesn't.",
+    );
+    expect(offlineFooter(trip)).toBe(
+      "Tapping in, I'm back, running late and Help alerts need a connection. Calling the hostel office doesn't.",
+    );
+    expect(offlineFooter(null)).toBe("Tapping out needs a connection.");
   });
 });
 

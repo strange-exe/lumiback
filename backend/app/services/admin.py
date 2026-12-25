@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import case, delete, exists, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, case, delete, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -54,6 +54,7 @@ from app.services.account_links import has_password
 from app.services.audit_trail import AUDIT_TARGET_MAX, audit, shorten
 from app.services.audit_trail import fit_pair as fit_pair  # re-exported (accounts.py, tests)
 from app.services.gates import campus_settings, kiosk_health, leave_enabled, quiet_hours
+from app.services.home_leave import any_for as home_leave_any_for
 from app.services.home_leave import brief as home_leave_brief
 from app.services.outings import rules_in_use, status_of
 from app.services.rules import ist_date
@@ -310,7 +311,7 @@ async def overview(session: AsyncSession, staff: Staff) -> AdminOverview:
             )
         )
         or 0,
-        leave_enabled=await leave_enabled(session),
+        leave_enabled=await leave_enabled(session) or await home_leave_any_for(session, staff),
         # By the hostel the student booked from, like the office's leave lists.
         pending_leave=(
             await session.scalar(
@@ -346,6 +347,16 @@ def _register_filters(hostel_id: uuid.UUID | None, q: str | None) -> list:
     return where
 
 
+def in_register(now: datetime) -> ColumnElement[bool]:
+    """Home leave has its own register (the Leave page): a leave outing is in the main
+    Register only while it is not back and past its return time, so a student late from leave
+    is still wherever staff act on late students."""
+    return or_(
+        Outing.home_leave_id.is_(None),
+        Outing.returned_at.is_(None) & (Outing.expected_return_at < now),
+    )
+
+
 async def open_outings(
     session: AsyncSession,
     staff: Staff,
@@ -354,9 +365,11 @@ async def open_outings(
     q: str | None = None,
     limit: int = REGISTER_MAX,
 ) -> list[AdminOuting]:
-    """Students currently out: `overdue`, `out` (not yet due, home leave aside), `leave` (away
-    on home leave, overdue or not) or `all`. Most urgent first.
-    `back`: outings that ended today (IST), latest first, for the office to correct.
+    """Students currently out: `overdue` (home leave too), `out` (not yet due, home leave
+    aside), `leave` (away on home leave, overdue or not: kept for older phone builds) or `all`
+    (home leave only once late, in_register). Most urgent first.
+    `back`: outings that ended today (IST), latest first, for the office to correct; home
+    leave returns are on the Leave page.
     At most `limit` (a caller asking for REGISTER_MAX + 1 can tell the list was cut)."""
     now = datetime.now(UTC)
     query = (
@@ -368,6 +381,8 @@ async def open_outings(
         .where(staff.covers(Outing.hostel_id), *_register_filters(hostel_id, q))
         .limit(limit)
     )
+    if state in ("all", "back"):
+        query = query.where(in_register(now))
     if state == "back":
         query = query.where(Outing.returned_at >= ist_midnight(now)).order_by(
             Outing.returned_at.desc()
@@ -381,10 +396,10 @@ async def open_outings(
     elif state == "leave":
         query = query.where(Outing.home_leave_id.is_not(None))
     rows = await session.execute(query)
-    return [_register_row(o, u, g, h, now, leave) for o, u, g, h, leave in rows]
+    return [register_row(o, u, g, h, now, leave) for o, u, g, h, leave in rows]
 
 
-def _register_row(
+def register_row(
     o: Outing,
     u: User | None,
     gate_name: str | None,
@@ -430,6 +445,7 @@ async def late_today(
 ) -> list[AdminOuting]:
     """Everyone late today: back after their return time, or still out past it. Most late first.
     "Today" is the IST day the return time fell on, so 8 PM latecomers are tonight's list.
+    Home leave only while still out (in_register): once back, its lateness is on the Leave page.
     At most `limit`, ordered before the cut: whatever is left out is the least late."""
     now = datetime.now(UTC)
     rows = await session.execute(
@@ -444,12 +460,13 @@ async def late_today(
             Outing.expected_return_at >= ist_midnight(now),
             Outing.expected_return_at < now,
             or_(Outing.returned_at.is_(None), Outing.returned_at > Outing.expected_return_at),
+            in_register(now),
         )
         # Most late first in SQL, before the cut: a cut drops the least late, never the most.
         .order_by((func.coalesce(Outing.returned_at, now) - Outing.expected_return_at).desc())
         .limit(limit)
     )
-    late = [_register_row(o, u, g, h, now, leave) for o, u, g, h, leave in rows]
+    late = [register_row(o, u, g, h, now, leave) for o, u, g, h, leave in rows]
     return sorted(late, key=lambda r: r.late_minutes, reverse=True)
 
 
@@ -612,7 +629,8 @@ async def outings_csv(
     hostel_id: uuid.UUID | None = None,
 ) -> str:
     """The register for [start, end] (IST dates, inclusive), oldest first, optionally for one
-    of the office's hostels (checked by the caller)."""
+    of the office's hostels (checked by the caller). No home leave, late or not: the Leave
+    page downloads its own (home_leave.register_csv)."""
     since, until = ist_days(start, end)
     out_gate, in_gate = aliased(Gate), aliased(Gate)
     query = (
@@ -630,7 +648,12 @@ async def outings_csv(
         .outerjoin(out_gate, out_gate.id == Outing.out_gate_id)
         .outerjoin(in_gate, in_gate.id == Outing.in_gate_id)
         .outerjoin(Hostel, Hostel.id == Outing.hostel_id)  # the hostel at the time
-        .where(staff.covers(Outing.hostel_id), Outing.left_at >= since, Outing.left_at < until)
+        .where(
+            staff.covers(Outing.hostel_id),
+            Outing.left_at >= since,
+            Outing.left_at < until,
+            Outing.home_leave_id.is_(None),
+        )
         .order_by(Outing.left_at)
     )
     if hostel_id is not None:

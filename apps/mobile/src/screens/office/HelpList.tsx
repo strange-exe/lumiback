@@ -111,7 +111,7 @@ function HelpCard({ help: h, onHandled }: { help: HelpRequest; onHandled: () => 
               }
               accessibilityRole="link"
               accessibilityLabel={`Open map of ${h.name}'s location`}
-              style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+              style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
             >
               <T tone="label" style={{ color: c.link }}>
                 Open map

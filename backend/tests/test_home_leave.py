@@ -5,6 +5,8 @@ Two hostels, a student in each, a warden of Hostel A only, and a head warden.
 """
 
 import asyncio
+import csv
+import io
 import uuid
 from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta
@@ -18,8 +20,8 @@ from app.api import home_leave as home_leave_api
 from app.models import CampusSettings, User, UserRole
 from app.push import MemoryPushSender
 from app.schemas import LeaveIn
+from app.services import accounts, alerts, home_leave
 from app.services import admin as admin_svc
-from app.services import alerts, home_leave
 from app.services import outings as outings_svc
 from app.services.rules import IST, ist_date
 from app.services.safe_return import PER_STUDENT, reserve
@@ -170,14 +172,42 @@ def on(db):
 
 def test_campus_reports_leave_enabled_even_without_rules(client, db):
     riya = signup(client, "riya@geu.ac.in", "Riya")[1]  # no hostel: the campus default rules
-    assert client.get("/campus", headers=riya).json()["leave_enabled"] is False
+
+    def fields() -> tuple:
+        body = client.get("/campus", headers=riya).json()
+        return body["leave_enabled"], body["leave_booking"]
+
+    assert fields() == (False, False)
     leave_on(db)
-    assert client.get("/campus", headers=riya).json()["leave_enabled"] is True
+    assert fields() == (True, True)
     # No rules set up: the early answer still says so (apps show the leave panel).
     db.execute(text("UPDATE campus_settings SET default_rule_set_id = NULL"))
     db.commit()
     body = client.get("/campus", headers=riya).json()
-    assert (body["today"], body["leave_enabled"]) == (None, True)
+    assert (body["today"], body["leave_enabled"], body["leave_booking"]) == (None, True, True)
+
+
+def test_campus_shows_leave_while_on_or_for_an_open_leave_and_booking_only_while_on(
+    client, db, anna, bina
+):
+    def fields(headers) -> tuple:
+        body = client.get("/campus", headers=headers).json()
+        return body["leave_enabled"], body["leave_booking"]
+
+    assert fields(anna) == (False, False)
+    leave_on(db)
+    assert fields(anna) == (True, True)
+    got = booked(client, anna)
+    leave_on(db, False)
+    assert fields(anna) == (True, False)
+    assert fields(bina) == (False, False)
+    # No rules set up: the early answer says the same.
+    db.execute(text("DELETE FROM day_rules"))
+    db.commit()
+    body = client.get("/campus", headers=anna).json()
+    assert (body["today"], body["leave_enabled"], body["leave_booking"]) == (None, True, False)
+    assert client.delete(f"/leave/{got['id']}", headers=anna).status_code == 204
+    assert fields(anna) == (False, False)
 
 
 def test_settings_put_without_leave_enabled_keeps_it(client, db, admin):
@@ -225,26 +255,140 @@ def test_overview_reports_the_flag_and_leave_counts(client, db, admin):
     assert client.get("/admin/overview", headers=admin).json()["leave_enabled"] is True
 
 
-def test_every_leave_route_is_404_while_flag_off(client, db, admin, warden, anna):
-    """Booking, cancelling, starting, deciding and moving the end day. With the flag off they
-    don't exist, for students and the office alike."""
+def test_overview_shows_leave_while_on_or_any_leave_is_on_record_in_scope(
+    client, db, admin, warden, head, hostels, anna
+):
+    """Off, the office keeps its Leave page while any leave of its hostels exists, open or
+    closed: the Leave page is the register of home leave."""
+    warden_b = signup(client, "warden.b@geu.ac.in", "Warden B")[1]
+    assert set_role(client, admin, "warden.b@geu.ac.in", "warden", [hostels["B"]]).is_success
+
+    def shown() -> dict:
+        people = {"A": warden, "B": warden_b, "head": head, "admin": admin}
+        return {
+            k: client.get("/admin/overview", headers=h).json()["leave_enabled"]
+            for k, h in people.items()
+        }
+
+    assert shown() == {"A": False, "B": False, "head": False, "admin": False}
+    leave_on(db)
+    assert shown() == {"A": True, "B": True, "head": True, "admin": True}
+    got = booked(client, anna)
+    leave_on(db, False)
+    assert shown() == {"A": True, "B": False, "head": True, "admin": True}
+    assert client.delete(f"/leave/{got['id']}", headers=anna).status_code == 204
+    assert shown() == {"A": True, "B": False, "head": True, "admin": True}  # on record
+    db.execute(text("DELETE FROM home_leaves"))
+    db.commit()
+    assert shown() == {"A": False, "B": False, "head": False, "admin": False}
+
+
+def test_only_booking_is_refused_while_flag_off(client, db, push, admin, warden, anna):
+    """Off stops new bookings only: every other leave route answers as when on (here, with no
+    leave at all, empty lists and "No such leave")."""
+    register_token(client, warden, WARDEN_PHONE)
+    push.outbox.clear()
     some = uuid.uuid4()
+    r = client.get("/leave", headers=anna)
+    assert (r.status_code, r.json()) == (200, {"open": None, "past": []})
+    r = book(client, anna)
+    assert (r.status_code, r.json()) == (409, {"detail": "Home leave is switched off right now."})
+    assert leaves(db) == [] and push.outbox == []
     calls = [
-        (anna, "GET", "/leave", None),
-        (anna, "POST", "/leave", leave()),
         (anna, "DELETE", f"/leave/{some}", None),
         (anna, "POST", f"/leave/{some}/start", None),
-        (warden, "GET", "/admin/leave", None),
         (warden, "POST", f"/admin/leave/{some}/decision", {"approve": True}),
         (warden, "POST", f"/admin/leave/{some}/end-day", {"end_day": today().isoformat()}),
     ]
     for headers, method, path, body in calls:
         r = client.request(method, path, json=body, headers=headers)
-        assert r.status_code == 404, (method, path, r.text)
+        assert (r.status_code, r.json()) == (404, {"detail": "No such leave"}), (method, path)
+    for view in ("waiting", "booked", "away", "past"):
+        assert waiting(client, warden, view) == []
+    # The leave register's routes answer like GET /admin/leave.
+    r = client.get("/admin/leave/past", headers=warden)
+    assert (r.status_code, r.json()) == (200, {"items": [], "next_before": None})
+    assert csv_rows(leave_csv(client, warden, today(), today())) == []
     assert leaves(db) == []
+
+
+def test_refusing_a_booking_while_off_takes_no_rate_limit_hit(client, db, anna):
+    for _ in range(12):
+        assert book(client, anna).status_code == 409
     leave_on(db)
-    assert client.get("/leave", headers=anna).json() == {"open": None, "past": []}
-    assert waiting(client, warden) == []
+    assert book(client, anna).status_code == 201
+
+
+def test_without_signing_in_every_leave_route_is_401_on_or_off(client, db, warden, anna):
+    """Sign-in is checked before anything else, so an unauthenticated caller can tell neither
+    the flag nor whether a leave exists. Pinned so a change of that order is a decision."""
+    leave_on(db)
+    real = approved(client, warden, anna, start=1)["id"]
+    bad_token = {"Authorization": "Bearer not-a-token"}
+    bodies = set()
+    for flag in (False, True):
+        leave_on(db, flag)
+        for some in (real, str(uuid.uuid4())):
+            calls = [
+                ("GET", "/leave", None),
+                ("POST", "/leave", leave()),
+                ("DELETE", f"/leave/{some}", None),
+                ("POST", f"/leave/{some}/start", None),
+                ("GET", "/admin/leave", None),
+                ("GET", "/admin/leave/past", None),
+                ("GET", f"/admin/leave/register.csv?from={today()}&to={today()}", None),
+                ("POST", f"/admin/leave/{some}/decision", {"approve": True}),
+                ("POST", f"/admin/leave/{some}/end-day", {"end_day": today().isoformat()}),
+            ]
+            for method, path, body in calls:
+                for headers in (None, bad_token):
+                    r = client.request(method, path, json=body, headers=headers)
+                    assert r.status_code == 401, (flag, method, path, headers, r.text)
+                    bodies.add(r.text)
+    assert len(bodies) == 1
+    assert leaves(db) == [("approved", False)]
+
+
+def test_a_student_on_the_office_routes_is_403_on_or_off(client, db, anna):
+    some = uuid.uuid4()
+    for flag in (False, True):
+        leave_on(db, flag)
+        assert client.get("/admin/leave", headers=anna).status_code == 403
+        r = decide(client, anna, str(some))
+        assert r.status_code == 403
+
+
+def test_existing_leaves_live_on_after_the_switch_goes_off(
+    client, db, push, on, warden, anna, hostels
+):
+    """Switching off writes nothing to any leave: each keeps its whole life."""
+    register_token(client, anna, ANNA_PHONE)
+    first = booked(client, anna, start=2)
+    chitra = leaver(client, "chitra@geu.ac.in", "Chitra", hostels["A"])
+    second = booked(client, chitra, start=2)
+    leave_on(db, False)
+    assert leaves(db) == [("pending", False), ("pending", False)]
+    assert client.get("/leave", headers=anna).json()["open"]["id"] == first["id"]
+    assert {x["id"] for x in waiting(client, warden)} == {first["id"], second["id"]}
+    push.outbox.clear()
+    assert decide(client, warden, first["id"]).status_code == 200
+    assert [m.title for t, m in push.outbox if ANNA_PHONE in t] == ["Home leave approved"]
+    assert decide(client, warden, second["id"], approve=False).status_code == 200
+    new_end = today() + timedelta(days=5)
+    assert end_day(client, warden, first["id"], new_end).status_code == 200
+    assert client.delete(f"/leave/{first['id']}", headers=anna).status_code == 204
+    assert book(client, leaver(client, "dia@geu.ac.in", "Dia", hostels["A"])).status_code == 409
+    assert sorted(leaves(db)) == [("cancelled", True), ("declined", True)]
+
+
+def test_a_retry_of_a_saved_booking_after_the_switch_goes_off_is_201(client, db, on, anna):
+    headers = {**anna, "Idempotency-Key": str(uuid.uuid4())}
+    first = client.post("/leave", json=leave(), headers=headers)
+    assert first.status_code == 201, first.text
+    leave_on(db, False)
+    again = client.post("/leave", json=leave(), headers=headers)
+    assert (again.status_code, again.json()["id"]) == (201, first.json()["id"])
+    assert len(leaves(db)) == 1
 
 
 # ---------- booking limits ----------
@@ -840,17 +984,18 @@ def test_gate_out_before_window_is_ordinary_outing(client, db, on, gate, warden,
     assert start(client, anna, got["id"]).status_code == 409
 
 
-def test_gate_out_does_not_start_leave_while_flag_off(client, db, on, gate, warden, anna, bina):
-    approved(client, warden, anna)
+def test_gate_out_starts_leave_while_flag_off(client, db, on, gate, warden, anna, bina):
+    got = approved(client, warden, anna)
     leave_on(db, False)
+    r = scan(client, anna, gate)
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "leave_or_trip")
     r = scan(client, anna, gate, purpose="leave")
     assert r.status_code == 200, r.text
-    assert r.json()["outing"]["home_leave"] is None
-    # No leave at all: a purpose is ignored too.
-    leave_on(db)
+    assert r.json()["outing"]["home_leave"] == brief(got)
+    # No leave at all: a purpose is ignored.
     r = scan(client, bina, gate, purpose="leave")
     assert r.status_code == 200 and r.json()["outing"]["home_leave"] is None
-    assert [o[0] for o in outings(db)] == [None, None]
+    assert [o[0] for o in outings(db)] == [got["id"], None]
 
 
 def test_a_leave_never_starts_safe_return(client, db, on, gate, warden, anna):
@@ -894,11 +1039,12 @@ def test_self_start_while_out_is_409(client, db, on, gate, warden, anna):
     assert outings(db) == [(None, False, "gate", None)]
 
 
-def test_self_start_is_404_while_flag_off(client, db, on, warden, anna):
+def test_self_start_works_while_flag_off(client, db, on, warden, anna):
     got = approved(client, warden, anna)
     leave_on(db, False)
-    assert start(client, anna, got["id"]).status_code == 404
-    assert outings(db) == []
+    r = start(client, anna, got["id"])
+    assert r.status_code == 201, r.text
+    assert outings(db) == [(got["id"], False, "self", None)]
 
 
 def test_scan_replay_within_60s_neither_double_starts_nor_ends(client, db, on, gate, warden, anna):
@@ -1049,6 +1195,46 @@ def test_a_booking_during_a_hostel_move_is_for_the_new_hostel(client, db, on, ho
             return got.hostel_id
 
     assert client.portal.call(run) == uuid.UUID(hostels["B"])
+
+
+def test_a_booking_waiting_on_a_turn_off_books_nothing(client, db, on, anna):
+    """The request signed in before the account was turned off: the booking waits for the
+    turn-off, sees it, and saves no leave (turning an account off closes its leave, and its
+    lock_open found none to close)."""
+    student_id = db.execute(
+        text("SELECT id FROM users WHERE email = 'anna@geu.ac.in'")
+    ).scalar_one()
+
+    async def run() -> None:
+        maker = client.app.state.sessionmaker
+        async with maker() as turning_off, maker() as booking:
+            student = await booking.get(User, student_id)  # as the request read it: active
+            target = await turning_off.get(User, student_id, with_for_update=True)
+            assert target is not None
+            target.deactivated_at = datetime.now(UTC)
+            await turning_off.flush()
+            task = asyncio.create_task(
+                home_leave.book(booking, student, LeaveIn(**leave()), datetime.now(UTC))
+            )
+            await asyncio.sleep(0.5)  # the booking is waiting on the turn-off
+            assert not task.done()
+            await turning_off.commit()
+            with pytest.raises(home_leave.AccountOff):
+                await task
+
+    client.portal.call(run)
+    assert leaves(db) == []
+
+
+def test_a_booking_refused_for_a_turned_off_account_answers_401(client, on, anna, monkeypatch):
+    """The same answer the sign-in check gives a turned-off account, so the app signs out."""
+
+    async def turned_off(*_args, **_kwargs):
+        raise home_leave.AccountOff
+
+    monkeypatch.setattr(home_leave_api.svc, "book", turned_off)
+    r = book(client, anna)
+    assert r.status_code == 401, r.text
 
 
 def test_a_promotion_waits_for_a_booking_in_flight(client, db, on, admin, anna):
@@ -1328,9 +1514,13 @@ def test_overview_counts_pending_and_on_leave_not_out_now(
     assert counts(admin) == (1, 1, 0, 1)
 
 
-def test_register_lists_who_is_on_leave(client, db, on, admin, warden, anna, bina):
+def test_register_lists_leave_only_while_late_and_not_back(
+    client, db, on, admin, warden, anna, bina
+):
+    """Home leave has its own register (the Leave page): a leave outing is in the main
+    Register only while it is late and not back, so every late student is still there."""
     got = approved(client, warden, anna)
-    start(client, anna, got["id"])
+    outing = start(client, anna, got["id"]).json()
     client.post("/outings", json={"destination": "Clock Tower"}, headers=bina)
 
     def listed(state: str) -> list[tuple]:
@@ -1338,10 +1528,373 @@ def test_register_lists_who_is_on_leave(client, db, on, admin, warden, anna, bin
         assert r.status_code == 200, r.text
         return sorted((o["name"], (o["home_leave"] or {}).get("id")) for o in r.json())
 
+    def late_today() -> list[str]:
+        r = client.get("/admin/late-today", headers=admin)
+        assert r.status_code == 200, r.text
+        return sorted(o["name"] for o in r.json())
+
+    def counts() -> tuple:
+        o = client.get("/admin/overview", headers=admin).json()
+        return o["out_now"], o["overdue"], o["on_leave"]
+
+    # Away and not due: on the Leave page only.
     assert listed("leave") == [("Anna", got["id"])]
     assert listed("out") == [("Bina", None)]
-    assert listed("all") == [("Anna", got["id"]), ("Bina", None)]
+    assert listed("all") == [("Bina", None)]
     assert listed("overdue") == []
+    assert counts() == (1, 0, 1)
+    # Late and not back: in the Register again, with the Home leave mark.
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = now() - interval '2 days', "
+            "expected_return_at = now() - interval '5 minutes' WHERE home_leave_id IS NOT NULL"
+        )
+    )
+    db.commit()
+    assert listed("all") == [("Anna", got["id"]), ("Bina", None)]
+    assert listed("overdue") == [("Anna", got["id"])]
+    assert listed("leave") == [("Anna", got["id"])]
+    assert late_today() == ["Anna"]
+    assert counts() == (1, 1, 0)
+    # Back (late): in none of them, nor in Back today.
+    r = client.post(
+        f"/admin/outings/{outing['id']}/correction",
+        json={"kind": "return", "returned_at": datetime.now(UTC).isoformat(), "reason": "Back"},
+        headers=warden,
+    )
+    assert r.status_code == 200, r.text
+    assert listed("all") == [("Bina", None)]
+    assert listed("overdue") == listed("leave") == listed("back") == []
+    assert late_today() == []
+
+
+def test_leave_rows_carry_their_outing_as_a_register_row(
+    client, db, on, admin, gate, warden, anna, hostels
+):
+    got = approved(client, warden, anna)
+    [row] = waiting(client, warden, "booked")
+    assert row["outing"] is None
+    assert scan(client, anna, gate, purpose="leave").status_code == 200
+    [row] = waiting(client, warden, "away")
+    outing = row["outing"]
+    assert (outing["id"], outing["out_via"], outing["out_gate"]) == (
+        row["outing_id"],
+        "gate",
+        GATE["name"],
+    )
+    assert outing["home_leave"] == brief(got)
+    assert (outing["returned_at"], outing["late_minutes"], outing["hostel"]) == (
+        None,
+        0,
+        "Hostel A",
+    )
+    assert datetime.fromisoformat(outing["left_at"]) <= datetime.now(UTC)
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = now() - interval '2 days', "
+            "expected_return_at = now() - interval '30 minutes'"
+        )
+    )
+    db.commit()
+    [row] = waiting(client, warden, "away")
+    assert (row["outing"]["status"], row["outing"]["late_minutes"]) == ("overdue", 30)
+    # The same on every route that answers a leave row: a decision, the record's Leave tab.
+    anna_id = user_id(client, admin, "anna@geu.ac.in")
+    [mine] = client.get(f"/admin/students/{anna_id}/leave", headers=warden).json()["items"]
+    assert mine["outing"]["id"] == row["outing_id"]
+    other = booked(client, leaver(client, "chitra@geu.ac.in", "Chitra", hostels["A"]))
+    assert decide(client, warden, other["id"]).json()["outing"] is None
+
+
+def test_leave_views_filter_by_hostel(client, db, on, head, warden, anna, bina, hostels):
+    a, b = booked(client, anna), booked(client, bina)
+
+    def ids(headers, **params) -> list[str] | int:
+        r = client.get("/admin/leave", params=params, headers=headers)
+        return [x["id"] for x in r.json()] if r.status_code == 200 else r.status_code
+
+    assert sorted(ids(head)) == sorted([a["id"], b["id"]])
+    assert ids(head, hostel_id=hostels["A"]) == [a["id"]]
+    assert ids(head, hostel_id=hostels["B"], view="waiting") == [b["id"]]
+    assert ids(head, hostel_id=hostels["B"], view="booked") == []
+    assert ids(warden, hostel_id=hostels["A"]) == [a["id"]]
+    r = client.get("/admin/leave", params={"hostel_id": hostels["B"]}, headers=warden)
+    assert (r.status_code, r.json()) == (404, {"detail": "Not found"})
+    assert ids(warden, hostel_id=str(uuid.uuid4())) == 404
+    # Staff of every hostel: an unknown id is a 404 too.
+    r = client.get("/admin/leave", params={"hostel_id": str(uuid.uuid4())}, headers=head)
+    assert (r.status_code, r.json()) == (404, {"detail": "Not found"})
+
+
+def past_page(client, headers, **params):
+    return client.get("/admin/leave/past", params=params, headers=headers)
+
+
+def test_past_leave_pages_newest_closed_first_without_splitting_ties(
+    client, db, on, head, warden, anna, bina, hostels
+):
+    cancelled_ = booked(client, anna, start=5)
+    client.delete(f"/leave/{cancelled_['id']}", headers=anna)
+    tied = [booked(client, anna, start=0)["id"]]
+    for email, name in (("chitra", "Chitra"), ("dia", "Dia"), ("ema", "Ema")):
+        headers = leaver(client, f"{email}@geu.ac.in", name, hostels["A"])
+        tied.append(booked(client, headers, start=0)["id"])
+    db.execute(text("UPDATE home_leaves SET start_day = start_day - 1 WHERE closed_at IS NULL"))
+    db.commit()
+    run_sweep(client, None)  # all four expire together: one closed_at
+    last = booked(client, bina)
+    client.delete(f"/leave/{last['id']}", headers=bina)
+    booked(client, anna, start=6)  # open: not past
+    newest_first = [last["id"], *sorted(tied, reverse=True), cancelled_["id"]]
+
+    r = past_page(client, head)
+    assert r.status_code == 200, r.text
+    assert [x["id"] for x in r.json()["items"]] == newest_first
+    assert r.json()["next_before"] is None
+    # A page never ends inside a tie, so it can be longer than the limit.
+    first = past_page(client, head, limit=2).json()
+    assert [x["id"] for x in first["items"]] == newest_first[:5]
+    again = past_page(client, head, limit=2, before=first["next_before"]).json()
+    assert ([x["id"] for x in again["items"]], again["next_before"]) == ([cancelled_["id"]], None)
+    one = past_page(client, head, limit=1).json()
+    assert [x["id"] for x in one["items"]] == [last["id"]]
+    assert datetime.fromisoformat(one["next_before"]).utcoffset() == timedelta(hours=5, minutes=30)
+    # The warden: Hostel A only. Dates are the start day.
+    assert [x["id"] for x in past_page(client, warden).json()["items"]] == newest_first[1:]
+    yesterday = (today() - timedelta(days=1)).isoformat()
+    on_day = past_page(client, head, **{"from": yesterday, "to": yesterday}).json()["items"]
+    assert [x["id"] for x in on_day] == newest_first[1:5]
+    later = past_page(client, head, **{"from": today().isoformat()}).json()["items"]
+    assert [x["id"] for x in later] == [last["id"], cancelled_["id"]]
+    only_b = past_page(client, head, hostel_id=hostels["B"]).json()["items"]
+    assert [x["id"] for x in only_b] == [last["id"]]
+
+
+def test_past_leave_refuses_bad_filters(client, db, on, head, warden, hostels):
+    def refused(**params) -> tuple:
+        r = past_page(client, warden, **params)
+        return r.status_code, r.json()["detail"]
+
+    assert refused(**{"from": "1999-12-31"}) == (422, "Choose real dates")
+    assert refused(**{"from": "2026-12-10", "to": "2026-12-01"}) == (
+        422,
+        "The end date is before the start date",
+    )
+    assert refused(hostel_id=hostels["B"]) == (404, "Not found")
+    r = past_page(client, head, hostel_id=str(uuid.uuid4()))
+    assert (r.status_code, r.json()) == (404, {"detail": "Not found"})
+    assert past_page(client, warden, limit=0).status_code == 422
+    assert past_page(client, warden, limit=101).status_code == 422
+    assert past_page(client, warden, before="not-a-time").status_code == 422
+
+
+LEAVE_CSV_HEADER = [
+    "Student",
+    "Roll number",
+    "Hostel",
+    "Email",
+    "Destination",
+    "Start day",
+    "Return day",
+    "Nights",
+    "Return day first booked",
+    "Status",
+    "Decided by",
+    "Decided (IST)",
+    "Called parent",
+    "Left (IST)",
+    "Left through",
+    "Due back (IST)",
+    "Back (IST)",
+    "Came back through",
+    "Minutes late",
+    "Corrected by office",
+]
+
+
+def leave_csv(client, headers, start: date, end: date, **params):
+    query = {"from": start.isoformat(), "to": end.isoformat(), **params}
+    return client.get("/admin/leave/register.csv", params=query, headers=headers)
+
+
+def csv_rows(r) -> list[dict]:
+    assert r.status_code == 200, r.text
+    assert r.text.startswith("\ufeff")
+    rows = list(csv.reader(io.StringIO(r.text.lstrip("\ufeff"))))
+    assert rows[0] == LEAVE_CSV_HEADER
+    return [dict(zip(rows[0], row, strict=True)) for row in rows[1:]]
+
+
+def test_leave_register_csv_has_one_row_per_leave_with_its_status(
+    client, db, on, head, warden, anna, bina, hostels
+):
+    def someone(name: str) -> dict:
+        return leaver(client, f"{name.lower()}@geu.ac.in", name, hostels["A"])
+
+    def outing_of(leave_id: str) -> str:
+        return db.execute(
+            text("SELECT id::text FROM outings WHERE home_leave_id = :i"), {"i": leave_id}
+        ).scalar_one()
+
+    back_from_leave(client, db, warden, someone("Ontime"))
+    late_back = back_from_leave(client, db, warden, someone("Lateback"))
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = returned_at - interval '2 days', "
+            "expected_return_at = returned_at - interval '45 minutes' WHERE home_leave_id = :i"
+        ),
+        {"i": late_back["id"]},
+    )
+    db.commit()
+    booked(client, anna, start=1)
+    approved(client, warden, someone("Booked"), start=1)
+    away_who = someone("Away")
+    away = approved(client, warden, away_who, start=0)
+    start(client, away_who, away["id"])
+    late_who = someone("Latenow")
+    late_now = approved(client, warden, late_who, start=0)
+    start(client, late_who, late_now["id"])
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = now() - interval '2 days', "
+            "expected_return_at = now() - interval '30 minutes' WHERE home_leave_id = :i"
+        ),
+        {"i": late_now["id"]},
+    )
+    db.commit()
+    declined_ = booked(client, someone("Declined"), start=2)
+    decide(client, warden, declined_["id"], approve=False, note="Exams")
+    cancel_who = someone("Cancelled")
+    cancelled_ = booked(client, cancel_who, start=2)
+    client.delete(f"/leave/{cancelled_['id']}", headers=cancel_who)
+    expired = booked(client, someone("Expired"), start=0)
+    db.execute(
+        text("UPDATE home_leaves SET start_day = start_day - 1 WHERE id = :i"), {"i": expired["id"]}
+    )
+    db.commit()
+    run_sweep(client, None)
+    tap_who = someone("Tapped")
+    tapped = approved(client, warden, tap_who, start=0)
+    start(client, tap_who, tapped["id"])
+    r = client.post(
+        f"/admin/outings/{outing_of(tapped['id'])}/correction",
+        json={"kind": "cancel", "reason": "Tapped by mistake"},
+        headers=warden,
+    )
+    assert r.status_code == 200, r.text
+    booked(client, bina, start=1)  # Hostel B
+
+    first, last = today() - timedelta(days=1), today() + timedelta(days=3)
+    r = leave_csv(client, warden, first, last)
+    assert r.headers["content-type"] == "text/csv; charset=utf-8"
+    assert r.headers["cache-control"] == "private, no-store"
+    assert r.headers["content-disposition"] == (
+        f'attachment; filename="home-leave-{first}-to-{last}.csv"'
+    )
+    rows = {row["Student"]: row for row in csv_rows(r)}
+    assert {name: row["Status"] for name, row in rows.items()} == {
+        "Ontime": "Back on time",
+        "Lateback": "Back late",
+        "Anna": "Waiting",
+        "Booked": "Booked",
+        "Away": "Away",
+        "Latenow": "Late, not back",
+        "Declined": "Declined",
+        "Cancelled": "Cancelled by student",
+        "Expired": "Expired",
+        "Tapped": "Cancelled (mistaken tap)",
+    }  # the warden: Hostel A only
+    anna_row = rows["Anna"]
+    assert (anna_row["Hostel"], anna_row["Email"], anna_row["Destination"]) == (
+        "Hostel A",
+        "anna@geu.ac.in",
+        "Dehradun",
+    )
+    assert (anna_row["Start day"], anna_row["Nights"], anna_row["Left (IST)"]) == (
+        (today() + timedelta(days=1)).isoformat(),
+        "2",
+        "",
+    )
+    assert all(anna_row[c] == "" for c in LEAVE_CSV_HEADER[13:])  # never started
+    assert (rows["Declined"]["Decided by"], rows["Declined"]["Called parent"]) == (
+        "Warden A",
+        "No",
+    )
+    assert rows["Declined"]["Decided (IST)"] != ""
+    late = rows["Lateback"]
+    assert (late["Left through"], late["Came back through"], late["Minutes late"]) == (
+        "App or website",
+        "Hostel office",
+        "45",
+    )
+    assert late["Corrected by office"] == "Yes" and int(rows["Latenow"]["Minutes late"]) >= 30
+    assert (rows["Away"]["Back (IST)"], rows["Away"]["Corrected by office"]) == ("", "No")
+    tap = rows["Tapped"]
+    assert (tap["Back (IST)"], tap["Came back through"], tap["Minutes late"]) == ("", "", "")
+    assert tap["Left (IST)"] != "" and tap["Corrected by office"] == "Yes"
+    # Ordered by start day, then when booked.
+    order = [row["Start day"] for row in csv_rows(r)]
+    assert order == sorted(order)
+    # Head warden: every hostel; one hostel on asking.
+    assert len(csv_rows(leave_csv(client, head, first, last))) == 11
+    only_b = csv_rows(leave_csv(client, head, first, last, hostel_id=hostels["B"]))
+    assert [row["Student"] for row in only_b] == ["Bina"]
+
+
+def test_leave_register_csv_neutralises_typed_cells_and_keeps_deleted_names(
+    client, db, on, warden, anna
+):
+    back_from_leave(client, db, warden, anna)
+    db.execute(text("UPDATE home_leaves SET destination = '=HYPERLINK(1)'"))
+    db.commit()
+    assert delete_account(client, anna).status_code == 204
+    day = today()
+    [row] = csv_rows(leave_csv(client, warden, day, day))
+    assert row["Destination"] == "'=HYPERLINK(1)"
+    assert (row["Student"], row["Email"], row["Status"]) == (
+        "Anna (deleted account)",
+        "",
+        "Back on time",
+    )
+
+
+def test_leave_register_csv_refuses_bad_ranges(client, db, on, head, warden, hostels):
+    def refused(start: date, end: date, **params) -> tuple:
+        r = leave_csv(client, warden, start, end, **params)
+        return r.status_code, r.json()["detail"]
+
+    day = today()
+    assert refused(day, day + timedelta(days=92)) == (422, "Choose a range of at most 92 days")
+    assert leave_csv(client, warden, day, day + timedelta(days=91)).status_code == 200
+    assert refused(day, day - timedelta(days=1)) == (422, "Choose a range of at most 92 days")
+    assert refused(date(1999, 12, 31), date(2000, 1, 2)) == (422, "Choose real dates")
+    assert refused(day, day, hostel_id=hostels["B"]) == (404, "Not found")
+    r = leave_csv(client, head, day, day, hostel_id=str(uuid.uuid4()))
+    assert (r.status_code, r.json()) == (404, {"detail": "Not found"})
+    r = client.get("/admin/leave/register.csv", params={"from": day.isoformat()}, headers=warden)
+    assert r.status_code == 422
+
+
+def test_register_csv_leaves_out_home_leave(client, db, on, admin, warden, anna, bina):
+    got = approved(client, warden, anna)
+    start(client, anna, got["id"])
+    client.post("/outings", json={"destination": "Clock Tower"}, headers=bina)
+
+    def names() -> list[str]:
+        day = today().isoformat()
+        r = client.get("/admin/outings.csv", params={"from": day, "to": day}, headers=admin)
+        assert r.status_code == 200, r.text
+        return [row.split(",")[0] for row in r.text.lstrip("\ufeff").splitlines()[1:]]
+
+    assert names() == ["Bina"]
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = now() - interval '1 hour', "
+            "expected_return_at = now() - interval '5 minutes' WHERE home_leave_id IS NOT NULL"
+        )
+    )
+    db.commit()
+    assert names() == ["Bina"]  # late or not
 
 
 # ---------- lateness: the office moves the end day ----------
@@ -1444,6 +1997,43 @@ def test_end_day_change_beyond_15_nights_refused(client, db, on, warden, anna):
     db.commit()
     r = end_day(client, warden, got["id"], today() - timedelta(days=1))
     assert (r.status_code, r.json()["detail"]) == (422, "The return day has already passed.")
+    assert end_day(client, warden, got["id"], today()).status_code == 200
+
+
+def test_a_booked_leaves_end_day_cannot_move_to_today_or_earlier(
+    client, db, push, on, warden, anna
+):
+    """Booked and not started, its start day gone by: it starts only before its end day, so
+    an end day of today or earlier would leave it to expire, with the student told it moved."""
+    got = approved(client, warden, anna, start=0, nights=3)
+    db.execute(text("UPDATE home_leaves SET start_day = :d - 2, end_day = :d + 2"), {"d": today()})
+    db.commit()
+    register_token(client, anna, ANNA_PHONE)
+    push.outbox.clear()
+    before = audit(db)
+    for day in (today(), today() - timedelta(days=1)):
+        r = end_day(client, warden, got["id"], day)
+        assert (r.status_code, r.json()["detail"]) == (
+            422,
+            "This leave hasn't started. Pick a return day after today.",
+        )
+    assert db.execute(text("SELECT end_day FROM home_leaves")).scalar_one() == today() + timedelta(
+        days=2
+    )
+    assert audit(db) == before and titles(push, ANNA_PHONE) == []  # nothing saved, nobody told
+    r = end_day(client, warden, got["id"], today() + timedelta(days=1))
+    assert (r.status_code, r.json()["phase"]) == (200, "booked")
+    assert start(client, anna, got["id"]).status_code == 201  # still startable today
+
+
+def test_a_booked_leave_already_ending_today_can_be_sent_its_own_end_day(
+    client, db, on, warden, anna
+):
+    """The same end day again changes nothing, as ever: also for one the sweep is about to
+    close."""
+    got = approved(client, warden, anna, start=0, nights=1)
+    db.execute(text("UPDATE home_leaves SET start_day = :d - 1, end_day = :d"), {"d": today()})
+    db.commit()
     assert end_day(client, warden, got["id"], today()).status_code == 200
 
 
@@ -1706,15 +2296,48 @@ def test_backup_skips_head_wardens_already_deciders(client, db, push, on, head, 
     assert db.execute(text("SELECT backup_notified_at IS NOT NULL FROM home_leaves")).scalar_one()
 
 
-def test_no_approval_reminders_while_flag_off(client, db, push, on, warden, anna):
+def test_approval_reminders_go_while_flag_off(client, db, push, on, warden, anna):
     register_token(client, warden, WARDEN_PHONE)
     booked(client, anna, start=5)
     push.outbox.clear()
     leave_on(db, False)
-    leave_asked_ago(db, 24 * 60 + 1)
-    assert run_sweep(client, push).leave_swept == 0
-    assert push.outbox == []
-    assert db.execute(text("SELECT reminded_at FROM home_leaves")).scalar_one() is None
+    leave_asked_ago(db, 16)
+    assert run_sweep(client, push).leave_swept == 1
+    assert [(t, m.title) for t, m in push.outbox] == [([WARDEN_PHONE], "Leave request waiting")]
+    assert db.execute(text("SELECT reminded_at FROM home_leaves")).scalar_one() is not None
+
+
+def test_expiry_while_off_does_not_say_book_again(client, db, on, head, anna, bina):
+    """Booking is closed while off, so the expiry news drops "Book again" (push and email)."""
+    never = booked(client, anna, start=0)
+    unused = approved(client, head, bina, start=0, nights=1)
+    db.execute(text("UPDATE home_leaves SET start_day = start_day - 1, end_day = end_day - 1"))
+    db.commit()
+    leave_on(db, False)
+    assert run_sweep(client, None).leave_swept == 2
+    day = home_leave.day_text
+    rows = db.execute(text("SELECT key, payload FROM alert_outbox WHERE kind = 'leave_expired'"))
+    sent = dict(rows.all())
+    first = sent[f"leave-expired:{never['id']}"]
+    assert first["push"]["body"] == f"It wasn't approved before {day(today() - timedelta(1))}."
+    assert "Book again" not in first["email"]["body"]
+    second = sent[f"leave-expired:{unused['id']}"]
+    assert second["push"]["body"] == f"It wasn't started before {day(today())}."
+    assert "Book again" not in second["email"]["body"]
+
+
+def test_expiry_while_on_says_book_again(client, db, on, anna):
+    got = booked(client, anna, start=0)
+    db.execute(text("UPDATE home_leaves SET start_day = start_day - 1"))
+    db.commit()
+    assert run_sweep(client, None).leave_swept == 1
+    sent = payload(db, "leave_expired")
+    assert sent["push"]["body"] == (
+        f"It wasn't approved before {home_leave.day_text(today() - timedelta(1))}. "
+        "Book again if you still need to go."
+    )
+    assert "Book again in Lumiback if you still need to go." in sent["email"]["body"]
+    assert sent["push"]["tag"] == f"leave:{got['id']}"
 
 
 def test_pending_expires_after_start_day(client, db, push, on, anna):
@@ -1733,7 +2356,7 @@ def test_pending_expires_after_start_day(client, db, push, on, anna):
     [m] = [m for t, m in push.outbox if ANNA_PHONE in t]
     assert (m.title, m.body, m.tag) == (
         "Leave request expired",
-        f"It wasn't approved before {yesterday}. Book again if you still need to go.",
+        f"It wasn't approved before {yesterday}.",  # booking is closed: no "Book again"
         f"leave:{got['id']}",
     )
     assert run_sweep(client, push).leave_swept == 0
@@ -1986,6 +2609,95 @@ def test_delete_account_drops_unused_leaves_and_refuses_while_away(
     assert [(x["name"], x["student_id"]) for x in rows] == [("Anna (deleted account)", None)] * 2
 
 
+def turn_off(client, admin, email: str = "anna@geu.ac.in", on: bool = False):
+    uid = user_id(client, admin, email)
+    return client.post(f"/admin/users/{uid}/active", json={"on": on}, headers=admin)
+
+
+def record_leaves(client, admin, headers, email: str = "anna@geu.ac.in") -> list[tuple]:
+    """(status, who decided, the office's note) of each leave on the student's record."""
+    r = client.get(f"/admin/students/{user_id(client, admin, email)}/leave", headers=headers)
+    assert r.status_code == 200, r.text
+    return [(x["status"], x["decided_by"], x["note"]) for x in r.json()["items"]]
+
+
+def test_turning_an_account_off_closes_a_waiting_leave_and_keeps_it(
+    client, db, push, on, admin, warden, head, anna
+):
+    got = booked(client, anna, start=3)
+    leave_asked_ago(db, 16)
+    sweep_at(client, datetime.now(UTC))  # the wardens' reminder about it, queued, not sent
+    assert queued(db, "leave_reminder")
+    assert turn_off(client, admin).status_code == 200
+    assert leaves(db) == [("declined", True)]  # closed, and the row is kept
+    assert record_leaves(client, admin, warden) == [
+        ("declined", "Office", home_leave.ACCOUNT_OFF_NOTE)
+    ]
+    assert ("leave:close", "anna@geu.ac.in (Anna): account turned off") in audit(db)
+    # Its queued reminder is given up, and no new one comes.
+    assert queued(db, "leave_reminder") == [] and "leave_reminder" in cancelled(db)
+    leave_asked_ago(db, 25 * 60)
+    assert sweep_at(client, datetime.now(UTC)) == 0
+    assert queued(db, "leave_backup") == []
+    # Nothing left to decide, and nothing waiting on the office's lists.
+    assert decide(client, warden, got["id"]).status_code == 409
+    assert waiting(client, warden) == []
+    # Turning it back on doesn't reopen the leave; they can book again.
+    assert turn_off(client, admin, on=True).status_code == 200
+    again = client.post("/auth/login", json={"email": "anna@geu.ac.in", "password": PASSWORD})
+    anna = {"Authorization": f"Bearer {again.json()['access_token']}"}
+    assert client.get("/leave", headers=anna).json()["open"] is None
+    booked(client, anna, start=3)
+    assert sorted(leaves(db)) == [("declined", True), ("pending", False)]
+
+
+def test_turning_an_account_off_closes_a_booked_leave_and_keeps_its_note(
+    client, db, on, admin, warden, anna
+):
+    got = booked(client, anna, start=0)
+    r = decide(client, warden, got["id"], note="Spoke to her mother", called_parent=True)
+    assert r.status_code == 200, r.text
+    assert turn_off(client, admin).status_code == 200
+    assert leaves(db) == [("declined", True)]
+    # Closed by whoever turned the account off, not by the warden who had approved it.
+    note = f"{home_leave.ACCOUNT_OFF_NOTE} Earlier note: Spoke to her mother"
+    assert record_leaves(client, admin, warden) == [("declined", "Office", note)]
+    assert db.execute(text("SELECT called_parent FROM home_leaves")).scalar_one() is False
+    assert outings(db) == []
+    # Back on: the closed leave can't be started.
+    assert turn_off(client, admin, on=True).status_code == 200
+    again = client.post("/auth/login", json={"email": "anna@geu.ac.in", "password": PASSWORD})
+    anna = {"Authorization": f"Bearer {again.json()['access_token']}"}
+    assert start(client, anna, got["id"]).status_code == 409
+    assert outings(db) == []
+
+
+def test_an_account_away_on_leave_cannot_be_turned_off(client, db, on, admin, warden, anna):
+    got = approved(client, warden, anna, start=0)
+    assert start(client, anna, got["id"]).status_code == 201
+    r = turn_off(client, admin)
+    assert r.status_code == 409 and "Record their return first" in r.json()["detail"]
+    assert leaves(db) == [("approved", False)]
+    assert db.execute(text("SELECT deactivated_at FROM users WHERE name = 'Anna'")).scalar() is None
+
+
+def test_turning_an_account_off_is_refused_while_its_leave_is_being_started(
+    client, db, on, admin, warden, anna
+):
+    """A start holds its leave's row lock until its outing is saved. Turning the account off
+    in that moment is refused, not queued behind it: the student is about to be away."""
+    got = approved(client, warden, anna, start=0)
+    hold = text("SELECT id FROM home_leaves WHERE id = :id FOR UPDATE")
+    db.execute(hold, {"id": got["id"]})  # the start, part-way
+    r = turn_off(client, admin)
+    db.rollback()
+    assert (r.status_code, r.json()["detail"]) == (409, accounts.LEAVE_CHANGING)
+    assert leaves(db) == [("approved", False)]
+    assert db.execute(text("SELECT deactivated_at FROM users WHERE name = 'Anna'")).scalar() is None
+    assert turn_off(client, admin).status_code == 200  # once the lock is gone
+    assert leaves(db) == [("declined", True)]
+
+
 def test_detached_leave_purged_with_its_outing(client, db, on, warden, anna):
     used = back_from_leave(client, db, warden, anna)
     assert delete_account(client, anna).status_code == 204
@@ -2029,3 +2741,32 @@ def test_record_lists_a_students_leaves(client, db, on, admin, head, warden, ann
     leave_on(db, False)
     r = client.get(f"/admin/students/{anna_id}/leave", headers=head)
     assert [x["id"] for x in r.json()["items"]] == [second["id"], first["id"]]
+
+
+def test_record_top_counts_leaves_of_any_status_from_the_viewers_hostels(
+    client, db, on, admin, head, warden, anna, hostels
+):
+    anna_id = user_id(client, admin, "anna@geu.ac.in")
+
+    def counted(headers) -> int:
+        r = client.get(f"/admin/students/{anna_id}", headers=headers)
+        assert r.status_code == 200, r.text
+        return r.json()["leaves"]
+
+    assert counted(warden) == 0
+    back_from_leave(client, db, warden, anna)
+    cancelled_ = booked(client, anna, start=3)
+    client.delete(f"/leave/{cancelled_['id']}", headers=anna)
+    declined = booked(client, anna, start=3)
+    decide(client, warden, declined["id"], approve=False)
+    booked(client, anna, start=4)  # waiting
+    assert (counted(warden), counted(head)) == (4, 4)
+    # Booked from another hostel (before a move): not this warden's.
+    db.execute(
+        text("UPDATE home_leaves SET hostel_id = :b WHERE id = :i"),
+        {"b": hostels["B"], "i": declined["id"]},
+    )
+    db.commit()
+    assert (counted(warden), counted(head)) == (3, 4)
+    leave_on(db, False)
+    assert (counted(warden), counted(head)) == (3, 4)

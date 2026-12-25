@@ -45,7 +45,8 @@ def test_create_shares_with_contacts_immediately(client, people):
         {"source": "manual", "duration_minutes": 481, "viewer_user_ids": ["{arjun}"]},
         {"source": "manual", "duration_minutes": 4, "viewer_user_ids": ["{arjun}"]},
         {"source": "manual", "viewer_user_ids": ["{arjun}", "{arjun}"]},
-        {"source": "tab_live", "viewer_user_ids": ["{arjun}"]},
+        {"source": "tab_live", "viewer_user_ids": ["{arjun}", "{arjun}"]},
+        {"source": "app", "viewer_user_ids": ["{arjun}"] * 21},
         {"source": "tab_live", "duration_minutes": 241},
         {"source": "outing", "viewer_user_ids": ["{arjun}"]},
         {"source": "pairing", "viewer_user_ids": ["{arjun}"]},
@@ -86,6 +87,56 @@ def test_viewers_must_be_accepted_contacts(client, people):
         headers=riya_h,
     )
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("source", ["tab_live", "app"])
+def test_tab_and_app_shares_take_accepted_contacts(client, people, source):
+    """Share contacts: picked people on a tab or app share can follow at once, no code."""
+    riya_h = people["riya"][1]
+    arjun, arjun_h = people["arjun"]
+    r = client.post(
+        "/sessions", json={"source": source, "viewer_user_ids": [arjun["id"]]}, headers=riya_h
+    )
+    assert r.status_code == 201, r.text
+    [viewer] = r.json()["viewers"]
+    assert (viewer["name"], viewer["kind"], viewer["status"], viewer["contact"]) == (
+        "Arjun",
+        "user",
+        "granted",
+        False,
+    )
+    assert viewer["granted_at"] is not None
+    watching = client.get("/sessions/watching", headers=arjun_h).json()
+    assert [w["id"] for w in watching] == [r.json()["id"]]
+
+
+@pytest.mark.parametrize("source", ["tab_live", "app"])
+def test_tab_and_app_shares_refuse_anyone_not_an_accepted_contact(client, people, db, source):
+    riya_h = people["riya"][1]
+    mallory, mallory_h = people["mallory"]
+    arjun, arjun_h = people["arjun"]
+    client.post("/contacts", json={"email": "mallory@example.com"}, headers=riya_h)  # pending
+    befriend(client, mallory_h, "arjun@example.com", arjun_h)  # mallory's contact, not riya's
+    for ids in ([mallory["id"]], [str(uuid.uuid4())], [arjun["id"], mallory["id"]]):
+        body = {"source": source, "viewer_user_ids": ids}
+        r = client.post("/sessions", json=body, headers=riya_h)
+        assert r.status_code == 422, ids
+        assert r.json()["detail"] == "You can only share with your accepted contacts"
+    assert db.execute(text("SELECT count(*) FROM share_sessions")).scalar_one() == 0
+
+
+def test_a_picked_contacts_reads_are_in_the_sharers_access_log(client, people):
+    riya_h = people["riya"][1]
+    arjun, arjun_h = people["arjun"]
+    s = client.post(
+        "/sessions", json={"source": "app", "viewer_user_ids": [arjun["id"]]}, headers=riya_h
+    ).json()
+    fix = {"lat": 30.3, "lng": 78.0, "accuracy_m": 5, "recorded_at": datetime.now(UTC).isoformat()}
+    assert client.put(f"/sessions/{s['id']}/location", json=fix, headers=riya_h).status_code == 204
+    assert client.get(f"/sessions/{s['id']}/location", headers=arjun_h).status_code == 200
+    log = client.get(f"/sessions/{s['id']}/access-log", headers=riya_h).json()
+    assert [(e["viewer_name"], e["kind"], e["channel"]) for e in log] == [("Arjun", "user", "http")]
+    assert client.get(f"/sessions/{s['id']}/access-log", headers=arjun_h).status_code == 404
 
 
 def test_strangers_cannot_see_or_touch_a_session(client, people):

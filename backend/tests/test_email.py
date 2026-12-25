@@ -16,6 +16,7 @@ from app.email_templates import (
     Fix,
     account_link_email,
     call_me_email,
+    contact_invite_email,
     escalation_email,
     escalation_follow_up_email,
     follower_email,
@@ -351,6 +352,23 @@ def test_office_and_help_notices_are_html_and_urgent_ones_have_no_button(kind):
     ):
         if url in email.html:
             assert url in email.body
+
+
+def test_share_contact_invite_is_plain_text_with_the_agreed_words():
+    """Not inbox-tested, so plain text like every kind outside HTML_NOTICES."""
+    email = contact_invite_email(to="arjun@geu.ac.in", owner="Riya Sharma", web_url=WEB)
+    assert email.html is None
+    assert email.subject == "Lumiback: Riya Sharma invited you as a share contact"
+    assert email.body.startswith("Hello,\n\nShare contacts\nRiya Sharma invited you as a share")
+    assert (
+        "If you accept, Riya Sharma can pick you when they share their live location. "
+        "Accepting does not share your location with them."
+    ) in email.body
+    assert "Open share contacts: https://lumiback.test/share/contacts" in email.body
+    assert (
+        "Sent to arjun@geu.ac.in because Riya Sharma entered your email address in Lumiback."
+    ) in email.body
+    assert "—" not in email.body + email.subject
 
 
 @pytest.mark.parametrize("handed_over", [False, True])

@@ -104,6 +104,7 @@ function LateRow({ outing: o, onFix }: { outing: OfficeOuting; onFix: () => void
         <T style={{ flex: 1, fontFamily: fonts.semibold }} numberOfLines={1}>
           {o.name}
         </T>
+        {o.home_leave ? <StatusChip label="Home leave" tone="muted" /> : null}
         <StatusChip label={row.chip} tone={row.back ? "accent" : "danger"} />
       </View>
       <T tone="caption" numberOfLines={1}>
@@ -115,7 +116,7 @@ function LateRow({ outing: o, onFix }: { outing: OfficeOuting; onFix: () => void
         <Press
           onPress={onFix}
           accessibilityLabel={row.back ? `Correct ${o.name}'s outing` : `Record ${o.name}'s return`}
-          style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+          style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
         >
           <T tone="label" style={{ color: c.link }}>
             {row.back ? "Correct" : "Record return"}
@@ -130,7 +131,7 @@ function LateRow({ outing: o, onFix }: { outing: OfficeOuting; onFix: () => void
               })
             }
             accessibilityLabel={`${o.name}'s history`}
-            style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+            style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
           >
             <T tone="label" style={{ color: c.link }}>
               History

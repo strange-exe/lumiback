@@ -52,7 +52,7 @@ test("history pages ask for a page at a time, older ones by cursor", () => {
   expect(recordPath("../users", "outings")).toBe("/admin/students/..%2Fusers/outings?limit=20");
 });
 
-test("the Leave tab shows only while home leave is switched on", () => {
+test("the Leave tab shows only when there is leave to show", () => {
   expect(recordTabs(false).map((t) => t.value)).toEqual(["outings", "requests", "scans"]);
   expect(recordTabs(true).map((t) => t.value)).toEqual(["outings", "requests", "scans", "leave"]);
   expect(recordTabs(true).at(-1)?.label).toBe("Leave");

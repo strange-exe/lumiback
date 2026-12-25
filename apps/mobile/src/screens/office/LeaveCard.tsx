@@ -4,7 +4,7 @@ import { View } from "react-native";
 
 import { ApiError } from "@/lib/api";
 import { dayText } from "@/lib/corrections";
-import { datesText, officeLeaveChip } from "@/lib/home-leave";
+import { datesText, officeLeaveChip, officeLeaveLines } from "@/lib/home-leave";
 import { ELLIPSIS, SEP } from "@/lib/marks";
 import { office } from "@/lib/office-api";
 import { formatStamp } from "@/lib/time";
@@ -18,13 +18,15 @@ import { Tick } from "@/ui/tick";
 /**
  * One home leave in the office: who, when, where, whom to call, and what to do next. Waiting:
  * approve or decline (a note is needed to decline), with the optional "called parent" tick.
- * Approved: change the end date; away: record the return (the outing's correction).
+ * Approved: change the end date; away: record the return (the outing's correction); back: fix
+ * the return. Once started, when and how they left, came back, and how late.
  */
 export function LeaveCard({
   leave,
   onChanged,
   onChangeEnd,
   onRecordReturn,
+  onCorrect,
 }: {
   leave: OfficeLeave;
   onChanged: () => void;
@@ -32,6 +34,8 @@ export function LeaveCard({
   onChangeEnd?: () => void;
   /** Opens the record-return sheet (away or overdue). */
   onRecordReturn?: () => void;
+  /** Opens the correction sheet for its outing (shown only once the return is recorded). */
+  onCorrect?: () => void;
 }): ReactNode {
   const c = useColors();
   const [note, setNote] = useState("");
@@ -39,6 +43,7 @@ export function LeaveCard({
   const [busy, setBusy] = useState<"approve" | "decline" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const chip = officeLeaveChip(leave);
+  const lines = leave.outing ? officeLeaveLines(leave.outing) : null;
   const away = leave.phase === "away" || leave.phase === "overdue";
   const movable = leave.status === "approved" && leave.phase !== "back";
 
@@ -69,6 +74,7 @@ export function LeaveCard({
         <T tone="caption">{[leave.roll_no, leave.hostel].filter(Boolean).join(SEP)}</T>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
           <StatusChip label={chip.label} tone={chip.tone} />
+          {lines?.late ? <StatusChip label={lines.late} tone="danger" /> : null}
           {leave.status === "pending" && leave.waiting_on === "head_office" ? (
             <StatusChip label="With the head wardens" tone="muted" />
           ) : null}
@@ -92,6 +98,8 @@ export function LeaveCard({
             {`Due back ${formatStamp(leave.expected_return_at)}`}
           </T>
         ) : null}
+        {lines ? <T tone="caption">{lines.left}</T> : null}
+        {lines?.back ? <T tone="caption">{lines.back}</T> : null}
         {leave.reason ? <T tone="caption">{`Reason: ${leave.reason}`}</T> : null}
         <T tone="caption">{`Parent knows (declared ${formatStamp(leave.parent_knows_at)})`}</T>
       </View>
@@ -159,6 +167,13 @@ export function LeaveCard({
                 onPress={onRecordReturn}
               />
             ) : null}
+            {leave.outing?.returned_at && onCorrect ? (
+              <LinkPress
+                label="Fix return"
+                accessibilityLabel={`Fix ${leave.name}'s return`}
+                onPress={onCorrect}
+              />
+            ) : null}
             {movable && onChangeEnd ? (
               <LinkPress
                 label="Change end date"
@@ -199,7 +214,7 @@ function LinkPress({
     <Press
       onPress={onPress}
       accessibilityLabel={accessibilityLabel}
-      style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+      style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
     >
       <T tone="label" style={{ color: c.link }}>
         {label}

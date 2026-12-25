@@ -7,6 +7,7 @@ import {
   APP_UPDATE_CATEGORY,
   APP_UPDATES_CHANNEL,
   lateAnswerFromTask,
+  opensApp,
   updateFromTask,
 } from "@/notify/plan";
 
@@ -49,10 +50,12 @@ export async function drawUpdate(taskData: unknown): Promise<void> {
   }
 }
 
-/** A late check's button pressed while the app wasn't open (Expo hands it to this task). */
+/** A late check's button pressed while the app wasn't open (Expo hands it to this task). I'm
+ * safe opens the app, which answers it (notify.ts openResponse): answered here too, it would go
+ * twice, from a headless run that races the app starting. */
 async function answerFromTask(taskData: unknown): Promise<void> {
   const answer = lateAnswerFromTask(taskData);
-  if (answer) await answerLateCheck(answer);
+  if (answer && !opensApp(answer.reply)) await answerLateCheck(answer);
 }
 
 // One task for every push the app draws, and for the late check's buttons: its name is what

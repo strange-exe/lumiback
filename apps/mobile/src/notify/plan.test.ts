@@ -108,6 +108,26 @@ describe("returnReminders", () => {
 
   test("no outing, no reminders", () => {
     expect(returnReminders(null, dueMs)).toEqual([]);
+    expect(returnReminders(null, dueMs, true)).toEqual([]);
+  });
+
+  test("a trip's due reminder offers I'm back", () => {
+    expect(returnReminders(due, dueMs - 60 * 60_000)[1]?.body).toMatch(/I'm back/);
+  });
+
+  // The server refuses "I'm back" on home leave (backend/app/api/outings.py) and Today hides it.
+  test("on home leave they come at the same times and never offer I'm back", () => {
+    const plan = returnReminders(due, dueMs - 60 * 60_000, true);
+    expect(plan.map((r) => [r.id, r.at.getTime()])).toEqual([
+      [RETURN_SOON, dueMs - 10 * 60_000],
+      [RETURN_DUE, dueMs],
+    ]);
+    expect(plan[0]?.title).toBe("Your home leave ends at 8:30 PM");
+    expect(plan[1]?.title).toBe("You're due back from home leave now");
+    for (const r of plan) {
+      expect(`${r.title} ${r.body}`).not.toMatch(/I'm back/);
+      expect(r.body).toBe("Scan in at the gate when you arrive. Delayed? Call the hostel office.");
+    }
   });
 });
 
@@ -198,6 +218,13 @@ describe("notificationRoute", () => {
     }
     // An unknown url still opens Today.
     expect(notificationRoute({ url: "/office/nowhere" })).toBe("/today");
+  });
+
+  it("opens Share contacts for a share contact invite, and nothing near it", () => {
+    expect(notificationRoute({ url: "/profile/contacts" })).toBe("/profile/contacts");
+    for (const url of ["/profile/contacts/", "/profile/contacts?x=1", "/profile/contact"]) {
+      expect(notificationRoute({ url })).toBe("/today");
+    }
   });
 
   it("opens the corrections queue for staff and History for the student", () => {

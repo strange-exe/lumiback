@@ -76,9 +76,15 @@ for (const [width, stacked] of [
     const rows = page.locator("[data-picker-body]");
     await expect(rows).toHaveCount(3);
     for (const row of await rows.all()) {
-      const swatch = (await row.locator("[data-theme]").boundingBox())!;
-      const name = (await row.locator("span.font-bold").boundingBox())!;
+      // boundingBox() doesn't wait: read mid-render it gives null (1 run in 30 here). Wait first.
+      const swatchEl = row.locator("[data-theme]");
+      const nameEl = row.locator("span.font-bold");
       const line = row.locator("span.text-sm");
+      await expect(swatchEl).toBeVisible();
+      await expect(nameEl).toBeVisible();
+      await expect(line).toBeVisible();
+      const swatch = (await swatchEl.boundingBox())!;
+      const name = (await nameEl.boundingBox())!;
       if (stacked) {
         expect(swatch.y).toBeGreaterThanOrEqual(name.y + name.height);
         // Two lines at most (20 px line height at text-sm).

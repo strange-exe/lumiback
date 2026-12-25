@@ -1,14 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { MISSING_ITEM } from "../../lib/ids.ts";
 import type { LeaveOut } from "../../lib/types.ts";
 import {
   addDays,
   bookingDays,
   canStartNow,
   endDayError,
+  LEAVE_LISTED,
+  LEAVE_OFF,
+  leaveCutNotice,
+  leaveHref,
+  leavePanelView,
+  leavePastBefore,
   leavePhaseLabel,
+  leaveSwitchedOff,
   leaveView,
+  leaveWhileOut,
   nightsText,
   startBounds,
 } from "./limits.ts";
@@ -122,4 +131,112 @@ test("the office's Leave page shows waiting unless the address names another vie
   assert.equal(leaveView("booked"), "booked");
   assert.equal(leaveView("everything"), "waiting");
   assert.equal(leaveView(["away", "past"]), "waiting");
+});
+
+test("out on an ordinary outing, a waiting or approved leave still shows; nothing else does", () => {
+  const waiting = leave({ status: "pending", phase: null });
+  assert.equal(leaveWhileOut({ open: waiting, past: [] }), waiting);
+  const booked = leave();
+  assert.equal(leaveWhileOut({ open: booked, past: [] }), booked);
+  // Under way: the outing itself is the leave, and the Out view says so.
+  assert.equal(leaveWhileOut({ open: leave({ phase: "away" }), past: [] }), null);
+  assert.equal(leaveWhileOut({ open: leave({ phase: "overdue" }), past: [] }), null);
+  // No booking form and no old news while out.
+  assert.equal(
+    leaveWhileOut({ open: null, past: [leave({ status: "declined", phase: null })] }),
+    null,
+  );
+  assert.equal(leaveWhileOut(null), null);
+  assert.equal(leaveWhileOut(undefined), null);
+});
+
+test("a full office view says it was cut, and where the rest is", () => {
+  // backend/app/services/home_leave.py LISTED: a view answers at most this many.
+  assert.equal(LEAVE_LISTED, 100);
+  assert.equal(leaveCutNotice("waiting", 99, false), null);
+  assert.equal(leaveCutNotice("waiting", 99, true), null);
+  assert.equal(
+    leaveCutNotice("waiting", 100, false),
+    "Showing the first 100. Any more appear here as these are decided.",
+  );
+  assert.equal(
+    leaveCutNotice("booked", 100, false),
+    "Showing the first 100. Any more appear here as these start.",
+  );
+  assert.equal(
+    leaveCutNotice("away", 100, false),
+    "Showing the first 100. Any more appear here as these students return.",
+  );
+  // More than one hostel and none chosen: a hostel narrows the view.
+  for (const view of ["waiting", "booked", "away"] as const) {
+    assert.equal(
+      leaveCutNotice(view, 100, true),
+      "Showing the first 100. Choose a hostel to see the rest.",
+    );
+  }
+});
+
+test("only the refused booking counts as leave being off, never a missing leave", () => {
+  // backend/app/api/home_leave.py book_leave: only POST /leave is refused while the switch is off.
+  assert.equal(leaveSwitchedOff(409, LEAVE_OFF), true);
+  assert.equal(LEAVE_OFF, "Home leave is switched off right now.");
+  // No leave route answers the old bare 404 any more.
+  assert.equal(leaveSwitchedOff(404, "Not Found"), false);
+  // backend/app/api/home_leave.py NOT_FOUND, and a form id that isn't a UUID (lib/ids.ts).
+  assert.equal(leaveSwitchedOff(404, "No such leave"), false);
+  assert.equal(leaveSwitchedOff(404, MISSING_ITEM), false);
+  assert.equal(leaveSwitchedOff(409, "This leave has already started or closed."), false);
+  assert.equal(leaveSwitchedOff(409, "You already have a leave booked"), false);
+});
+
+test("the leave panel offers booking only while bookings are taken", () => {
+  const waiting = leave({ status: "pending", phase: null, decided_at: null });
+  // An open leave shows whether or not new bookings are taken.
+  assert.equal(leavePanelView({ open: waiting, past: [] }, false, false), "waiting");
+  assert.equal(leavePanelView({ open: waiting, past: [] }, true, false), "waiting");
+  assert.equal(leavePanelView({ open: leave(), past: [] }, false, false), "booked");
+  // Under way: Today shows the outing instead.
+  assert.equal(leavePanelView({ open: leave({ phase: "away" }), past: [] }, true, false), null);
+  // No open leave: the form only while booking is open.
+  const declined = leave({ status: "declined", phase: null });
+  assert.equal(leavePanelView({ open: null, past: [declined] }, false, false), null);
+  assert.equal(leavePanelView({ open: null, past: [] }, false, false), null);
+  assert.equal(leavePanelView({ open: null, past: [] }, true, false), "book");
+  // Out on an outing: never the form, but an open leave still shows.
+  assert.equal(leavePanelView({ open: null, past: [] }, true, true), null);
+  assert.equal(leavePanelView({ open: waiting, past: [] }, false, true), "waiting");
+});
+
+test("a Leave view's address keeps the hostel; Past's Older leave keeps its dates too", () => {
+  const hostel = "6f0c3f39-5d9e-4b5c-9a59-2a3c4c9b1d11";
+  assert.equal(leaveHref("waiting", {}), "/admin/leave");
+  assert.equal(leaveHref("waiting", { hostel }), `/admin/leave?hostel=${hostel}`);
+  assert.equal(leaveHref("away", { hostel: undefined }), "/admin/leave?view=away");
+  assert.equal(
+    leaveHref("past", {
+      hostel,
+      from: "2026-11-01",
+      to: "2026-11-30",
+      before: "2026-11-20T10:00:00+00:00",
+    }),
+    `/admin/leave?view=past&hostel=${hostel}&from=2026-11-01&to=2026-11-30&before=2026-11-20T10%3A00%3A00%2B00%3A00`,
+  );
+  // No dates chosen: Older leave carries only the cursor.
+  assert.equal(
+    leaveHref("past", { from: undefined, to: undefined, before: "2026-11-20T10:00:00Z" }),
+    "/admin/leave?view=past&before=2026-11-20T10%3A00%3A00Z",
+  );
+});
+
+test("Past keeps an Older leave cursor only when it is a zoned ISO time", () => {
+  // The API's next_before, as it sends it.
+  assert.equal(leavePastBefore("2026-11-20T10:00:00.123456Z"), "2026-11-20T10:00:00.123456Z");
+  assert.equal(leavePastBefore("2026-11-20T10:00:00+00:00"), "2026-11-20T10:00:00+00:00");
+  // A cursor edited in the address is dropped, so the page starts from the newest instead of
+  // the API's 422 reading as a date problem.
+  assert.equal(leavePastBefore("yesterday"), undefined);
+  assert.equal(leavePastBefore("2026-11-20T10:00:00"), undefined);
+  assert.equal(leavePastBefore("2026-13-40T10:00:00Z"), undefined);
+  assert.equal(leavePastBefore(["2026-11-20T10:00:00Z"]), undefined);
+  assert.equal(leavePastBefore(undefined), undefined);
 });

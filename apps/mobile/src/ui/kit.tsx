@@ -707,6 +707,8 @@ export function Segmented<V extends string>({
             onPress={() => !selected && onChange(o.value)}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
+            // 44 tall in the track's 4 dp padding: the touch area takes that padding, 52 dp.
+            hitSlop={{ top: 4, bottom: 4 }}
             style={{
               flex: 1,
               minHeight: 44,

@@ -1,14 +1,23 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Clipboard from "expo-clipboard";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Linking, RefreshControl, Share as ShareSheet, Text, View } from "react-native";
 
 import { api, ApiError } from "@/lib/api";
 import { WEB_URL } from "@/lib/config";
+import {
+  COPY as CONTACTS,
+  keepAccepted,
+  pickable,
+  pickerLink,
+  refusedContacts,
+  startBody,
+  togglePicked,
+} from "@/lib/contacts";
 import { inviteMessage, whatsappUrl } from "@/lib/invite";
 import { formatTime } from "@/lib/time";
-import type { AccessLogEntry, JoinCode, ShareSession, Viewer } from "@/lib/types";
+import type { AccessLogEntry, Contacts, JoinCode, ShareSession, Viewer } from "@/lib/types";
 import { timeLeft, type LedReading } from "@/lib/led";
 import { useData } from "@/lib/use-data";
 import { useNow } from "@/lib/use-now";
@@ -35,6 +44,7 @@ import {
   LoadFailed,
   LoadingCard,
   Notice,
+  Press,
   Screen,
   Section,
   StatusChip,
@@ -43,6 +53,7 @@ import {
 import { LedBoard } from "@/ui/led";
 import { LiveMap } from "@/ui/LiveMap";
 import { MockNotice } from "@/ui/MockNotice";
+import { TickRow } from "@/screens/office/StaffBoard";
 import { Sheet } from "@/ui/sheet";
 import { fonts, radius, space, type, useColors } from "@/ui/theme";
 
@@ -198,6 +209,13 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
   const [length, setLength] = useState<Length>("120");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Share contacts load beside the form, never holding up Start. Nobody is ticked to begin with.
+  const loadContacts = useCallback(() => api<Contacts>("/contacts"), []);
+  const contacts = useData(loadContacts);
+  const [picked, setPicked] = useState<string[]>([]);
+  // Nobody ticked, every time (owner, spec 12 Q4): coming back to this tab starts unticked too,
+  // since the tab stays mounted while another is open.
+  useFocusEffect(useCallback(() => setPicked([]), []));
 
   const start = async (): Promise<void> => {
     setBusy(true);
@@ -209,7 +227,7 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
       await allowNotifications().catch(() => false);
       created = await api<ShareSession>("/sessions", {
         method: "POST",
-        body: { source: "app", duration_minutes: Number(length) },
+        body: startBody(Number(length), keepAccepted(picked, contacts.data)),
       });
       const result = await startSending(created.id, created.ends_at);
       if (result !== "started") {
@@ -230,6 +248,12 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
         );
       }
       setError(message(e));
+      // Someone picked was removed since the list loaded: untick everyone and load it again.
+      // Any other failure (offline, say) keeps the ticks for the next try (spec 9.10).
+      if (refusedContacts(e)) {
+        setPicked([]);
+        await contacts.refetch();
+      }
     } finally {
       setBusy(false);
     }
@@ -238,7 +262,7 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
   const facts: { icon: React.ComponentProps<typeof Ionicons>["name"]; text: string }[] = [
     {
       icon: "checkmark-circle-outline",
-      text: "You approve every person before they see anything. The hostel office can see your last position only if you're very late and don't answer.",
+      text: "Only people you choose can see you: contacts you tick here, or someone with a code whom you approve. The hostel office can see your last position only if you're very late and don't answer.",
     },
     { icon: "notifications-outline", text: "A notification stays on the whole time you share." },
     { icon: "time-outline", text: "It ends when time runs out, or after 15 quiet minutes." },
@@ -248,12 +272,18 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
     <>
       <Heading
         title="Share your way back"
-        lede="Send a code to a friend or family member so they can follow you home."
+        lede="Pick a share contact or send a code, so a friend or family member can follow you home."
       />
       <Card style={{ alignItems: "stretch", gap: space(5) }}>
         <View style={{ alignItems: "center" }}>
           <Illustration name="pin" size={170} />
         </View>
+        <ShareWith
+          contacts={contacts.data}
+          failed={Boolean(contacts.error)}
+          picked={keepAccepted(picked, contacts.data)}
+          onPick={setPicked}
+        />
         <Chips
           label="Share for"
           options={LENGTHS}
@@ -287,6 +317,86 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
         />
       </Card>
     </>
+  );
+}
+
+/**
+ * "Share with": tick accepted share contacts, who can then see the share as soon as it starts.
+ * Optional; everyone else still joins with a code and the student's approval.
+ */
+function ShareWith({
+  contacts,
+  failed,
+  picked,
+  onPick,
+}: {
+  contacts: Contacts | undefined;
+  failed: boolean;
+  picked: string[];
+  onPick: (picked: string[]) => void;
+}): ReactNode {
+  const c = useColors();
+  // Kept with the ticks it was about: a refused tick leaves the ticks as they were, and any other
+  // set of ticks (cleared on focus, or after a start) hides it. Compared by content, since
+  // `picked` is a new array on every render.
+  const [refused, setRefused] = useState<{ error: string; picked: string } | null>(null);
+  const tooMany = refused && refused.picked === picked.join() ? refused.error : null;
+  const manage = (label: string) => (
+    <Press
+      onPress={() => router.push("/profile/contacts")}
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
+    >
+      <T tone="label" style={{ color: c.link }}>
+        {label}
+      </T>
+    </Press>
+  );
+  const people = contacts ? pickable(contacts) : [];
+  // Spec 2.2: the legend and the Manage link (with any invites waiting) in every state. The one
+  // exception is an empty list with no invites, where "Add one" already is that link.
+  const link = contacts ? pickerLink(contacts) : CONTACTS.pickerLink;
+  const showLink = !contacts || people.length > 0 || link !== CONTACTS.pickerLink;
+  return (
+    <View style={{ gap: space(2) }}>
+      <T tone="label" accessibilityRole="header">
+        {CONTACTS.pickerLegend}
+      </T>
+      {!contacts ? (
+        <T tone="caption" accessibilityLiveRegion="polite">
+          {failed ? CONTACTS.pickerFailed : CONTACTS.pickerLoading}
+        </T>
+      ) : people.length === 0 ? (
+        <View
+          style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) }}
+        >
+          <T tone="muted">{CONTACTS.pickerEmpty}</T>
+          {manage(CONTACTS.pickerAdd)}
+        </View>
+      ) : (
+        <>
+          <Section>
+            {people.map((p) => (
+              <TickRow
+                key={p.id}
+                label={p.name}
+                checked={picked.includes(p.id)}
+                onPress={() => {
+                  haptic.tap();
+                  const next = togglePicked(picked, p.id);
+                  setRefused(next.error ? { error: next.error, picked: next.picked.join() } : null);
+                  onPick(next.picked);
+                }}
+              />
+            ))}
+          </Section>
+          <FormError message={tooMany} />
+          <T tone="caption">{CONTACTS.pickerHelp}</T>
+        </>
+      )}
+      {showLink ? manage(link) : null}
+    </View>
   );
 }
 
@@ -460,14 +570,14 @@ function Live({
                 variant="quiet"
                 accessibilityLabel={`Decline ${v.name}`}
                 busy={busy === `revoke-${v.id}`}
-                style={{ minHeight: 44, paddingHorizontal: space(3) }}
+                style={{ minHeight: 48, paddingHorizontal: space(3) }}
                 onPress={() => void revoke(v)}
               />
               <Button
                 label="Approve"
                 accessibilityLabel={`Approve ${v.name}`}
                 busy={busy === `approve-${v.id}`}
-                style={{ minHeight: 44, paddingHorizontal: space(4) }}
+                style={{ minHeight: 48, paddingHorizontal: space(4) }}
                 onPress={() =>
                   void run(`approve-${v.id}`, () =>
                     api(`/sessions/${share.id}/viewers/${v.id}/approve`, { method: "POST" }),
@@ -502,7 +612,7 @@ function Live({
                 variant="quiet"
                 accessibilityLabel={`Remove ${v.name}`}
                 busy={busy === `revoke-${v.id}`}
-                style={{ minHeight: 44, paddingHorizontal: space(3) }}
+                style={{ minHeight: 48, paddingHorizontal: space(3) }}
                 onPress={() => void revoke(v)}
               />
             </PersonRow>

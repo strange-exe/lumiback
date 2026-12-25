@@ -75,12 +75,18 @@ async def header(session: AsyncSession, staff: Staff, student: User) -> StudentR
         .select_from(OutingRequest)
         .where(OutingRequest.student_id == student.id)
     )
+    leaves = await session.scalar(
+        select(func.count())
+        .select_from(HomeLeave)
+        .where(HomeLeave.student_id == student.id, staff.covers(HomeLeave.hostel_id))
+    )
     return StudentRecordOut(
         student=office._student_out(student, hostel.name if hostel else None, open_, now),
         outings=outings or 0,
         late=late or 0,
         open_escalations=escalations or 0,
         requests=requests or 0,
+        leaves=leaves or 0,
     )
 
 
@@ -93,7 +99,7 @@ async def outings(
     limit: int,
 ) -> RecordOutingPage:
     """Newest first by when they left; `before` (a left_at) pages back. A page never ends inside a
-    run of equal left_at times (see _whole_ties), so `< before` can't skip any."""
+    run of equal left_at times (see whole_ties), so `< before` can't skip any."""
     base = (
         select(Outing, Gate.name, Hostel.name)
         .outerjoin(Gate, Gate.id == Outing.out_gate_id)
@@ -104,7 +110,7 @@ async def outings(
     if before is not None:
         base = base.where(Outing.left_at < before)
     rows = list(await session.execute(base.limit(limit + 1)))
-    page, more = await _whole_ties(
+    page, more = await whole_ties(
         session,
         base,
         rows,
@@ -139,7 +145,7 @@ async def outings(
     now = datetime.now(UTC)
     items = [
         RecordOuting(
-            **dict(office._register_row(o, student, gate_name, hostel, now)),
+            **dict(office.register_row(o, student, gate_name, hostel, now)),
             purpose=o.purpose,
             corrections=corrections[o.id],
             escalation=escalations.get(o.id),
@@ -164,7 +170,7 @@ async def requests(
     if before is not None:
         base = base.where(OutingRequest.created_at < before)
     rows = list(await session.scalars(base.limit(limit + 1)))
-    page, more = await _whole_ties(
+    page, more = await whole_ties(
         session,
         base,
         rows,
@@ -198,7 +204,7 @@ async def leaves(
     if before is not None:
         base = base.where(HomeLeave.created_at < before)
     rows = list(await session.execute(base.limit(limit + 1)))
-    page, more = await _whole_ties(
+    page, more = await whole_ties(
         session,
         base,
         rows,
@@ -211,7 +217,7 @@ async def leaves(
     return [(leave, student, o) for leave, o in page], (page[-1][0].created_at if more else None)
 
 
-async def _whole_ties(session, base, rows, limit, *, at, col, id_col, row_id, scalars=False):
+async def whole_ties(session, base, rows, limit, *, at, col, id_col, row_id, scalars=False):
     """The page (rows[:limit]) and whether older rows remain. The cursor is a time alone, so if
     the first row past the page has the same time as the page's last one, the rest of that tie
     joins the page: otherwise `< before` on the next page would skip it."""

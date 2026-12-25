@@ -7,6 +7,7 @@ export default function Layout(): ReactNode {
   return (
     <TabStack>
       <Stack.Screen name="outing-details" options={{ title: "Hostel and contacts" }} />
+      <Stack.Screen name="contacts" options={{ title: "Share contacts" }} />
       <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
       <Stack.Screen name="appearance" options={{ title: "Appearance" }} />
       <Stack.Screen name="devices" options={{ title: "Signed-in devices" }} />

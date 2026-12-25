@@ -1,9 +1,13 @@
 /**
- * The register download (app/(admin)/admin/export/route.ts). A failed download goes back to the
- * office page with a fixed problem key, shown next to the form; nothing the visitor typed is
- * ever echoed as a message. Pure (no Next.js imports) so it runs under `node --test`.
+ * The register downloads: the Register's (app/(admin)/admin/export/route.ts) and the leave
+ * register's (app/(admin)/admin/leave/export/route.ts), one `ExportKind` each. A failed download
+ * goes back to its page with a fixed problem key, shown next to the form; nothing the visitor
+ * typed is ever echoed as a message. Pure (no Next.js imports) so it runs under `node --test`.
  */
 
+export type ExportKind = "register" | "leave";
+
+import { startBounds } from "../home-leave/limits.ts";
 import { isRealDate } from "./day-param.ts";
 
 /** The backend's limit (services/admin.py MAX_EXPORT_DAYS), counting both ends. */
@@ -52,8 +56,14 @@ export function exportProblemFor(status: number | null): ExportProblem {
 }
 
 /** The message for a problem key from the URL; unknown keys show nothing. */
-export function exportMessage(key: string | null | undefined): string | null {
+export function exportMessage(
+  key: string | null | undefined,
+  kind: ExportKind = "register",
+): string | null {
   if (typeof key !== "string" || !Object.hasOwn(MESSAGES, key)) return null;
+  if (kind === "leave" && key === "denied") {
+    return "The leave register can't be downloaded right now.";
+  }
   return MESSAGES[key as ExportProblem];
 }
 
@@ -63,33 +73,44 @@ function hostelId(value: string | null | undefined): string | null {
   return typeof value === "string" && ID.test(value) ? value : null;
 }
 
-/** The backend's register download for checked dates, narrowed to one hostel if one is chosen
- * (the backend checks it is one of the office's own). Anything but an id is dropped. */
+/** The backend's download for checked dates, narrowed to one hostel if one is chosen (the
+ * backend checks it is one of the office's own). Anything but an id is dropped. */
 export function exportUpstreamPath(
   from: string,
   to: string,
   hostel: string | null | undefined,
+  kind: ExportKind = "register",
 ): string {
   const params = new URLSearchParams({ from, to });
   const id = hostelId(hostel);
   if (id) params.set("hostel_id", id);
-  return `/admin/outings.csv?${params.toString()}`;
+  const path = kind === "leave" ? "/admin/leave/register.csv" : "/admin/outings.csv";
+  return `${path}?${params.toString()}`;
 }
 
-/** Back to the office page, at the form, with the problem, the dates and the hostel (only if
- * well formed). */
+/** Back to the office page (the leave register: Leave, Past), at the form, with the problem,
+ * the dates and the hostel (only if well formed). */
 export function exportBackPath(
   problem: ExportProblem,
   from: string | null | undefined,
   to: string | null | undefined,
   hostel?: string | null,
+  kind: ExportKind = "register",
 ): string {
-  const params = new URLSearchParams({ export_error: problem });
+  const params = new URLSearchParams(kind === "leave" ? { view: "past" } : {});
+  params.set("export_error", problem);
   if (typeof from === "string" && DATE.test(from)) params.set("from", from);
   if (typeof to === "string" && DATE.test(to)) params.set("to", to);
   const id = hostelId(hostel);
   if (id) params.set("hostel", id);
-  return `/admin?${params.toString()}#export-heading`;
+  const path = kind === "leave" ? "/admin/leave" : "/admin";
+  return `${path}?${params.toString()}#export-heading`;
+}
+
+/** The latest day the download form offers: today for the Register (outings that left), and
+ * the end of the booking window for the leave register (waiting and booked leave start ahead). */
+export function exportLatestDay(today: string, kind: ExportKind = "register"): string {
+  return kind === "leave" ? startBounds(today).max : today;
 }
 
 /** A date from the URL to prefill the form with, if well formed. */

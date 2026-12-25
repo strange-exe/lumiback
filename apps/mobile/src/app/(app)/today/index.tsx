@@ -55,6 +55,7 @@ import { loadTodayCache, saveTodayCache } from "@/lib/today-cache-store";
 import { useData } from "@/lib/use-data";
 import { useNow } from "@/lib/use-now";
 import { sentence } from "@/lib/words";
+import { syncLeaveChannels } from "@/notify/channels";
 import {
   allowNotifications,
   dismissStaleBoardNotifications,
@@ -118,9 +119,9 @@ interface TodayData {
   profile: Profile | null;
   /** The hostel board's posts (null: not loaded, so no card). */
   board: BoardPost[] | null;
-  /** Home leave is switched on (GET /campus). */
-  leaveEnabled: boolean;
-  /** The student's home leave (null: switched off, or not loaded, so no card). */
+  /** New home leave bookings are taken (GET /campus leave_booking). */
+  leaveBooking: boolean;
+  /** The student's home leave (null: no leave area for them, or not loaded, so no card). */
   leave: LeaveList | null;
   /** Lumiback can't be reached: the last trip it showed, read-only (null when online). */
   offline: OfflineView | null;
@@ -216,6 +217,8 @@ function Greeting({ name, role }: { name: string; role?: Role }): ReactNode {
       <Press
         onPress={() => router.navigate("/profile")}
         accessibilityLabel="Profile"
+        // A 44 dp circle; the touch area is 48 dp.
+        hitSlop={2}
         style={{
           width: 44,
           height: 44,
@@ -254,8 +257,8 @@ function StudentToday(): ReactNode {
         (b) => b.posts,
         () => null,
       ),
-      // Home leave ships switched off: only asked for once the server says it's on (every
-      // leave route is a 404 until then).
+      // Home leave: only asked for when the server says the leave area shows (switched on, or
+      // this student still has an open leave).
       campusCall.then((c) => (c?.leave_enabled ? student.leave().catch(() => null) : null)),
     ]);
     let outing: Outing | null;
@@ -278,7 +281,7 @@ function StudentToday(): ReactNode {
             profile: null,
             board: null,
             // Read-only offline: no leave actions either.
-            leaveEnabled: false,
+            leaveBooking: false,
             leave: null,
             offline,
           };
@@ -291,7 +294,10 @@ function StudentToday(): ReactNode {
     if (board) void dismissStaleBoardNotifications(board, boardAsked);
     // Every load (focus, refresh, after an action) re-aligns the reminders, even for an
     // outing changed on the web or one that just ended.
-    void syncReturnReminders(outing?.expected_return_at ?? null);
+    void syncReturnReminders(outing?.expected_return_at ?? null, Boolean(outing?.home_leave));
+    // Android's channel descriptions name home leave only where the student has it (switched
+    // on, or an open leave of theirs).
+    if (campus) void syncLeaveChannels(campus.leave_enabled === true);
     if (cache && userId) void saveTodayCache(todaySnapshot(userId, outing, Date.now()), session);
     // The trip in progress is already the status card; Recent lists finished ones.
     const recent = page ? page.items.filter((o) => o.status === "returned").slice(0, 3) : null;
@@ -306,7 +312,8 @@ function StudentToday(): ReactNode {
       recent,
       profile,
       board,
-      leaveEnabled: campus?.leave_enabled === true,
+      // An older server sends no leave_booking: read it as leave_enabled.
+      leaveBooking: campus?.leave_booking ?? campus?.leave_enabled === true,
       leave,
       offline: null,
     };
@@ -384,9 +391,14 @@ function StudentToday(): ReactNode {
       {data?.rules ? (
         <RulesCard rules={data.rules} request={data.request} onChange={reload} />
       ) : null}
-      {/* Home leave: only while it's switched on, or for a leave the student already has. */}
-      {data?.leave && showLeaveCard(data.leaveEnabled, data.leave.open) ? (
-        <LeaveCard list={data.leave} out={data.outing !== null} onChange={reload} />
+      {/* Home leave: only while bookings are open, or for a leave the student already has. */}
+      {data?.leave && showLeaveCard(data.leaveBooking, data.leave.open) ? (
+        <LeaveCard
+          list={data.leave}
+          booking={data.leaveBooking}
+          out={data.outing !== null}
+          onChange={reload}
+        />
       ) : null}
       {/* After the live rules: what the hostel office posted. */}
       {board ? <BoardCard posts={board} onLayout={boardView.onLayout} /> : null}
@@ -579,7 +591,7 @@ function AtHostel({
               label="Log a trip without scanning"
               variant="onBoardOutline"
               accessibilityLabel="Log a trip without scanning (self-reported)"
-              style={{ minHeight: 44 }}
+              style={{ minHeight: 48 }}
               onPress={() => {
                 haptic.tap();
                 setOpen(true);
@@ -857,7 +869,7 @@ function Out({
           accessibilityLabel="I'm back, without scanning (self-reported)"
           busy={busy === "return"}
           busyLabel="Marking…"
-          style={{ minHeight: 44 }}
+          style={{ minHeight: 48 }}
           onPress={() =>
             void act("return", async () => {
               await api("/outings/current/return", { method: "POST" });
@@ -877,7 +889,7 @@ function Out({
         <Press
           onPress={() => setFixing(true)}
           accessibilityLabel="Forgot to tap in? Tell the hostel office when you came back"
-          style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
+          style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}
         >
           <Text style={[type.label, { color: c.ink, textDecorationLine: "underline" }]}>
             Forgot to tap in?
@@ -1088,7 +1100,7 @@ function RulesCard({
             router.navigate("/profile/outing-details");
           }}
           accessibilityLabel="Choose your hostel so these are your hostel's times"
-          style={{ flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 }}
+          style={{ flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 48 }}
         >
           {/* Its own tone: a setup gap to close, not the accent's "go" and not an error. */}
           <Ionicons name="home-outline" size={18} color={c.warn} />

@@ -963,6 +963,9 @@ def friend(client, anna):
     token(client, headers, FRIEND)
     befriend(client, anna, "friend@geu.ac.in", headers)
     share_with(client, anna, [client.get("/auth/me", headers=headers).json()["id"]])
+    # The share contact invite and its acceptance are pushed too: not what these tests watch.
+    if isinstance(client.app.state.push, MemoryPushSender):
+        client.app.state.push.outbox.clear()
     return headers
 
 
@@ -1275,6 +1278,144 @@ def test_queued_help_alerts_skip_staff_turned_off_and_followers_cut_off(
         text("SELECT kind, payload FROM alert_outbox WHERE failed_at IS NOT NULL ORDER BY kind")
     ).all()
     assert [(k, p) for k, p in given_up] == [("help_follower", {}), ("help_office", {})]
+
+
+def queue_help(client, headers) -> None:
+    """The student goes out and presses Help while push is off: the alerts wait, unsent."""
+    go_out(client, headers)
+    client.app.state.push = None
+    r = client.post("/outings/current/help", json={"location": FIX}, headers=headers)
+    assert r.status_code == 201, r.text
+
+
+def set_role(client, admin, email, role, hostel_ids=()):
+    r = client.post(
+        f"/admin/users/{user_id(client, admin, email)}/role",
+        json={"role": role, "hostel_ids": list(hostel_ids)},
+        headers=admin,
+    )
+    assert r.status_code == 200, r.text
+
+
+def dropped(db) -> list[tuple[str, str, dict]]:
+    found = db.execute(
+        text(
+            "SELECT kind, last_error, payload FROM alert_outbox "
+            "WHERE failed_at IS NOT NULL ORDER BY kind"
+        )
+    ).all()
+    return [(kind, error, payload) for kind, error, payload in found]
+
+
+def test_a_queued_office_alert_skips_a_warden_moved_to_another_hostel(
+    client, db, push, mailer, admin, hostels, office, anna
+):
+    queue_help(client, anna)
+    set_role(client, admin, "warden.a@geu.ac.in", "warden", [hostels["B"]])
+    deliver(client, push, mailer)
+    assert sent_to(push, WARDEN_A) == [] and mail_to(mailer, "warden.a@geu.ac.in") == []
+    assert len(sent_to(push, HEAD)) == 1  # every-hostel staff still get it
+    assert dropped(db) == [("help_office", outbox.NO_LONGER_ELIGIBLE, {})]
+
+
+def test_a_queued_office_alert_reaches_a_warden_who_still_covers_the_hostel(
+    client, db, push, mailer, admin, hostels, office, anna
+):
+    queue_help(client, anna)
+    set_role(client, admin, "warden.a@geu.ac.in", "warden", [hostels["A"], hostels["B"]])
+    deliver(client, push, mailer)
+    assert len(sent_to(push, WARDEN_A)) == 1
+    assert dropped(db) == []
+
+
+def test_a_queued_office_alert_skips_a_head_warden_made_warden_of_another_hostel(
+    client, db, push, mailer, admin, hostels, office, anna
+):
+    queue_help(client, anna)
+    set_role(client, admin, "head@geu.ac.in", "warden", [hostels["B"]])
+    deliver(client, push, mailer)
+    assert sent_to(push, HEAD) == [] and mail_to(mailer, "head@geu.ac.in") == []
+    assert len(sent_to(push, WARDEN_A)) == 1
+    assert dropped(db) == [("help_office", outbox.NO_LONGER_ELIGIBLE, {})]
+
+
+def test_a_queued_escalation_skips_a_warden_moved_to_another_hostel(
+    client, db, push, mailer, admin, hostels, office, anna
+):
+    go_out(client, anna)
+    late_41(db)
+    client.app.state.push = None  # queued, not sent yet
+    assert run_sweep(client).escalated == 1
+    set_role(client, admin, "warden.a@geu.ac.in", "warden", [hostels["B"]])
+    deliver(client, push, mailer)
+    assert sent_to(push, WARDEN_A) == [] and mail_to(mailer, "warden.a@geu.ac.in") == []
+    assert [m.title for m in sent_to(push, HEAD)] == [OPENED]
+    assert len(mail_to(mailer, "head@geu.ac.in")) == 1
+    # Their push and their email, both given up.
+    assert dropped(db) == [("escalation", outbox.NO_LONGER_ELIGIBLE, {})] * 2
+
+
+def test_a_queued_batch_of_escalations_reaches_a_warden_who_covers_any_of_its_hostels(
+    client, db, push, mailer, admin, hostels, office, anna, bina
+):
+    """One push tells of the whole batch (Anna's in A, Bina's in B): a warden moved from A to
+    B still looks after one of them."""
+    go_out(client, anna)
+    go_out(client, bina)
+    late_41(db)
+    client.app.state.push = None
+    assert run_sweep(client).escalated == 2
+    set_role(client, admin, "warden.a@geu.ac.in", "warden", [hostels["B"]])
+    deliver(client, push, mailer)
+    assert [m.title for m in sent_to(push, WARDEN_A)] == [OPENED]
+    assert dropped(db) == []
+
+
+def test_an_office_alert_queued_without_its_hostels_is_still_sent(
+    client, db, push, mailer, admin, hostels, office, anna
+):
+    """Rows queued before hostels were saved with the alert have none: they go as before."""
+    queue_help(client, anna)
+    changed = db.execute(
+        text("UPDATE alert_outbox SET payload = payload - 'hostels' WHERE payload ? 'hostels'")
+    )
+    db.commit()
+    assert changed.rowcount == 2  # the warden's and the head warden's
+    set_role(client, admin, "warden.a@geu.ac.in", "warden", [hostels["B"]])
+    deliver(client, push, mailer)
+    assert len(sent_to(push, WARDEN_A)) == 1 and len(sent_to(push, HEAD)) == 1
+    assert dropped(db) == []
+
+
+def test_an_office_alert_about_no_hostel_goes_to_every_hostel_staff_only(
+    client, db, push, mailer, admin, hostels, office
+):
+    """A student with no hostel is looked after by the head wardens and admins: "no hostel"
+    is saved with the alert, and is not the same as nothing saved."""
+
+    people = [user_id(client, admin, e) for e in ("warden.a@geu.ac.in", "head@geu.ac.in")]
+
+    async def add():
+        async with client.app.state.sessionmaker() as session:
+            for person in people:
+                await outbox.enqueue(
+                    session,
+                    key=f"no-hostel:{person}",
+                    kind="call_me",
+                    mode=OutboxMode.PUSH,
+                    user_id=uuid.UUID(person),
+                    push=PushMessage("Call requested", "Body"),
+                    staff_only=True,
+                    hostels=[None],
+                )
+            await session.commit()
+
+    client.portal.call(add)
+    stored = db.execute(text("SELECT payload -> 'hostels' FROM alert_outbox")).scalars().all()
+    assert stored == [[], []]
+    deliver(client, push, mailer)
+    assert sent_to(push, WARDEN_A) == [] and len(sent_to(push, HEAD)) == 1
+    assert dropped(db) == [("call_me", outbox.NO_LONGER_ELIGIBLE, {})]
 
 
 def test_a_claim_lapses_when_the_claimer_is_turned_off(

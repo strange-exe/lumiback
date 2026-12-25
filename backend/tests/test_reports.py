@@ -119,6 +119,51 @@ def cancel(db, outing_id: str) -> None:
     db.commit()
 
 
+NO_LEAVE = {
+    "booked": 0,
+    "approved": 0,
+    "declined": 0,
+    "taken": 0,
+    "back": 0,
+    "returned_late": 0,
+    "late_rate": None,
+    "escalations": 0,
+}
+
+
+def home_leave(
+    db,
+    email: str,
+    hostel: str | None,
+    status: str,
+    *,
+    day: date | None = None,
+    outing: str | None = None,
+    open_: bool = False,
+) -> str:
+    """A leave booked from `hostel` starting on `day` (default yesterday), closed unless
+    `open_`; `outing` (from trip()): the outing it became."""
+    start = day or ist_today() - timedelta(days=1)
+    leave = db.execute(
+        text(
+            "INSERT INTO home_leaves (student_id, hostel_id, start_day, end_day, destination, "
+            "parent_knows_at, status, decided_at, closed_at) "
+            "SELECT id, :h, CAST(:d AS date), CAST(:d AS date) + 2, 'Dehradun', now(), "
+            "CAST(:s AS varchar), "
+            "CASE WHEN CAST(:s AS varchar) IN ('approved', 'declined') THEN now() END, "
+            "CASE WHEN :open THEN NULL ELSE now() END "
+            "FROM users WHERE email = :e RETURNING id"
+        ),
+        {"e": email, "h": hostel, "d": start, "s": status, "open": open_},
+    ).scalar_one()
+    if outing is not None:
+        db.execute(
+            text("UPDATE outings SET home_leave_id = :l WHERE id = :o"), {"l": leave, "o": outing}
+        )
+    db.commit()
+    return str(leave)
+
+
 def report(client, headers, **params):
     return client.get("/admin/reports", params=params, headers=headers)
 
@@ -168,6 +213,7 @@ def test_a_report_counts_each_hostel_and_the_campus(client, admin, hostels, busy
         "requests_approved": 1,
         "requests_declined": 1,
         "running_late": 1,
+        "leave": NO_LEAVE,
     }
     assert rows["Hostel B"]["outings"] == 1
     assert rows["Hostel B"]["gate_out"] == 1
@@ -388,8 +434,18 @@ def test_the_csv_has_a_row_per_hostel_and_a_total(client, db, admin, hostels, bu
         "Requests approved",
         "Requests declined",
         "Running late used",
+        "Home leave booked",
+        "Home leave approved",
+        "Home leave declined",
+        "Home leave taken",
+        "Back from leave",
+        "Back late from leave",
+        "Home leave escalations",
     ]
-    assert rows[1] == ["Hostel A", "5", "1", "4", "3", "2", "67", "30", "1", "1", "1", "1"]
+    assert rows[1] == [
+        *["Hostel A", "5", "1", "4", "3", "2", "67", "30", "1", "1", "1", "1"],
+        *["0"] * 7,
+    ]
     assert rows[2][0] == "Hostel B"
     assert rows[-1][:2] == ["All hostels", "6"]
 
@@ -425,3 +481,92 @@ def test_a_report_takes_the_same_queries_for_many_outings(client, db, admin, hos
     for days in range(1, 25):
         trip(db, "anna@geu.ac.in", hostels["A"], day=ist_today() - timedelta(days=days), late=days)
     assert queries() == few
+
+
+@pytest.fixture
+def on_leave(db, hostels, anna, bina):  # noqa: F811
+    """One ordinary late trip (escalated) in Hostel A, and home leave in both hostels."""
+    a, b, anna_ = hostels["A"], hostels["B"], "anna@geu.ac.in"
+    escalate(db, trip(db, anna_, a, late=20))
+    home_leave(db, anna_, a, "approved", outing=trip(db, anna_, a, late=-5))  # back on time
+    late = trip(db, anna_, a, late=30, out_via="gate")
+    home_leave(db, anna_, a, "approved", outing=late)  # back late, escalated
+    escalate(db, late)
+    home_leave(db, anna_, a, "declined")
+    home_leave(db, anna_, a, "expired")
+    tapped = trip(db, anna_, a, late=0)
+    home_leave(db, anna_, a, "approved", outing=tapped)
+    cancel(db, tapped)  # a mistaken tap: not taken
+    home_leave(db, anna_, a, "pending", open_=True)
+    home_leave(db, anna_, a, "declined", day=ist_today() - timedelta(days=40))  # out of range
+    home_leave(
+        db,
+        "bina@geu.ac.in",
+        b,
+        "approved",
+        outing=trip(db, "bina@geu.ac.in", b, late=None),
+        open_=True,
+    )
+
+
+def test_home_leave_changes_no_trip_number(client, admin, on_leave):  # noqa: F811
+    body = report(client, admin).json()
+    a = by_hostel(body)["Hostel A"]
+    assert (a["outings"], a["gate_out"], a["self_out"], a["back"], a["returned_late"]) == (
+        1,
+        0,
+        1,
+        1,
+        1,
+    )
+    assert (a["median_minutes_late"], a["escalations"]) == (20, 1)
+    assert by_hostel(body)["Hostel B"]["outings"] == 0
+    assert body["total"]["outings"] == 1 and body["total"]["escalations"] == 1
+    assert sum(w["outings"] for w in body["weeks"]) == 1
+
+
+def test_home_leave_has_figures_of_its_own(client, admin, warden, on_leave):  # noqa: F811
+    body = report(client, admin).json()
+    rows = by_hostel(body)
+    assert rows["Hostel A"]["leave"] == {
+        "booked": 6,  # by start day in the range, any status
+        "approved": 3,
+        "declined": 1,
+        "taken": 2,  # the cancelled mistaken tap isn't
+        "back": 2,
+        "returned_late": 1,
+        "late_rate": 0.5,
+        "escalations": 1,  # on a leave outing: here only
+    }
+    assert rows["Hostel B"]["leave"] == {
+        **NO_LEAVE,
+        "booked": 1,
+        "approved": 1,
+        "taken": 1,
+    }
+    assert body["total"]["leave"] == {
+        "booked": 7,
+        "approved": 4,
+        "declined": 1,
+        "taken": 3,
+        "back": 2,
+        "returned_late": 1,
+        "late_rate": 0.5,
+        "escalations": 1,
+    }
+    mine = report(client, warden).json()  # Hostel A only
+    assert mine["total"]["leave"]["booked"] == 6
+
+
+def test_home_leave_without_a_hostel_gets_the_no_hostel_row(client, db, admin, hostels, anna):  # noqa: F811
+    home_leave(db, "anna@geu.ac.in", None, "declined")
+    rows = by_hostel(report(client, admin).json())
+    assert rows["No hostel"]["leave"]["booked"] == 1
+    assert rows["No hostel"]["outings"] == 0
+
+
+def test_the_csv_appends_home_leave_figures(client, admin, on_leave):  # noqa: F811
+    rows = list(csv.reader(io.StringIO(client.get("/admin/reports.csv", headers=admin).text)))
+    a = next(row for row in rows if row[0] == "Hostel A")
+    assert a[12:] == ["6", "3", "1", "2", "2", "1", "1"]
+    assert rows[-1][12:] == ["7", "4", "1", "3", "2", "1", "1"]

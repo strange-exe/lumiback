@@ -36,7 +36,7 @@ export function SafeReturnHint({ offer }: { offer: SafeReturnOffer }): ReactNode
       }}
       accessibilityRole="link"
       accessibilityLabel="Add your emergency contact's email so they can follow you until you're back"
-      style={{ flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 }}
+      style={{ flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 48 }}
     >
       <Ionicons name="mail-outline" size={18} color={c.muted} />
       <Text style={[type.caption, { flex: 1, color: c.muted }]}>
@@ -72,7 +72,7 @@ export function SafeReturnTick({
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
       accessibilityLabel={`${label}. Emails them a link to your live location; it stops when you're back.`}
-      style={{ flexDirection: "row", alignItems: "flex-start", gap: space(3), minHeight: 44 }}
+      style={{ flexDirection: "row", alignItems: "flex-start", gap: space(3), minHeight: 48 }}
     >
       <Ionicons
         name={checked ? "checkbox" : "square-outline"}
@@ -185,7 +185,7 @@ export function SafeReturnStatus({
             <Button
               label={settingsLabel(fix)}
               variant="onBoardOutline"
-              style={{ minHeight: 44 }}
+              style={{ minHeight: 48 }}
               onPress={() => void openLocationSettings(fix)}
             />
           ) : null}
@@ -194,7 +194,7 @@ export function SafeReturnStatus({
             variant="onBoardOutline"
             busy={busy}
             busyLabel="Starting…"
-            style={{ minHeight: 44 }}
+            style={{ minHeight: 48 }}
             onPress={() => void send()}
           />
         </>

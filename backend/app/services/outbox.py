@@ -20,9 +20,10 @@ caused (help, a notice), straight away as a background task:
 - Time budget: a pass stops claiming once BUDGET_SECONDS have passed, and a push still
   waiting for the push service when the budget runs out is cut off (and counts as failed).
 - The recipient is checked again when sending, not only when queued: an account turned off
-  (or no longer staff, for the office's alerts; no longer following, for a follower's; no
-  longer a granted viewer of the share, for "sharing timed out") gets
-  nothing, and the row is given up with its payload emptied. Emails go to the account's
+  (or no longer staff, or no longer looking after any hostel the alert is about, for the
+  office's alerts; no longer following, for a follower's; no longer a granted viewer of the
+  share, for "sharing timed out") gets nothing, and the row is given up with its payload
+  emptied. Emails go to the account's
   address now, not the one it had when queued.
 - Sent: `sent_at` set and the payload emptied (it can hold an address or a location).
 - Failed: tried again after a backoff that doubles from 30 s up to 30 min; after
@@ -63,8 +64,10 @@ from app.models import (
     User,
     UserRole,
     ViewerStatus,
+    WardenHostel,
 )
 from app.push import PushMessage, PushOutcome, PushSender, has_app, push_devices
+from app.services.staff import EVERY_HOSTEL
 
 logger = logging.getLogger(__name__)
 
@@ -99,14 +102,19 @@ async def enqueue(
     push: PushMessage | None = None,
     email: Email | None = None,
     staff_only: bool = False,
+    hostels: Iterable[uuid.UUID | None] | None = None,
     follows: uuid.UUID | None = None,
     viewer_of: uuid.UUID | None = None,
 ) -> int | None:
     """Adds an alert to the caller's transaction (sent once that commits). Returns its id, or
     None if an alert with this key was already queued. `staff_only`: the office's alert, sent
-    only while the recipient is still staff. `follows`: a follower's alert, sent only while
-    the recipient still follows this student's live share. `viewer_of`: about that share (a
-    share that just ended), sent only while the recipient is still a granted viewer of it."""
+    only while the recipient is still staff. `hostels` (with `staff_only`): the hostels of the
+    students the alert is about, None for a student with no hostel; it is sent only while the
+    recipient still looks after one of them, as every-hostel staff or as its warden (a student
+    with no hostel has every-hostel staff only). Left out, the hostel isn't checked.
+    `follows`: a follower's alert, sent only while the recipient still follows this student's
+    live share. `viewer_of`: about that share (a share that just ended), sent only while the
+    recipient is still a granted viewer of it."""
     payload: dict[str, Any] = {}
     if push is not None:
         payload["push"] = asdict(push)
@@ -119,6 +127,10 @@ async def enqueue(
         }
     if staff_only:
         payload["staff_only"] = True
+        if hostels is not None:
+            # Always a list once given, even an empty one ("no hostel"): a row without the key
+            # was queued before hostels were saved, and is sent without this check.
+            payload["hostels"] = sorted({str(h) for h in hostels if h is not None})
     if follows is not None:
         payload["follows"] = str(follows)
     if viewer_of is not None:
@@ -252,6 +264,19 @@ async def _recipient(sessionmaker: async_sessionmaker[AsyncSession], row: _Claim
             raise _GiveUp
         if row.payload.get("staff_only") and user.role == UserRole.STUDENT:
             raise _GiveUp
+        hostels = row.payload.get("hostels")
+        if row.payload.get("staff_only") and hostels is not None and user.role not in EVERY_HOSTEL:
+            # The rule of staff.claim_is_live: a warden of one of the alert's hostels.
+            covers = user.role == UserRole.WARDEN and await session.scalar(
+                select(
+                    exists().where(
+                        WardenHostel.user_id == user.id,
+                        WardenHostel.hostel_id.in_([uuid.UUID(h) for h in hostels]),
+                    )
+                )
+            )
+            if not covers:
+                raise _GiveUp
         follows = row.payload.get("follows")
         if follows is not None:
             still = await session.scalar(

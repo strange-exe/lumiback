@@ -20,6 +20,7 @@ import type {
   HelpRequest,
   Holiday,
   Hostel,
+  LeavePage,
   LeaveView,
   OfficeStudent,
   RecordLeavePage,
@@ -82,7 +83,7 @@ export const adminApi = {
   /** `hostel`: one of the office's hostels (else a 404). `q`: a name or roll number. */
   outings(
     token: string,
-    state: "all" | "out" | "overdue" | "leave" = "all",
+    state: "all" | "out" | "overdue" = "all",
     filters: RegisterFilters = {},
   ): Promise<AdminOuting[]> {
     const query = registerQuery(filters);
@@ -151,10 +152,31 @@ export const adminApi = {
     return callBackend<RecordLeavePage>(recordPath(id, "leave", before), { token });
   },
 
-  /** One view of the office's home leave (a 404 while leave is switched off). */
-  leave(token: string, view: LeaveView): Promise<AdminLeave[]> {
+  /**
+   * One view of the office's home leave (readable with leave switched off). `hostel`: one of
+   * the office's hostels (else a 404).
+   */
+  leave(token: string, view: LeaveView, filters: { hostel?: string } = {}): Promise<AdminLeave[]> {
     const query = new URLSearchParams({ view });
+    if (filters.hostel) query.set("hostel_id", filters.hostel);
     return callBackend<AdminLeave[]>(`/admin/leave?${query.toString()}`, { token });
+  },
+
+  /**
+   * The leave register: closed leaves, newest closed first, a page at a time. `from`/`to`: IST
+   * days on the leave's start day. `before`: the last page's next_before.
+   */
+  leavePast(
+    token: string,
+    filters: { hostel?: string; from?: string; to?: string; before?: string } = {},
+  ): Promise<LeavePage> {
+    const query = new URLSearchParams();
+    if (filters.hostel) query.set("hostel_id", filters.hostel);
+    if (filters.from) query.set("from", filters.from);
+    if (filters.to) query.set("to", filters.to);
+    if (filters.before) query.set("before", filters.before);
+    const search = query.toString();
+    return callBackend<LeavePage>(`/admin/leave/past${search ? `?${search}` : ""}`, { token });
   },
 
   gates(token: string): Promise<Gate[]> {

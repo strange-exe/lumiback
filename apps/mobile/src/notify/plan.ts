@@ -15,27 +15,72 @@ export interface Reminder {
   body: string;
 }
 
-/** Reminders for an open outing: 10 minutes before and at the planned return, future ones only. */
-export function returnReminders(expectedReturnAt: string | null, now: number): Reminder[] {
+/**
+ * Reminders for an open outing: 10 minutes before and at the planned return, future ones only.
+ * `leave`: the outing is a home leave. It ends only at the gate or by the office (the server
+ * refuses "I'm back"), so its reminders say that, worded like the server's "Home leave ends
+ * today" (backend/app/services/alerts.py). Both fire on the end day, so the time is enough.
+ */
+export function returnReminders(
+  expectedReturnAt: string | null,
+  now: number,
+  leave = false,
+): Reminder[] {
   if (!expectedReturnAt) return [];
   const due = new Date(expectedReturnAt).getTime();
   const back = formatTime(expectedReturnAt);
-  const all: Reminder[] = [
-    {
-      id: RETURN_SOON,
-      at: new Date(due - SOON_MS),
-      title: `Heading back? You're due at ${back}`,
-      // Return times can't be extended: the reminders only say when, and what late means.
-      body: "Start heading back now. Coming in after that is recorded as late.",
-    },
-    {
-      id: RETURN_DUE,
-      at: new Date(due),
-      title: "You're due back now",
-      body: "Tap in at the gate, or tap I'm back in Lumiback once you're in.",
-    },
-  ];
+  const onLeave = "Scan in at the gate when you arrive. Delayed? Call the hostel office.";
+  const all: Reminder[] = leave
+    ? [
+        {
+          id: RETURN_SOON,
+          at: new Date(due - SOON_MS),
+          title: `Your home leave ends at ${back}`,
+          body: onLeave,
+        },
+        {
+          id: RETURN_DUE,
+          at: new Date(due),
+          // Not "ended": a leave ends when the student scans in, or the office records it.
+          title: "You're due back from home leave now",
+          body: onLeave,
+        },
+      ]
+    : [
+        {
+          id: RETURN_SOON,
+          at: new Date(due - SOON_MS),
+          title: `Heading back? You're due at ${back}`,
+          // Return times can't be extended: the reminders only say when, and what late means.
+          body: "Start heading back now. Coming in after that is recorded as late.",
+        },
+        {
+          id: RETURN_DUE,
+          at: new Date(due),
+          title: "You're due back now",
+          body: "Tap in at the gate, or tap I'm back in Lumiback once you're in.",
+        },
+      ];
   return all.filter((r) => r.at.getTime() > now + 5_000);
+}
+
+/**
+ * Android's descriptions of the two channels that also carry home leave messages (the morning
+ * "Home leave ends today" on return-reminders; decisions and changed dates on share-status,
+ * backend/app/services/alerts.py). Leave is named only when the campus has it switched on.
+ */
+export function channelCopy(leave: boolean): { reminders: string; status: string } {
+  return leave
+    ? {
+        reminders: "Before and when you're due back from an outing or home leave.",
+        status:
+          "When a live share ends on its own, when the hostel office decides your outing request, and news about your home leave.",
+      }
+    : {
+        reminders: "Before and when you're due back from an outing.",
+        status:
+          "When a live share ends on its own, and when the hostel office decides your outing request.",
+      };
 }
 
 /** Pending viewers we have not told the sharer about yet. */
@@ -110,13 +155,15 @@ export const SIGNED_OUT_SHARING = {
 } as const;
 
 /** Screens a tapped notification can open. "/live?view=follow": the push telling a follower
- * they were approved opens the Follow view, where the share they follow is listed. */
+ * they were approved opens the Follow view, where the share they follow is listed.
+ * "/profile/contacts": a share contact invite opens Share contacts, to accept or decline. */
 export type NotificationRoute =
   | "/live"
   | "/live?view=follow"
   | "/today"
   | "/today/board"
   | "/history"
+  | "/profile/contacts"
   | "/office/requests"
   | "/office/escalations"
   | "/office/out"
@@ -129,6 +176,7 @@ const ROUTES: readonly string[] = [
   "/today",
   "/today/board",
   "/history",
+  "/profile/contacts",
   "/office/requests",
   "/office/escalations",
   "/office/out",
@@ -288,17 +336,25 @@ export const BOARD_CHANNEL = "hostel-board";
 export const SAFETY_CHANNEL = "safety-alerts";
 
 /**
- * The late check's buttons (backend push.LATE_CHECK): answered in the background, without
- * opening the app (Uber RideCheck, Life360 check-ins). Android drops ':' and '-' in category
- * ids, hence the underscore; the action ids are the late-reply API's own answers.
+ * The late check's buttons (backend push.LATE_CHECK). On my way answers in the background,
+ * without opening the app (Uber RideCheck, Life360 check-ins). I'm safe opens the app (owner,
+ * 2026-12-25): from a locked screen Android asks for the unlock first, so whoever says the
+ * student is safe has unlocked their phone; the app then sends the answer (notify.ts
+ * openResponse), never the background task. Android drops ':' and '-' in category ids, hence
+ * the underscore; the action ids are the late-reply API's own answers.
  */
 export const LATE_CHECK_CATEGORY = "late_check";
 export const LATE_CHECK_ACTIONS = [
   { identifier: "on_my_way", buttonTitle: "On my way", options: { opensAppToForeground: false } },
-  { identifier: "safe", buttonTitle: "I'm safe", options: { opensAppToForeground: false } },
+  { identifier: "safe", buttonTitle: "I'm safe", options: { opensAppToForeground: true } },
 ] as const;
 export type LateReply = (typeof LATE_CHECK_ACTIONS)[number]["identifier"];
 const LATE_REPLIES: readonly string[] = LATE_CHECK_ACTIONS.map((a) => a.identifier);
+
+/** This button opens the app, which answers it (the background task leaves it alone). */
+export function opensApp(reply: LateReply): boolean {
+  return LATE_CHECK_ACTIONS.some((a) => a.identifier === reply && a.options.opensAppToForeground);
+}
 
 // The late check's tag (backend alerts.late_alerts): "late:" and the outing's id, nothing else.
 const LATE_TAG = /^late:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;

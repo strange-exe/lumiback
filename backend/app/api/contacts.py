@@ -8,15 +8,24 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
-from app.api.deps import CurrentUser, HubDep, LimiterDep, SessionDep, SettingsDep, enforce
+from app.api.deps import (
+    CurrentUser,
+    HubDep,
+    LimiterDep,
+    OutboxDep,
+    SessionDep,
+    SettingsDep,
+    enforce,
+)
 from app.models import Contact, ContactStatus, User
 from app.realtime import AccessChanged
 from app.schemas import ContactInviteIn, ContactsOut, IncomingContact, OutgoingContact, Person
 from app.security.rate_limit import Limit
+from app.services import contacts as notices
 from app.services.verification import email_allowed
 from app.services.viewers import revoke_user_from_sharer
 
@@ -24,6 +33,11 @@ router = APIRouter(prefix="/contacts", tags=["contacts"])
 
 INVITES_PER_USER = Limit(max_hits=20, window_seconds=3600)
 NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Contact not found")
+CONTACTS_MAX = 50  # rows I own, pending invites included
+CAP_REACHED = HTTPException(
+    status.HTTP_422_UNPROCESSABLE_CONTENT,
+    detail=f"You can have up to {CONTACTS_MAX} share contacts. Remove one to add another.",
+)
 
 
 def _outgoing(contact: Contact, person: User | None) -> OutgoingContact:
@@ -44,6 +58,7 @@ async def invite(
     session: SessionDep,
     settings: SettingsDep,
     limiter: LimiterDep,
+    sender: OutboxDep,
 ) -> OutgoingContact:
     """Invite an email. The response is the same whether or not that account exists."""
     await enforce(limiter, "contacts:invite", str(me.id), INVITES_PER_USER)
@@ -55,13 +70,31 @@ async def invite(
         )
     if email == me.email:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="You cannot add yourself")
+    # One invite per owner at a time, so the count below can't go stale before the insert: this
+    # is the only code that adds contacts, and it adds them under this lock. NO KEY UPDATE, not
+    # FOR UPDATE: another invite's notice to this person references the row through the
+    # outbox's foreign key (KEY SHARE), and FOR UPDATE would wait on it, so two people inviting
+    # each other at once would deadlock.
+    await session.execute(select(User.id).where(User.id == me.id).with_for_update(key_share=True))
+    owned = await session.scalar(select(func.count(Contact.id)).where(Contact.owner_id == me.id))
+    if (owned or 0) >= CONTACTS_MAX and not await session.scalar(
+        select(exists().where(Contact.owner_id == me.id, Contact.contact_email == email))
+    ):
+        raise CAP_REACHED
 
-    await session.execute(
+    created = await session.scalar(
         insert(Contact)
         .values(owner_id=me.id, contact_email=email)
         .on_conflict_do_nothing(index_elements=["owner_id", "contact_email"])
+        .returning(Contact.id)
     )
+    # Only a new invite tells anyone, and only an account with this address (N1). The answer
+    # below never depends on it.
+    notice = None
+    if created is not None:
+        notice = await notices.invited(session, me, created, email, sender.web_url)
     await session.commit()
+    sender.send_now([notice] if notice is not None else [])
 
     person = aliased(User)
     contact, accepted_person = (
@@ -111,28 +144,44 @@ async def list_contacts(me: CurrentUser, session: SessionDep) -> ContactsOut:
 
 
 @router.post("/{contact_id}/accept")
-async def accept(contact_id: uuid.UUID, me: CurrentUser, session: SessionDep) -> IncomingContact:
-    accepted = (
+async def accept(
+    contact_id: uuid.UUID, me: CurrentUser, session: SessionDep, sender: OutboxDep
+) -> IncomingContact:
+    pending = (
         await session.execute(
-            update(Contact)
+            select(Contact)
             .where(
                 Contact.id == contact_id,
                 Contact.status == ContactStatus.PENDING,
                 Contact.contact_email == me.email,
                 Contact.owner_id != me.id,
             )
-            .values(
-                contact_user_id=me.id,
-                status=ContactStatus.ACCEPTED,
-                accepted_at=datetime.now(UTC),
-            )
-            .returning(Contact)
+            .with_for_update()
         )
     ).scalar_one_or_none()
-    if accepted is None:
+    if pending is None:
         raise NOT_FOUND
+    # The owner may already have me as an accepted contact under an address I had before (the
+    # office changed it after they invited both): keep that one, drop this duplicate.
+    accepted = (
+        await session.execute(
+            select(Contact).where(
+                Contact.owner_id == pending.owner_id, Contact.contact_user_id == me.id
+            )
+        )
+    ).scalar_one_or_none()
+    notice = None
+    if accepted is not None:
+        await session.delete(pending)
+    else:
+        accepted = pending
+        accepted.contact_user_id = me.id
+        accepted.status = ContactStatus.ACCEPTED
+        accepted.accepted_at = datetime.now(UTC)
+        notice = await notices.accepted(session, accepted.id, accepted.owner_id, me)
     owner = await session.get(User, accepted.owner_id)
     await session.commit()
+    sender.send_now([notice] if notice is not None else [])
     return IncomingContact(
         id=accepted.id,
         owner=Person.model_validate(owner),

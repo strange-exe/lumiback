@@ -166,11 +166,20 @@ export interface AdminLeave {
   original_end_day?: string | null;
   /** A waiting leave: with the hostel's wardens, or passed to the head wardens. */
   waiting_on?: "warden" | "head_office" | null;
+  /** Once the leave started: its outing in the Register's row shape. Null before. */
+  outing?: AdminOuting | null;
 }
 
 export interface RecordLeavePage {
   items: AdminLeave[];
   /** A created_at (IST): pass as ?before= for older leaves. */
+  next_before: string | null;
+}
+
+/** GET /admin/leave/past: closed leaves, newest closed first. */
+export interface LeavePage {
+  items: AdminLeave[];
+  /** A closed_at (IST): pass as ?before= for older leaves. Null on the last page. */
   next_before: string | null;
 }
 
@@ -244,8 +253,13 @@ export interface Campus {
   curfew?: string | null;
   curfew_at?: string | null;
   today: TodayRules | null;
-  /** Home leave is switched on. Missing (older server): off. */
+  /**
+   * The leave UI shows: leave is switched on, or this student has an open leave. Missing (older
+   * server): off.
+   */
   leave_enabled?: boolean;
+  /** New bookings are taken (the switch itself). Missing: read as leave_enabled. */
+  leave_booking?: boolean;
 }
 
 /** Today's outing request for a day that needs approval (the form), as the student sees it. */
@@ -348,6 +362,41 @@ export interface Watching {
   original_due_at?: string | null;
 }
 
+// ---------- share contacts ----------
+
+/** Another Lumiback account, as a share contact shows it. */
+export interface Person {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/** Someone I invited, so I can pick them when I share. `person` is null until they accept. */
+export interface OutgoingContact {
+  id: string;
+  /** The address first invited (an accepted row shows `person.email`). */
+  email: string;
+  status: "pending" | "accepted";
+  person: Person | null;
+  created_at: string;
+  accepted_at: string | null;
+}
+
+/** Someone who invited me, so they can pick me when they share. */
+export interface IncomingContact {
+  id: string;
+  owner: Person;
+  status: "pending" | "accepted";
+  created_at: string;
+  accepted_at: string | null;
+}
+
+/** GET /contacts: both lists newest first. */
+export interface Contacts {
+  outgoing: OutgoingContact[];
+  incoming: IncomingContact[];
+}
+
 export interface LiveLocation {
   lat: number;
   lng: number;
@@ -412,7 +461,10 @@ export interface AdminOverview {
   corrections?: number;
   /** Students who pressed Help, not yet handled. */
   open_help?: number;
-  /** Home leave is switched on (the Leave section shows). Missing (older server): off. */
+  /**
+   * The leave UI shows (the Leave section): leave is switched on, or this office's hostels have
+   * any home leave on record. Missing (older server): off.
+   */
   leave_enabled?: boolean;
   /** Home leave waiting for a decision, in this office's hostels. */
   pending_leave?: number;
@@ -568,6 +620,8 @@ export interface StudentRecord {
   late: number;
   open_escalations: number;
   requests: number;
+  /** Home leaves booked from the viewer's hostels, any status. Missing: 0. */
+  leaves?: number;
 }
 
 export interface RecordEscalation {
@@ -693,6 +747,8 @@ export interface Escalation {
   purpose: string | null;
   left_at: string;
   expected_return_at: string;
+  /** Late back from home leave, not from an outing (absent from an older API). */
+  home_leave?: boolean;
   /** IST; set once the student is back, even while the escalation is still open. */
   returned_at?: string | null;
   late_minutes: number;
@@ -849,6 +905,24 @@ export interface ReportStats {
   requests_approved: number;
   requests_declined: number;
   running_late: number;
+  /** Home leave, counted on its own (none of the numbers above include it). Missing: none. */
+  leave?: ReportLeaveStats;
+}
+
+/** Home leave that starts in the report's range, by the hostel it was booked from. */
+export interface ReportLeaveStats {
+  /** Every booking, any status. */
+  booked: number;
+  approved: number;
+  declined: number;
+  /** Started (a mistaken tap the office cancelled doesn't count). */
+  taken: number;
+  back: number;
+  returned_late: number;
+  /** returned_late / back, 0 to 1; null with nobody back. */
+  late_rate: number | null;
+  /** Escalations opened in the range on leave outings. */
+  escalations: number;
 }
 
 export interface ReportHostel extends ReportStats {

@@ -1,13 +1,47 @@
 [
   {
+    "version": "1.27.0",
+    "date": "2026-12-25",
+    "kind": "feature",
+    "title": "Share contacts",
+    "summary": "You can now keep a short list of share contacts in Profile and tick them when you start a share, so they can follow you without a code.",
+    "points": [
+      "In Profile, Share contacts, invite someone with their Lumiback email. When they accept, you can pick them when you share. Accepting an invite does not share your location with the person who sent it.",
+      "When you start a share on Live, tick the share contacts who can follow you this time. Nobody is ticked until you choose. Anyone else still needs a code and your approval.",
+      "A share contact you pick gets a notification when your first location arrives. Remove a share contact at any time and they lose access to your share at once.",
+      "On the website, Share contacts is on the Share page."
+    ]
+  },
+  {
+    "version": "1.26.2",
+    "date": "2026-12-25",
+    "kind": "fix",
+    "title": "I'm safe on a late check opens Lumiback",
+    "summary": "On a late check, I'm safe now opens Lumiback and sends your answer there. On my way still answers from the notification.",
+    "points": [
+      "When a late check shows its buttons, I'm safe now opens Lumiback and sends your answer from there. If your phone is locked, unlock it first. On my way still answers from the notification."
+    ]
+  },
+  {
+    "version": "1.26.1",
+    "date": "2026-12-25",
+    "kind": "fix",
+    "title": "Gate scan asks again, and a clearer Help answer",
+    "summary": "A later gate scan no longer reuses an answer you gave to an earlier one, and Help says what stays after you delete your account.",
+    "points": [
+      "At the gate, when Lumiback asks about an older trip that was never closed, your answer goes only with the scan it was asked for. After a refusal, a location problem or a finished scan, the next scan asks again.",
+      "Help now matches the Delete account screen: your account, live shares and contacts are removed at once, and the hostel keeps your outing records for the campus retention period (180 days by default), then deletes them."
+    ]
+  },
+  {
     "version": "1.26.0",
     "date": "2026-12-10",
     "kind": "feature",
     "title": "Safety alerts, and clearer sign-up",
-    "summary": "Safety messages get their own notification setting, you can answer a late check from it, and sign-up is clearer.",
+    "summary": "Safety messages get their own notification setting, late checks have answer buttons while Lumiback is open, and sign-up is clearer.",
     "points": [
       "Late checks, escalations and help messages arrive under a new Safety alerts notification setting. Today tells you if notifications are off and helps you turn them back on.",
-      "A late check has On my way and I'm safe buttons, so you can answer from the notification.",
+      "A late check has On my way and I'm safe buttons, so you can answer from the notification while Lumiback is open.",
       "Sign-up shows each problem under the field it belongs to, and TalkBack reads settings and switches as one item.",
       "If the server signs you out (a password change, or a sign-out from another device), the sign-in screen tells you why.",
       "A slow connection no longer freezes the app: a request that takes too long gives up and tries again later."

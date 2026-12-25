@@ -1,5 +1,8 @@
 """Release steps for an Android build, run by .github/workflows/android-release.yml.
 
+known    runtime -> its build number in NATIVE_BUILDS, or an empty line
+existing earlier EAS builds of a runtime -> "reuse ID", "wait ID" or "build"
+superseded  GitHub compare of this commit with main -> "yes" when a newer run decides, else "no"
 plan     runtime -> build number (NATIVE_BUILDS), version and release text (changelog.json)
 extract  EAS build-artifacts archive -> the two per-processor APKs, under their release names
 feed     point apps/web/public/app/android.json at the release's three APKs
@@ -16,6 +19,7 @@ import re
 import sys
 import tarfile
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 MAX_ENTRIES = 200  # the archive holds a handful of files; more means it isn't ours
@@ -48,6 +52,62 @@ def native_builds(mobile: Path) -> dict[str, int]:
         raise ReleaseError("NATIVE_BUILDS not found in src/updates/changelog.ts")
     pairs = re.findall(r'^\s*"?([0-9a-f]{40})"?\s*:\s*(\d+)\s*,', block.group(1), re.M)
     return {runtime: int(build) for runtime, build in pairs}
+
+
+def known(runtime: str, mobile: Path) -> int | None:
+    """The build number NATIVE_BUILDS gives a runtime, or None: a runtime nobody listed yet."""
+    return native_builds(mobile).get(runtime)
+
+
+IN_FLIGHT = {"NEW", "IN_QUEUE", "IN_PROGRESS", "PENDING_CANCEL"}
+KEEP_AT_LEAST = timedelta(hours=2)  # time left on EAS for verify and publish to fetch the files
+
+
+def _when(stamp: str) -> datetime:
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
+def existing(builds: list[dict], now: str, robot: str = "") -> tuple[str, str | None]:
+    """Before an EAS build of a runtime: given that runtime's earlier production-apk builds
+    (eas build:list --json), "reuse" a finished one this workflow made whose files are still on
+    EAS, "wait" for one still building, or "build". So a run that failed after its build doesn't
+    make the next push pay for another one. With `robot` (the repo variable EAS_ROBOT_ID), only
+    builds that robot started count: verify refuses anyone else's."""
+    ours = [
+        b for b in builds
+        if b.get("message") == f"android release {str(b.get('gitCommitHash', ''))[:7]}"
+        and (not robot or (b.get("initiatingActor") or {}).get("id") == robot)
+    ]
+    for b in ours:
+        if b.get("status") in IN_FLIGHT:
+            return "wait", b["id"]
+    usable = [
+        b for b in ours
+        if b.get("status") == "FINISHED"
+        and b.get("expirationDate")
+        and _when(b["expirationDate"]) - _when(now) > KEEP_AT_LEAST
+    ]
+    if usable:
+        newest = max(usable, key=lambda b: _when(b["expirationDate"]))
+        return "reuse", newest["id"]
+    return "build", None
+
+
+# The paths that start a mobile run on a push to main (mobile.yml), less the feed: this
+# workflow's own feed commit, pushed with github.token, starts no run, and the feed never
+# changes what a build contains.
+MOBILE_PATHS = re.compile(r"^(apps/mobile/|apps/web/src/lib/changelog\.json$|\.github/workflows/mobile\.yml$)")
+COMPARE_FILES_MAX = 300  # GitHub's compare API lists at most this many changed files
+
+
+def superseded(compare: dict) -> bool:
+    """Given GitHub's compare of this run's commit with main (status "ahead"): whether main's
+    newer commits started a mobile run of their own, which then decides the release. A list
+    GitHub cut short counts as yes, since an app change may lie past the cut."""
+    files = compare.get("files") or []
+    if len(files) >= COMPARE_FILES_MAX:
+        return True
+    return any(MOBILE_PATHS.match(f.get("filename", "")) for f in files)
 
 
 def plan(runtime: str, mobile: Path) -> dict:
@@ -203,9 +263,15 @@ def update_feed(feed: Path, build: int, notes: str, apks: Path, repo: str) -> No
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("plan")
-    p.add_argument("--runtime", required=True)
-    p.add_argument("--mobile", type=Path, default=Path("."))
+    for name in ("plan", "known"):
+        p = sub.add_parser(name)
+        p.add_argument("--runtime", required=True)
+        p.add_argument("--mobile", type=Path, default=Path("."))
+    x = sub.add_parser("existing")
+    x.add_argument("--builds", type=Path, required=True, help="eas build:list --json output")
+    x.add_argument("--robot", default="", help="EAS_ROBOT_ID: count only builds it started")
+    s = sub.add_parser("superseded")
+    s.add_argument("--compare", type=Path, required=True, help="GitHub compare API output")
     e = sub.add_parser("extract")
     e.add_argument("--archive", type=Path, required=True)
     e.add_argument("--out", type=Path, required=True)
@@ -219,6 +285,18 @@ def main(argv: list[str]) -> int:
     try:
         if args.cmd == "plan":
             print(json.dumps(plan(args.runtime, args.mobile)))
+        elif args.cmd == "known":
+            build = known(args.runtime, args.mobile)
+            print("" if build is None else build)
+        elif args.cmd == "existing":
+            builds = json.loads(args.builds.read_text(encoding="utf-8") or "[]")
+            now = datetime.now(timezone.utc).isoformat()
+            listed = builds if isinstance(builds, list) else [builds]
+            action, build_id = existing(listed, now, args.robot)
+            print(action, build_id or "")
+        elif args.cmd == "superseded":
+            compare = json.loads(args.compare.read_text(encoding="utf-8"))
+            print("yes" if superseded(compare) else "no")
         elif args.cmd == "extract":
             print("\n".join(extract(args.archive, args.out)))
         else:

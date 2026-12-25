@@ -141,7 +141,8 @@ export function OfficeHome({
             trailing={count(requests, "accent")}
             onPress={() => open("requests")}
           />
-          {/* Home leave ships switched off: the row shows once an admin turns it on. */}
+          {/* Home leave: the row shows while it's switched on, or while there is leave on
+              record in this office's hostels. */}
           {data.leave_enabled ? (
             <Row
               leading={icon("home-outline")}

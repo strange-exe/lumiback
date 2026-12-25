@@ -12,7 +12,9 @@ Who may do what:
 
 Turning an account off keeps everything it has done (outings, scans, requests). It signs the
 account out everywhere, forgets its devices' push tokens and ends its live shares; until it's
-turned back on it can't sign in, refresh a session, or be sent requests to decide.
+turned back on it can't sign in, refresh a session, or be sent requests to decide. A home
+leave still waiting or booked is closed (kept on the record, with a note saying why) and its
+queued alerts are given up; someone away on leave is out, so the account can't be turned off.
 
 Someone deleting their own account (POST /auth/delete-account) is refused in the same cases,
 and the hostel's record of their outings stays, detached from the account (`detach_records`).
@@ -53,6 +55,7 @@ from app.services.admin import (
     account_state,
     audit,
     fit_pair,
+    person_label,
 )
 from app.services.refresh_tokens import sign_out_everywhere
 from app.services.staff import Staff, clear_lapsed_claims
@@ -68,6 +71,7 @@ class Refused(Exception):
 
 
 NOT_FOUND = "No such person"
+LEAVE_CHANGING = "Their home leave is being changed right now. Try again in a moment."
 
 
 def manages(staff: Staff, target: User) -> bool:
@@ -110,6 +114,13 @@ async def deactivate(session: AsyncSession, staff: Staff, user_id: uuid.UUID) ->
         return []
     if target.role == UserRole.ADMIN and not await _another_admin_left(session, target):
         raise Refused(409, "Make someone else an admin first")
+    # Their open home leave is locked before the "out right now" check, so a leave start can't
+    # land in between: one already under way holds the leave's row (refused here), one that
+    # finished shows as an open outing below, and a later one finds the leave closed.
+    try:
+        open_leaves = await home_leave.lock_open(session, target.id)
+    except home_leave.Busy:
+        raise Refused(409, LEAVE_CHANGING) from None
     out = await session.scalar(
         select(Outing.id).where(Outing.student_id == target.id, Outing.returned_at.is_(None))
     )
@@ -117,6 +128,13 @@ async def deactivate(session: AsyncSession, staff: Staff, user_id: uuid.UUID) ->
         raise Refused(409, "They're out right now. Record their return first, then turn it off.")
     now = datetime.now(UTC)
     target.deactivated_at = now
+    # Home leave waiting or booked closes and stays on their record (owner, 2026-12): nobody is
+    # reminded about it or decides it while the account is off, and it isn't reopened later.
+    for leave in open_leaves:
+        await home_leave.close_account_off(session, leave, staff.user.id, now)
+        why = ": account turned off"
+        label = person_label(target.email, target.name, target.roll_no, AUDIT_TARGET_MAX - len(why))
+        audit(session, staff.user, "leave:close", label + why)
     # Escalations they said "I'm on it" to: nobody is any more, so the follow-up goes on.
     await clear_lapsed_claims(session)
     await sign_out_everywhere(session, target.id, now)  # tokens and push tokens

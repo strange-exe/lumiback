@@ -170,8 +170,9 @@ async def open_outings(
     limit: RegisterLimit = svc.REGISTER_MAX,
 ) -> list[AdminOuting]:
     """`hostel_id`: one of the office's hostels (the outing's hostel). `q`: name or roll no.
-    `state`: out (not yet due; home leave is `leave`), overdue (home leave too), back (ended
-    today), leave (away on home leave) or all."""
+    `state`: out (not yet due; no home leave), overdue (home leave too), back (ended today; no
+    home leave), leave (away on home leave; for older phone builds) or all (home leave only
+    once late). Home leave's own register is the Leave page (svc.in_register)."""
     await searching(limiter, staff.user, "outings")
     return await svc.open_outings(
         session, staff, state, own_hostel(staff, hostel_id), q, limit=limit

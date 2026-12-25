@@ -24,11 +24,22 @@ export function viaLabel(outing: Pick<Outing, "out_via" | "in_via">): {
   label: string;
   verified: boolean;
 } {
-  if (outing.in_via === "staff") return { label: "Recorded by the office", verified: false };
-  if (outing.in_via === "unrecorded") {
-    return { label: "Return time not recorded", verified: false };
-  }
+  const back = inViaLabel(outing.in_via);
+  if (back) return { label: back, verified: false };
   if (outing.out_via !== "gate") return { label: "Self-reported", verified: false };
   if (outing.in_via === "gate") return { label: "Verified at gate", verified: true };
   return { label: "Out verified at gate", verified: true };
+}
+
+/** How they left, on its own: scanned at a gate (named when known) or self-reported. */
+export function outViaLabel(via: Outing["out_via"], gate?: string | null): string {
+  if (via !== "gate") return "Self-reported";
+  return gate ? `Verified at ${gate}` : "Verified at gate";
+}
+
+/** How the return was recorded, when it says more than the time: by the office, or never. */
+export function inViaLabel(via: Outing["in_via"] | undefined): string | null {
+  if (via === "staff") return "Recorded by the office";
+  if (via === "unrecorded") return "Return time not recorded";
+  return null;
 }

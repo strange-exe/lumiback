@@ -14,17 +14,19 @@ import {
 } from "@/notify/plan";
 
 /**
- * The late check ("Are you OK?" 30 minutes past the return time) with On my way and I'm safe
- * buttons that answer it without opening the app. Once the server's LATE_CHECK_DRAWN_BY_APP is
+ * The late check ("Are you OK?" 30 minutes past the return time) with an On my way button that
+ * answers it without opening the app, and I'm safe, which opens the app (after the unlock, from
+ * a locked screen) and answers there. Once the server's LATE_CHECK_DRAWN_BY_APP is
  * on (after a test on a real phone closed, in the background and open), phones that register
  * with draws_checks (push.ts) get it data-only, and the background task (update-task.ts) draws
  * it here: Android would draw a visible push itself while the app is closed, without the
  * buttons (the same reason as the update notice). Until then, and for older apps, it is the
  * visible push, which opens Today.
  *
- * A press runs in the background task when the app isn't open and in the app's listener when
- * it is (notify.ts openResponse); both end here. It answers through the same late-reply API
- * as Today's buttons, for the alert's own outing, then replaces the notice with what happened.
+ * On my way runs in the background task when the app isn't open and in the app's listener when
+ * it is; I'm safe always runs in the app (notify.ts openResponse); both end here. It answers
+ * through the same late-reply API as Today's buttons, for the alert's own outing, then replaces
+ * the notice with what happened.
  * Every function here never throws: a background task must not, and Today still has the
  * buttons.
  */

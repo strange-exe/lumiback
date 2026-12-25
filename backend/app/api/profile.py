@@ -100,8 +100,8 @@ async def update_profile(
         if await outings.rules_in_use(session, me):
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                detail="You can't change your hostel while you're out or have an outing request "
-                "for today. Ask the hostel office.",
+                detail="You can't change your hostel while you're out, have an outing request "
+                "for today, or have home leave waiting or booked. Ask the hostel office.",
             )
         me.hostel_id = body.hostel_id
     if body.contacts is not None:

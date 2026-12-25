@@ -12,6 +12,7 @@ import {
   afterStaleAnswer,
   answersAfter,
   blockedTapCopy,
+  checkoutNotice,
   confirmCopy,
   doneCopy,
   gateCode,
@@ -28,7 +29,6 @@ import {
 } from "@/gate/scan";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { safeReturnNotice } from "@/lib/safe-return";
 import { wakeServer } from "@/lib/wake-server";
 import { formatStamp, formatTime } from "@/lib/time";
 import type { GateScanned, Outing } from "@/lib/types";
@@ -237,7 +237,7 @@ export default function Scan(): ReactNode {
         void allowNotifications().catch(() => false); // reminders
         // Ticked: send location for the share the check-out started, like a manual share.
         const started = safeReturn && sessionId ? await sendForOuting(sessionId) : null;
-        notice = safeReturnNotice(safeReturn, sessionId, started);
+        notice = checkoutNotice(safeReturn, result.outing, started);
       } else {
         // Back in: the server ended the safe-return share; stop this phone sending for it.
         await stopOutingShare(sessionId).catch(() => undefined);
@@ -375,6 +375,8 @@ export default function Scan(): ReactNode {
           <Press
             onPress={leaveScanner}
             accessibilityLabel="Close"
+            // A 44 dp circle; the touch area is 48 dp.
+            hitSlop={2}
             style={{
               width: 44,
               height: 44,
@@ -696,7 +698,7 @@ function CantScan({ out }: { out: boolean }): ReactNode {
       accessibilityLabel={
         out ? "Go to Today to tap I'm back without scanning" : "Log a trip without scanning"
       }
-      style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
+      style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}
     >
       <Text style={[type.label, { color: c.heroAccent }]}>
         {out ? "Can't scan? Tap I'm back instead" : "Can't scan? Log a trip instead"}
