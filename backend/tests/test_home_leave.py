@@ -247,6 +247,28 @@ def test_every_leave_route_is_404_while_flag_off(client, db, admin, warden, anna
     assert waiting(client, warden) == []
 
 
+def test_without_signing_in_a_leave_route_is_404_while_off_and_401_once_on(client, db):
+    """The flag is checked before the caller is: switched off, the routes don't exist for
+    anyone, as any unknown path; switched on, they ask for a sign-in like every other route.
+    Pinned so a change of that order is a decision, not an accident."""
+    some = uuid.uuid4()
+    calls = [
+        ("GET", "/leave", None),
+        ("POST", "/leave", leave()),
+        ("POST", f"/leave/{some}/start", None),
+        ("GET", "/admin/leave", None),
+        ("POST", f"/admin/leave/{some}/decision", {"approve": True}),
+    ]
+    bad_token = {"Authorization": "Bearer not-a-token"}
+    for expected in (404, 401):
+        for method, path, body in calls:
+            for headers in (None, bad_token):
+                r = client.request(method, path, json=body, headers=headers)
+                assert r.status_code == expected, (method, path, headers, r.text)
+        leave_on(db)
+    assert leaves(db) == []
+
+
 # ---------- booking limits ----------
 
 
