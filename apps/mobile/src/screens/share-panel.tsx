@@ -1,14 +1,23 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Clipboard from "expo-clipboard";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Linking, RefreshControl, Share as ShareSheet, Text, View } from "react-native";
 
 import { api, ApiError } from "@/lib/api";
 import { WEB_URL } from "@/lib/config";
+import {
+  COPY as CONTACTS,
+  keepAccepted,
+  pickable,
+  pickerLink,
+  refusedContacts,
+  startBody,
+  togglePicked,
+} from "@/lib/contacts";
 import { inviteMessage, whatsappUrl } from "@/lib/invite";
 import { formatTime } from "@/lib/time";
-import type { AccessLogEntry, JoinCode, ShareSession, Viewer } from "@/lib/types";
+import type { AccessLogEntry, Contacts, JoinCode, ShareSession, Viewer } from "@/lib/types";
 import { timeLeft, type LedReading } from "@/lib/led";
 import { useData } from "@/lib/use-data";
 import { useNow } from "@/lib/use-now";
@@ -35,6 +44,7 @@ import {
   LoadFailed,
   LoadingCard,
   Notice,
+  Press,
   Screen,
   Section,
   StatusChip,
@@ -43,6 +53,7 @@ import {
 import { LedBoard } from "@/ui/led";
 import { LiveMap } from "@/ui/LiveMap";
 import { MockNotice } from "@/ui/MockNotice";
+import { TickRow } from "@/screens/office/StaffBoard";
 import { Sheet } from "@/ui/sheet";
 import { fonts, radius, space, type, useColors } from "@/ui/theme";
 
@@ -198,6 +209,10 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
   const [length, setLength] = useState<Length>("120");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Share contacts load beside the form, never holding up Start. Nobody is ticked to begin with.
+  const loadContacts = useCallback(() => api<Contacts>("/contacts"), []);
+  const contacts = useData(loadContacts);
+  const [picked, setPicked] = useState<string[]>([]);
 
   const start = async (): Promise<void> => {
     setBusy(true);
@@ -209,7 +224,7 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
       await allowNotifications().catch(() => false);
       created = await api<ShareSession>("/sessions", {
         method: "POST",
-        body: { source: "app", duration_minutes: Number(length) },
+        body: startBody(Number(length), keepAccepted(picked, contacts.data)),
       });
       const result = await startSending(created.id, created.ends_at);
       if (result !== "started") {
@@ -230,6 +245,11 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
         );
       }
       setError(message(e));
+      // Someone picked was removed since the list loaded: untick everyone and load it again.
+      if (refusedContacts(e)) {
+        setPicked([]);
+        await contacts.refetch();
+      }
     } finally {
       setBusy(false);
     }
@@ -254,6 +274,12 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
         <View style={{ alignItems: "center" }}>
           <Illustration name="pin" size={170} />
         </View>
+        <ShareWith
+          contacts={contacts.data}
+          failed={Boolean(contacts.error)}
+          picked={keepAccepted(picked, contacts.data)}
+          onPick={setPicked}
+        />
         <Chips
           label="Share for"
           options={LENGTHS}
@@ -287,6 +313,78 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
         />
       </Card>
     </>
+  );
+}
+
+/**
+ * "Share with": tick accepted share contacts, who can then see the share as soon as it starts.
+ * Optional; everyone else still joins with a code and the student's approval.
+ */
+function ShareWith({
+  contacts,
+  failed,
+  picked,
+  onPick,
+}: {
+  contacts: Contacts | undefined;
+  failed: boolean;
+  picked: string[];
+  onPick: (picked: string[]) => void;
+}): ReactNode {
+  const c = useColors();
+  const [tooMany, setTooMany] = useState<string | null>(null);
+  const manage = (label: string) => (
+    <Press
+      onPress={() => router.push("/profile/contacts")}
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      style={{ minHeight: 48, justifyContent: "center", alignSelf: "flex-start" }}
+    >
+      <T tone="label" style={{ color: c.link }}>
+        {label}
+      </T>
+    </Press>
+  );
+  if (!contacts) {
+    return (
+      <T tone="caption" accessibilityLiveRegion="polite">
+        {failed ? CONTACTS.pickerFailed : CONTACTS.pickerLoading}
+      </T>
+    );
+  }
+  const people = pickable(contacts);
+  if (people.length === 0) {
+    return (
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) }}>
+        <T tone="muted">{CONTACTS.pickerEmpty}</T>
+        {manage(CONTACTS.pickerAdd)}
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: space(2) }}>
+      <T tone="label" accessibilityRole="header">
+        {CONTACTS.pickerLegend}
+      </T>
+      <Section>
+        {people.map((p) => (
+          <TickRow
+            key={p.id}
+            label={p.name}
+            checked={picked.includes(p.id)}
+            onPress={() => {
+              haptic.tap();
+              const next = togglePicked(picked, p.id);
+              setTooMany(next.error);
+              onPick(next.picked);
+            }}
+          />
+        ))}
+      </Section>
+      <FormError message={tooMany} />
+      <T tone="caption">{CONTACTS.pickerHelp}</T>
+      {manage(pickerLink(contacts))}
+    </View>
   );
 }
 
