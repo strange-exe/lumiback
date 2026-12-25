@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.26.1",
+    "date": "2026-12-25",
+    "kind": "fix",
+    "title": "Gate scan asks again, and a clearer Help answer",
+    "summary": "A later gate scan no longer reuses an answer you gave to an earlier one, and Help says what stays after you delete your account.",
+    "points": [
+      "At the gate, when Lumiback asks about an older trip that was never closed, your answer goes only with the scan it was asked for. After a refusal, a location problem or a finished scan, the next scan asks again.",
+      "Help now matches the Delete account screen: your account, live shares and contacts are removed at once, and the hostel keeps your outing records for the campus retention period (180 days by default), then deletes them."
+    ]
+  },
+  {
     "version": "1.26.0",
     "date": "2026-12-10",
     "kind": "feature",
