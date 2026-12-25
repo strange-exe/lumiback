@@ -156,6 +156,17 @@ test("a list that refreshes after a write: its value, or null when it can't load
     }),
     null,
   );
+  // An error the caller must act on (a 401: sign in again) is passed on, not read as "couldn't load".
+  const signedOut = new Error("401");
+  await assert.rejects(
+    listOrNull(
+      async () => {
+        throw signedOut;
+      },
+      (error) => error === signedOut,
+    ),
+    (error) => error === signedOut,
+  );
 });
 
 test("only ticked people who can still be picked are sent", () => {

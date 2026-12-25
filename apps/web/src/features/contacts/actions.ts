@@ -29,7 +29,14 @@ async function writeThenList(
     }
     throw error;
   }
-  return { ok: true, data: await listOrNull(() => callBackend<Contacts>("/contacts", { token })) };
+  const signedOut = (error: unknown) => error instanceof ApiError && error.status === 401;
+  try {
+    const lists = await listOrNull(() => callBackend<Contacts>("/contacts", { token }), signedOut);
+    return { ok: true, data: lists };
+  } catch (error) {
+    if (signedOut(error)) return redirectToSignIn();
+    throw error;
+  }
 }
 
 export async function inviteContact(email: string): Promise<Result<Contacts | null>> {

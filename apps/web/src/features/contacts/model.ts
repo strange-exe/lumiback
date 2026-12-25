@@ -80,12 +80,17 @@ export function viewerIdsError(ids: unknown): string | null {
 
 /**
  * The lists after a write that worked: a failed reload must not read as a failed write, so it
- * gives null (the page then says the lists couldn't load) instead of throwing.
+ * gives null (the page then says the lists couldn't load) instead of throwing. An error `passOn`
+ * picks out (a 401, which must send the person to sign in) is thrown again.
  */
-export async function listOrNull<T>(list: () => Promise<T>): Promise<T | null> {
+export async function listOrNull<T>(
+  list: () => Promise<T>,
+  passOn: (error: unknown) => boolean = () => false,
+): Promise<T | null> {
   try {
     return await list();
-  } catch {
+  } catch (error) {
+    if (passOn(error)) throw error;
     return null;
   }
 }
