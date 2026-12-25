@@ -12,6 +12,7 @@ import {
   afterStaleAnswer,
   answersAfter,
   blockedTapCopy,
+  checkoutNotice,
   confirmCopy,
   doneCopy,
   gateCode,
@@ -28,7 +29,6 @@ import {
 } from "@/gate/scan";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { safeReturnNotice } from "@/lib/safe-return";
 import { wakeServer } from "@/lib/wake-server";
 import { formatStamp, formatTime } from "@/lib/time";
 import type { GateScanned, Outing } from "@/lib/types";
@@ -237,7 +237,7 @@ export default function Scan(): ReactNode {
         void allowNotifications().catch(() => false); // reminders
         // Ticked: send location for the share the check-out started, like a manual share.
         const started = safeReturn && sessionId ? await sendForOuting(sessionId) : null;
-        notice = safeReturnNotice(safeReturn, sessionId, started);
+        notice = checkoutNotice(safeReturn, result.outing, started);
       } else {
         // Back in: the server ended the safe-return share; stop this phone sending for it.
         await stopOutingShare(sessionId).catch(() => undefined);

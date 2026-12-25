@@ -26,13 +26,19 @@ export type OutingShareStart = "started" | "denied" | "servicesOff" | "error";
 /**
  * After a check-out: null when there's nothing to fix, otherwise one sentence. `sessionId` is the
  * outing's safe_return_session_id (null: the server didn't start it, e.g. today's email limit).
+ * `leave`: the check-out started a home leave, which never starts safe return (no email went,
+ * and not because of a limit).
  */
 export function safeReturnNotice(
   ticked: boolean,
   sessionId: string | null | undefined,
   start: OutingShareStart | null,
+  leave = false,
 ): string | null {
   if (!ticked) return null;
+  if (leave) {
+    return "Safe return doesn't run on home leave, so your emergency contact wasn't emailed. You can still share your location from Live.";
+  }
   if (!sessionId) {
     return "You're out, but your emergency contact wasn't emailed: too many safe-return emails went out today. You can still share your location from Live.";
   }
