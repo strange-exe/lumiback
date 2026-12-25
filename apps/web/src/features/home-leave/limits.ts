@@ -1,4 +1,5 @@
 import type { LeaveList, LeaveOut, LeaveView } from "../../lib/types.ts";
+import { beforeCursor } from "../admin/lists.ts";
 import { formatDay } from "../outings/time.ts";
 
 /**
@@ -205,6 +206,12 @@ export function leaveCutNotice(
 /** The office's Leave view from the address: waiting unless it names exactly one other. */
 export function leaveView(param: string | string[] | undefined): LeaveView {
   return LEAVE_VIEWS.find((v) => v.value === param)?.value ?? "waiting";
+}
+
+/** Past's Older leave cursor from the address: the API's next_before (a zoned ISO time), else
+ * nothing, so a cursor edited by hand starts the page from the newest rather than failing. */
+export function leavePastBefore(param: string | string[] | undefined): string | undefined {
+  return beforeCursor(param);
 }
 
 /** The address for a Leave view, keeping the values given that are set (the hostel; for Past,

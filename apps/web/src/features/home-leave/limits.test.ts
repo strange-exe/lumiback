@@ -13,6 +13,7 @@ import {
   leaveCutNotice,
   leaveHref,
   leavePanelView,
+  leavePastBefore,
   leavePhaseLabel,
   leaveSwitchedOff,
   leaveView,
@@ -225,4 +226,17 @@ test("a Leave view's address keeps the hostel; Past's Older leave keeps its date
     leaveHref("past", { from: undefined, to: undefined, before: "2026-11-20T10:00:00Z" }),
     "/admin/leave?view=past&before=2026-11-20T10%3A00%3A00Z",
   );
+});
+
+test("Past keeps an Older leave cursor only when it is a zoned ISO time", () => {
+  // The API's next_before, as it sends it.
+  assert.equal(leavePastBefore("2026-11-20T10:00:00.123456Z"), "2026-11-20T10:00:00.123456Z");
+  assert.equal(leavePastBefore("2026-11-20T10:00:00+00:00"), "2026-11-20T10:00:00+00:00");
+  // A cursor edited in the address is dropped, so the page starts from the newest instead of
+  // the API's 422 reading as a date problem.
+  assert.equal(leavePastBefore("yesterday"), undefined);
+  assert.equal(leavePastBefore("2026-11-20T10:00:00"), undefined);
+  assert.equal(leavePastBefore("2026-13-40T10:00:00Z"), undefined);
+  assert.equal(leavePastBefore(["2026-11-20T10:00:00Z"]), undefined);
+  assert.equal(leavePastBefore(undefined), undefined);
 });

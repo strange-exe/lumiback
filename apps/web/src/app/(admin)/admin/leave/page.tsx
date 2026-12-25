@@ -19,6 +19,7 @@ import {
   LEAVE_VIEWS,
   leaveCutNotice,
   leaveHref,
+  leavePastBefore,
   leavePhaseLabel,
   leaveView,
 } from "@/features/home-leave/limits";
@@ -159,7 +160,7 @@ export default async function LeavePage({ searchParams }: PageProps): Promise<Re
           hostel={hostel}
           from={from}
           to={to}
-          before={one(params.before)}
+          before={leavePastBefore(params.before)}
           exportError={exportMessage(one(params.export_error), "leave")}
         />
       ) : (
