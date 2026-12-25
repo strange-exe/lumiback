@@ -38,3 +38,15 @@ test("share contacts: what is kept, who can see a share, and how to remove one",
   );
   assert.ok(sentences.some((s) => s.includes("remove a share contact at any time")));
 });
+
+test("the push token's list names the share contact notices, and who is emailed instead", () => {
+  const token = PAGE.split('"').find((s) => s.startsWith("If you allow notifications"));
+  assert.ok(token, "the privacy page says what the push token is used for");
+  assert.match(token, /share contact invites/);
+  assert.match(token, /when someone accepts your share contact invite/);
+  assert.match(token, /when someone who picked you for a share starts sharing their location/);
+  assert.match(
+    token,
+    /If you don't use the app, request decisions, the late alert, share contact invites and “sharing with you” notices are emailed/,
+  );
+});
