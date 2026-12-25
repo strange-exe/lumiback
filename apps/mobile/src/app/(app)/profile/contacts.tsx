@@ -57,7 +57,10 @@ export default function ShareContacts(): ReactNode {
     }
   };
 
-  /** One row action; resolves to what went wrong, or null. The lists load again either way. */
+  /**
+   * One row action; resolves to what went wrong, or null. The lists load again either way, and
+   * the action stays busy until they have: the old row must not be pressable after its write.
+   */
   const run = async (key: string, call: () => Promise<unknown>): Promise<string | null> => {
     if (busy) return null;
     setBusy(key);
@@ -70,8 +73,8 @@ export default function ShareContacts(): ReactNode {
       haptic.warning();
       return message(e);
     } finally {
-      setBusy(null);
       await refetch();
+      setBusy(null);
     }
   };
   /** A row's own button: a problem shows under that row. */

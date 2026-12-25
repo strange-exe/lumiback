@@ -222,6 +222,39 @@ describe("Share contacts", () => {
     ]);
   });
 
+  it("keeps a row's action busy until the lists load again, so it can't be sent twice", async () => {
+    // The first load answers at once; the load after a write waits (a slow API).
+    let release: () => void = () => undefined;
+    let gets = 0;
+    call.mockImplementation(((path: string, options?: { method?: string }) => {
+      if ((options?.method ?? "GET") !== "GET") return Promise.resolve(undefined);
+      gets += 1;
+      if (gets === 1) return Promise.resolve(lists);
+      return new Promise<Contacts>((resolve) => {
+        release = () => resolve(lists);
+      });
+    }) as typeof api);
+    const tree = await render();
+
+    await press(tree, "Accept Riya Sharma");
+    await press(tree, "Accept Riya Sharma");
+    expect(writes()).toEqual([["POST /contacts/i1/accept", undefined]]);
+    await press(tree, "Decline Riya Sharma");
+    expect(writes()).toHaveLength(1);
+    await act(async () => release());
+
+    await press(tree, "Remove Arjun Mehta");
+    await press(tree, "Remove");
+    await press(tree, "Remove");
+    expect(writes()).toEqual([
+      ["POST /contacts/i1/accept", undefined],
+      ["DELETE /contacts/c1", undefined],
+    ]);
+    expect(words(tree)).toContain("Remove Arjun Mehta?");
+    await act(async () => release());
+    expect(words(tree)).not.toContain("Remove Arjun Mehta?");
+  });
+
   it("says when the lists couldn't load, with Try again", async () => {
     call.mockRejectedValue(
       new ApiError(0, "Can't reach Lumiback. Check your connection and try again."),
