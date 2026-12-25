@@ -213,6 +213,9 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
   const loadContacts = useCallback(() => api<Contacts>("/contacts"), []);
   const contacts = useData(loadContacts);
   const [picked, setPicked] = useState<string[]>([]);
+  // Nobody ticked, every time (owner, spec 12 Q4): coming back to this tab starts unticked too,
+  // since the tab stays mounted while another is open.
+  useFocusEffect(useCallback(() => setPicked([]), []));
 
   const start = async (): Promise<void> => {
     setBusy(true);
@@ -246,6 +249,7 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
       }
       setError(message(e));
       // Someone picked was removed since the list loaded: untick everyone and load it again.
+      // Any other failure (offline, say) keeps the ticks for the next try (spec 9.10).
       if (refusedContacts(e)) {
         setPicked([]);
         await contacts.refetch();
@@ -345,45 +349,49 @@ function ShareWith({
       </T>
     </Press>
   );
-  if (!contacts) {
-    return (
-      <T tone="caption" accessibilityLiveRegion="polite">
-        {failed ? CONTACTS.pickerFailed : CONTACTS.pickerLoading}
-      </T>
-    );
-  }
-  const people = pickable(contacts);
-  if (people.length === 0) {
-    return (
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) }}>
-        <T tone="muted">{CONTACTS.pickerEmpty}</T>
-        {manage(CONTACTS.pickerAdd)}
-      </View>
-    );
-  }
+  const people = contacts ? pickable(contacts) : [];
+  // Spec 2.2: the legend and the Manage link (with any invites waiting) in every state. The one
+  // exception is an empty list with no invites, where "Add one" already is that link.
+  const link = contacts ? pickerLink(contacts) : CONTACTS.pickerLink;
+  const showLink = !contacts || people.length > 0 || link !== CONTACTS.pickerLink;
   return (
     <View style={{ gap: space(2) }}>
       <T tone="label" accessibilityRole="header">
         {CONTACTS.pickerLegend}
       </T>
-      <Section>
-        {people.map((p) => (
-          <TickRow
-            key={p.id}
-            label={p.name}
-            checked={picked.includes(p.id)}
-            onPress={() => {
-              haptic.tap();
-              const next = togglePicked(picked, p.id);
-              setTooMany(next.error);
-              onPick(next.picked);
-            }}
-          />
-        ))}
-      </Section>
-      <FormError message={tooMany} />
-      <T tone="caption">{CONTACTS.pickerHelp}</T>
-      {manage(pickerLink(contacts))}
+      {!contacts ? (
+        <T tone="caption" accessibilityLiveRegion="polite">
+          {failed ? CONTACTS.pickerFailed : CONTACTS.pickerLoading}
+        </T>
+      ) : people.length === 0 ? (
+        <View
+          style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) }}
+        >
+          <T tone="muted">{CONTACTS.pickerEmpty}</T>
+          {manage(CONTACTS.pickerAdd)}
+        </View>
+      ) : (
+        <>
+          <Section>
+            {people.map((p) => (
+              <TickRow
+                key={p.id}
+                label={p.name}
+                checked={picked.includes(p.id)}
+                onPress={() => {
+                  haptic.tap();
+                  const next = togglePicked(picked, p.id);
+                  setTooMany(next.error);
+                  onPick(next.picked);
+                }}
+              />
+            ))}
+          </Section>
+          <FormError message={tooMany} />
+          <T tone="caption">{CONTACTS.pickerHelp}</T>
+        </>
+      )}
+      {showLink ? manage(link) : null}
     </View>
   );
 }

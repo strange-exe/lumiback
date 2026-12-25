@@ -27,9 +27,25 @@ jest.mock("@/notify/notify", () => ({ allowNotifications: jest.fn(() => Promise.
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn() }));
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual("react");
+  // Each focus effect runs on mount, as on a focused screen; __refocus() runs them all again,
+  // as when the student comes back to the tab.
+  const refocus = new Set<() => void>();
   return {
     router: { push: jest.fn() },
-    useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
+    useFocusEffect: (effect: () => void | (() => void)) =>
+      useEffect(() => {
+        let cleanup = effect();
+        const again = (): void => {
+          cleanup?.();
+          cleanup = effect();
+        };
+        refocus.add(again);
+        return () => {
+          refocus.delete(again);
+          cleanup?.();
+        };
+      }, [effect]),
+    __refocus: () => refocus.forEach((again) => again()),
   };
 });
 jest.mock("@expo/vector-icons/Ionicons", () => () => null);
@@ -51,6 +67,7 @@ jest.mock("@/ui/kit", () => {
 });
 
 const call = api as jest.MockedFunction<typeof api>;
+const { __refocus: refocus } = jest.requireMock<{ __refocus: () => void }>("expo-router");
 const at = "2026-12-20T10:00:00Z";
 const arjun = {
   id: "0b8f4a52-8d1e-4f3c-9a51-3f1e2d4c5b6a",
@@ -181,6 +198,9 @@ describe("Start card, Share with", () => {
     const tree = await render();
     expect(words(tree)).toContain("Loading your share contacts…");
     expect(control(tree, "Start sharing")).toBeTruthy();
+    // Spec 2.2: the legend and the link are there in every state.
+    expect(words(tree)).toContain("Share with (optional)");
+    expect(control(tree, "Manage share contacts")).toBeTruthy();
   });
 
   it("says a failed list still leaves sharing with a code", async () => {
@@ -190,13 +210,49 @@ describe("Start card, Share with", () => {
       "Couldn't load your share contacts. You can still share with a code.",
     );
     expect(control(tree, "Start sharing")).toBeTruthy();
+    expect(words(tree)).toContain("Share with (optional)");
+    expect(control(tree, "Manage share contacts")).toBeTruthy();
   });
 
   it("offers to add one when there are no accepted contacts", async () => {
     serve({ contacts: () => Promise.resolve({ outgoing: [lists.outgoing[1]], incoming: [] }) });
     const tree = await render();
+    expect(words(tree)).toContain("Share with (optional)");
     expect(words(tree)).toContain("No share contacts yet.");
     expect(control(tree, "Add one")).toBeTruthy();
+    // "Add one" already opens Share contacts; no second link to the same place.
+    expect(words(tree)).not.toContain("Manage share contacts");
+  });
+
+  it("with no accepted contacts but invites waiting, still links to them with the count", async () => {
+    serve({
+      contacts: () => Promise.resolve({ outgoing: [lists.outgoing[1]], incoming: lists.incoming }),
+    });
+    const tree = await render();
+    expect(words(tree)).toContain("Share with (optional)");
+    expect(words(tree)).toContain("No share contacts yet.");
+    expect(control(tree, "Manage share contacts · 1 invite waiting")).toBeTruthy();
+  });
+
+  it("starts with nobody ticked each time the tab comes back (spec 12 Q4)", async () => {
+    serve();
+    const tree = await render();
+    await press(tree, "Arjun Mehta");
+    expect(ticked(tree, "Arjun Mehta")).toBe(true);
+    await act(async () => refocus());
+    expect(ticked(tree, "Arjun Mehta")).toBe(false);
+  });
+
+  it("keeps the ticks when the start fails for another reason, such as offline (spec 9.10)", async () => {
+    const offline = "Can't reach Lumiback. Check your connection and try again.";
+    serve({ start: () => Promise.reject(new ApiError(0, offline)) });
+    const tree = await render();
+    await press(tree, "Arjun Mehta");
+    const loads = call.mock.calls.filter(([path]) => path === "/contacts").length;
+    await press(tree, "Start sharing");
+    expect(words(tree)).toContain(offline);
+    expect(ticked(tree, "Arjun Mehta")).toBe(true);
+    expect(call.mock.calls.filter(([path]) => path === "/contacts").length).toBe(loads);
   });
 
   it("lists accepted contacts, none ticked, and starts with no viewer ids", async () => {
