@@ -15,10 +15,10 @@
     "date": "2026-12-10",
     "kind": "feature",
     "title": "Safety alerts, and clearer sign-up",
-    "summary": "Safety messages get their own notification setting, you can answer a late check from it, and sign-up is clearer.",
+    "summary": "Safety messages get their own notification setting, late checks have answer buttons while Lumiback is open, and sign-up is clearer.",
     "points": [
       "Late checks, escalations and help messages arrive under a new Safety alerts notification setting. Today tells you if notifications are off and helps you turn them back on.",
-      "A late check has On my way and I'm safe buttons, so you can answer from the notification.",
+      "A late check has On my way and I'm safe buttons, so you can answer from the notification while Lumiback is open.",
       "Sign-up shows each problem under the field it belongs to, and TalkBack reads settings and switches as one item.",
       "If the server signs you out (a password change, or a sign-out from another device), the sign-in screen tells you why.",
       "A slow connection no longer freezes the app: a request that takes too long gives up and tries again later."
