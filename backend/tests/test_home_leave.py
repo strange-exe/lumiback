@@ -170,14 +170,42 @@ def on(db):
 
 def test_campus_reports_leave_enabled_even_without_rules(client, db):
     riya = signup(client, "riya@geu.ac.in", "Riya")[1]  # no hostel: the campus default rules
-    assert client.get("/campus", headers=riya).json()["leave_enabled"] is False
+
+    def fields() -> tuple:
+        body = client.get("/campus", headers=riya).json()
+        return body["leave_enabled"], body["leave_booking"]
+
+    assert fields() == (False, False)
     leave_on(db)
-    assert client.get("/campus", headers=riya).json()["leave_enabled"] is True
+    assert fields() == (True, True)
     # No rules set up: the early answer still says so (apps show the leave panel).
     db.execute(text("UPDATE campus_settings SET default_rule_set_id = NULL"))
     db.commit()
     body = client.get("/campus", headers=riya).json()
-    assert (body["today"], body["leave_enabled"]) == (None, True)
+    assert (body["today"], body["leave_enabled"], body["leave_booking"]) == (None, True, True)
+
+
+def test_campus_shows_leave_while_on_or_for_an_open_leave_and_booking_only_while_on(
+    client, db, anna, bina
+):
+    def fields(headers) -> tuple:
+        body = client.get("/campus", headers=headers).json()
+        return body["leave_enabled"], body["leave_booking"]
+
+    assert fields(anna) == (False, False)
+    leave_on(db)
+    assert fields(anna) == (True, True)
+    got = booked(client, anna)
+    leave_on(db, False)
+    assert fields(anna) == (True, False)
+    assert fields(bina) == (False, False)
+    # No rules set up: the early answer says the same.
+    db.execute(text("DELETE FROM day_rules"))
+    db.commit()
+    body = client.get("/campus", headers=anna).json()
+    assert (body["today"], body["leave_enabled"], body["leave_booking"]) == (None, True, False)
+    assert client.delete(f"/leave/{got['id']}", headers=anna).status_code == 204
+    assert fields(anna) == (False, False)
 
 
 def test_settings_put_without_leave_enabled_keeps_it(client, db, admin):

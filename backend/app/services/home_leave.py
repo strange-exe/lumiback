@@ -404,6 +404,19 @@ async def close_account_off(
     await outbox.cancel(session, alert_keys(leave.id))
 
 
+async def has_open(session: AsyncSession, student_id: uuid.UUID) -> bool:
+    """Whether the student has a leave waiting, booked or under way (a pure read)."""
+    return bool(
+        await session.scalar(
+            select(
+                select(HomeLeave.id)
+                .where(HomeLeave.student_id == student_id, HomeLeave.closed_at.is_(None))
+                .exists()
+            )
+        )
+    )
+
+
 async def mine(
     session: AsyncSession, student_id: uuid.UUID
 ) -> tuple[tuple[HomeLeave, Outing | None] | None, list[tuple[HomeLeave, Outing | None]]]:

@@ -780,8 +780,11 @@ class CampusOut(BaseModel):
     curfew: str | None = None  # "20:00", IST
     curfew_at: datetime | None = None
     today: TodayRulesOut | None = None
-    # Home leave is switched on (campus_settings.leave_enabled). Older apps ignore it.
+    # Home leave shows for this student: switched on (campus_settings.leave_enabled), or they
+    # have a leave open. Older apps ignore it.
     leave_enabled: bool = False
+    # New bookings are taken: the switch itself.
+    leave_booking: bool = False
 
     @field_serializer("curfew_at")
     def _in_ist(self, value: datetime | None) -> str | None:
