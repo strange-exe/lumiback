@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import and_, delete, exists, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
@@ -122,25 +122,36 @@ async def list_contacts(me: CurrentUser, session: SessionDep) -> ContactsOut:
 
 @router.post("/{contact_id}/accept")
 async def accept(contact_id: uuid.UUID, me: CurrentUser, session: SessionDep) -> IncomingContact:
-    accepted = (
+    pending = (
         await session.execute(
-            update(Contact)
+            select(Contact)
             .where(
                 Contact.id == contact_id,
                 Contact.status == ContactStatus.PENDING,
                 Contact.contact_email == me.email,
                 Contact.owner_id != me.id,
             )
-            .values(
-                contact_user_id=me.id,
-                status=ContactStatus.ACCEPTED,
-                accepted_at=datetime.now(UTC),
-            )
-            .returning(Contact)
+            .with_for_update()
         )
     ).scalar_one_or_none()
-    if accepted is None:
+    if pending is None:
         raise NOT_FOUND
+    # The owner may already have me as an accepted contact under an address I had before (the
+    # office changed it after they invited both): keep that one, drop this duplicate.
+    accepted = (
+        await session.execute(
+            select(Contact).where(
+                Contact.owner_id == pending.owner_id, Contact.contact_user_id == me.id
+            )
+        )
+    ).scalar_one_or_none()
+    if accepted is not None:
+        await session.delete(pending)
+    else:
+        accepted = pending
+        accepted.contact_user_id = me.id
+        accepted.status = ContactStatus.ACCEPTED
+        accepted.accepted_at = datetime.now(UTC)
     owner = await session.get(User, accepted.owner_id)
     await session.commit()
     return IncomingContact(

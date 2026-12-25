@@ -69,6 +69,28 @@ def test_invite_reaches_someone_who_registers_later(client):
     assert client.post(f"/contacts/{invite['id']}/accept", headers=late).status_code == 200
 
 
+def test_accepting_a_second_invite_from_the_same_owner_keeps_the_first(client, db):
+    """The office changed Arjun's address after Riya invited both: no 500, one row left."""
+    _, riya = signup(client, "riya@example.com", "Riya")
+    _, arjun = signup(client, "arjun@example.com", "Arjun")
+    first = client.post("/contacts", json={"email": "arjun@example.com"}, headers=riya).json()
+    second = client.post("/contacts", json={"email": "arjun.m@example.com"}, headers=riya).json()
+    assert client.post(f"/contacts/{first['id']}/accept", headers=arjun).status_code == 200
+    db.execute(text("UPDATE users SET email = 'arjun.m@example.com' WHERE name = 'Arjun'"))
+    db.commit()
+
+    r = client.post(f"/contacts/{second['id']}/accept", headers=arjun)
+    assert r.status_code == 200, r.text
+    assert (r.json()["id"], r.json()["status"], r.json()["owner"]["name"]) == (
+        first["id"],
+        "accepted",
+        "Riya",
+    )
+    assert db.execute(text("SELECT id::text, status FROM contacts")).all() == [
+        (first["id"], "accepted")
+    ]
+
+
 def test_only_the_invited_person_can_accept(client):
     _, riya = signup(client, "riya@example.com")
     _, mallory = signup(client, "mallory@example.com")
