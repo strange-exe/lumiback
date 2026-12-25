@@ -1881,15 +1881,48 @@ def test_backup_skips_head_wardens_already_deciders(client, db, push, on, head, 
     assert db.execute(text("SELECT backup_notified_at IS NOT NULL FROM home_leaves")).scalar_one()
 
 
-def test_no_approval_reminders_while_flag_off(client, db, push, on, warden, anna):
+def test_approval_reminders_go_while_flag_off(client, db, push, on, warden, anna):
     register_token(client, warden, WARDEN_PHONE)
     booked(client, anna, start=5)
     push.outbox.clear()
     leave_on(db, False)
-    leave_asked_ago(db, 24 * 60 + 1)
-    assert run_sweep(client, push).leave_swept == 0
-    assert push.outbox == []
-    assert db.execute(text("SELECT reminded_at FROM home_leaves")).scalar_one() is None
+    leave_asked_ago(db, 16)
+    assert run_sweep(client, push).leave_swept == 1
+    assert [(t, m.title) for t, m in push.outbox] == [([WARDEN_PHONE], "Leave request waiting")]
+    assert db.execute(text("SELECT reminded_at FROM home_leaves")).scalar_one() is not None
+
+
+def test_expiry_while_off_does_not_say_book_again(client, db, on, head, anna, bina):
+    """Booking is closed while off, so the expiry news drops "Book again" (push and email)."""
+    never = booked(client, anna, start=0)
+    unused = approved(client, head, bina, start=0, nights=1)
+    db.execute(text("UPDATE home_leaves SET start_day = start_day - 1, end_day = end_day - 1"))
+    db.commit()
+    leave_on(db, False)
+    assert run_sweep(client, None).leave_swept == 2
+    day = home_leave.day_text
+    rows = db.execute(text("SELECT key, payload FROM alert_outbox WHERE kind = 'leave_expired'"))
+    sent = dict(rows.all())
+    first = sent[f"leave-expired:{never['id']}"]
+    assert first["push"]["body"] == f"It wasn't approved before {day(today() - timedelta(1))}."
+    assert "Book again" not in first["email"]["body"]
+    second = sent[f"leave-expired:{unused['id']}"]
+    assert second["push"]["body"] == f"It wasn't started before {day(today())}."
+    assert "Book again" not in second["email"]["body"]
+
+
+def test_expiry_while_on_says_book_again(client, db, on, anna):
+    got = booked(client, anna, start=0)
+    db.execute(text("UPDATE home_leaves SET start_day = start_day - 1"))
+    db.commit()
+    assert run_sweep(client, None).leave_swept == 1
+    sent = payload(db, "leave_expired")
+    assert sent["push"]["body"] == (
+        f"It wasn't approved before {home_leave.day_text(today() - timedelta(1))}. "
+        "Book again if you still need to go."
+    )
+    assert "Book again in Lumiback if you still need to go." in sent["email"]["body"]
+    assert sent["push"]["tag"] == f"leave:{got['id']}"
 
 
 def test_pending_expires_after_start_day(client, db, push, on, anna):
@@ -1908,7 +1941,7 @@ def test_pending_expires_after_start_day(client, db, push, on, anna):
     [m] = [m for t, m in push.outbox if ANNA_PHONE in t]
     assert (m.title, m.body, m.tag) == (
         "Leave request expired",
-        f"It wasn't approved before {yesterday}. Book again if you still need to go.",
+        f"It wasn't approved before {yesterday}.",  # booking is closed: no "Book again"
         f"leave:{got['id']}",
     )
     assert run_sweep(client, push).leave_swept == 0

@@ -679,9 +679,11 @@ async def _to_leaver(
     channel: str = REQUESTS,
     urgent: bool = False,
     ttl: int = DAY,
+    book_again: bool = True,
 ) -> int | None:
     """News of their own home leave to the student: a push, or an email without the app. Each
-    replaces the last one about the same leave on the phone (its tag)."""
+    replaces the last one about the same leave on the phone (its tag). `book_again`: as
+    leave_reminder_email."""
     return await outbox.enqueue(
         session,
         key=key,
@@ -698,7 +700,12 @@ async def _to_leaver(
             ttl=ttl,
         ),
         email=leave_reminder_email(
-            to=student.email, name=student.name, kind=email_kind, when=when, web_url=web_url
+            to=student.email,
+            name=student.name,
+            kind=email_kind,
+            when=when,
+            web_url=web_url,
+            book_again=book_again,
         ),
     )
 
@@ -737,10 +744,13 @@ def _overdue_text(due: datetime) -> str:
     return f"{home_leave.day_text(ist_date(due))}, {rules.clock(due)}"
 
 
-async def _expire_leaves(session: AsyncSession, now: datetime, web_url: str) -> int:
+async def _expire_leaves(
+    session: AsyncSession, now: datetime, web_url: str, *, book_again: bool = True
+) -> int:
     """Leaves that can no longer happen close as expired, and the student is told: one still
     waiting once its start day has passed, and one approved but never started once its end
-    day has come (it starts only before the end day).
+    day has come (it starts only before the end day). `book_again` False (leave switched off,
+    so no booking is taken): the news leaves out "Book again if you still need to go."
 
     The leaves are locked first, skipping any that a start (home_leave.start, just before
     midnight) or a decision holds: an UPDATE alone would wait for that start and then expire
@@ -790,6 +800,7 @@ async def _expire_leaves(session: AsyncSession, now: datetime, web_url: str) -> 
             continue
         never_decided = decided_at is None
         when = home_leave.day_text(start_day if never_decided else end_day)
+        body = f"It wasn't {'approved' if never_decided else 'started'} before {when}."
         await _to_leaver(
             session,
             student,
@@ -797,14 +808,11 @@ async def _expire_leaves(session: AsyncSession, now: datetime, web_url: str) -> 
             key=f"leave-expired:{leave_id}",
             kind="leave_expired",
             title="Leave request expired" if never_decided else "Home leave closed",
-            body=(
-                f"It wasn't approved before {when}. Book again if you still need to go."
-                if never_decided
-                else f"It wasn't started before {when}. Book again if you still need to go."
-            ),
+            body=f"{body} Book again if you still need to go." if book_again else body,
             email_kind="expired" if never_decided else "unused",
             when=when,
             web_url=web_url,
+            book_again=book_again,
         )
     return len(rows)
 
@@ -999,9 +1007,9 @@ async def leave_sweep(
     failed: list[tuple[str, Exception]] | None = None,
 ) -> int:
     """Home leave's part of the sweep, at `now` (a parameter, so tests can set 9 AM): expiry
-    (always), the approval reminders (only while leave is on: nobody can decide one while it's
-    off), and between 9 AM and noon the end-day and overdue reminders (always: a leave under
-    way still returns and escalates with leave off). Every step is a conditional update or a
+    and the approval reminders, and between 9 AM and noon the end-day and overdue reminders.
+    All run whether leave is on or off (switching off stops only new bookings); `enabled`
+    (the switch) only decides whether the expiry news says "Book again". Every step is a
     SKIP LOCKED read with one-time outbox keys, so running it twice changes nothing. Returns
     how many leaves were expired, reminded or chased.
 
@@ -1009,12 +1017,9 @@ async def leave_sweep(
     added here as (step, error) while the others go on (the sweep reports them). Without it, a
     failure raises."""
     steps: list[tuple[str, Callable[[], Awaitable[int]]]] = [
-        ("expiry", lambda: _expire_leaves(session, now, web_url))
+        ("expiry", lambda: _expire_leaves(session, now, web_url, book_again=enabled)),
+        ("approval reminders", lambda: _leave_approval_reminders(session, now, t, web_url)),
     ]
-    if enabled:
-        steps.append(
-            ("approval reminders", lambda: _leave_approval_reminders(session, now, t, web_url))
-        )
     if _reminder_hours(now):
         steps.append(("end-day reminders", lambda: _leave_due_reminders(session, now, web_url)))
         steps.append(("overdue reminders", lambda: _leave_overdue_reminders(session, now, web_url)))

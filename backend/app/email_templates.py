@@ -531,25 +531,24 @@ def leave_decision_email(
 LEAVE_REASON = "you booked home leave in Lumiback"
 
 
-def leave_reminder_email(*, to: str, name: str, kind: str, when: str, web_url: str) -> Email:
+def leave_reminder_email(
+    *, to: str, name: str, kind: str, when: str, web_url: str, book_again: bool = True
+) -> Email:
     """News of the student's own home leave from the sweep or the office. `kind`:
     "expired" (never decided; `when` is the start day, "Fri 19 Dec"), "unused" (approved but
     never started; `when` is the end day), "ends_today" (`when`: "9:30 PM"), "overdue"
     (`when`: "Sun 21 Dec, 9:30 PM") or "moved" (the office changed the end day; `when`:
-    "9:30 PM, Tue 23 Dec"). Plain text (kinds not in HTML_NOTICES): not inbox-tested."""
+    "9:30 PM, Tue 23 Dec"). `book_again` False (leave switched off): "expired" and "unused"
+    leave out the line asking them to book again. Plain text (kinds not in HTML_NOTICES): not
+    inbox-tested."""
     tone, link = "neutral", "button"
+    again = ("Book again in Lumiback if you still need to go.",) if book_again else ()
     if kind == "expired":
         label, heading = "Expired", "Your home leave request expired"
-        paragraphs: tuple[str, ...] = (
-            f"It wasn't approved before {when}.",
-            "Book again in Lumiback if you still need to go.",
-        )
+        paragraphs: tuple[str, ...] = (f"It wasn't approved before {when}.", *again)
     elif kind == "unused":
         label, heading = "Closed", "Your home leave has closed"
-        paragraphs = (
-            f"It was approved, but it wasn't started before {when}.",
-            "Book again in Lumiback if you still need to go.",
-        )
+        paragraphs = (f"It was approved, but it wasn't started before {when}.", *again)
     elif kind == "ends_today":
         label, heading = "Ends today", "Your home leave ends today"
         paragraphs = (
