@@ -16,6 +16,7 @@ import {
   dayText,
   leavePhaseLabel,
   MAX_NIGHTS,
+  returnFormMissing,
 } from "@/features/home-leave/limits";
 import type { AdminLeave, AdminOuting, FormState, LeavePhase, LeaveStatus } from "@/lib/types";
 
@@ -41,7 +42,8 @@ function chipClass(status: LeaveStatus, phase: LeavePhase | null | undefined): s
  * One home leave as the hostel office sees it: who, when, where, why, that a parent knows,
  * whom to call, and what can be done now: decide a waiting one (with an optional "called
  * parent" tick), move an approved one's return day, or record the return of one under way
- * (the Register's correction dialog, on its outing).
+ * (the Register's correction dialog, on its outing). One under way whose outing the page
+ * couldn't load says to reload, where "Record return" would be.
  */
 export function LeaveCard({
   leave,
@@ -142,6 +144,11 @@ export function LeaveCard({
           <ChangeEndDialog leave={leave} today={today} away={away} />
           {away && outing ? (
             <CorrectionDialog outing={outing} kind="return" nowIso={nowIso} />
+          ) : null}
+          {returnFormMissing(leave, outing) ? (
+            <p className="text-sm text-ink">
+              Couldn&apos;t load the form to record a return. Reload to try again.
+            </p>
           ) : null}
         </div>
       ) : null}

@@ -180,6 +180,19 @@ export function leaveCutNotice(view: LeaveView, shown: number): string | null {
   return `Showing the first ${LEAVE_LISTED}. Any more appear here as ${when}.`;
 }
 
+/**
+ * Whether a leave under way has no outing to record its return on: the Away view couldn't load
+ * the Register's leave outings (or this one wasn't among them), so the card says to reload
+ * instead of dropping "Record return" without a word.
+ */
+export function returnFormMissing(
+  leave: Pick<LeaveOut, "status" | "phase">,
+  outing: object | null,
+): boolean {
+  const away = leave.phase === "away" || leave.phase === "overdue";
+  return leave.status === "approved" && away && outing === null;
+}
+
 /** The office's Leave view from the address: waiting unless it names exactly one other. */
 export function leaveView(param: string | string[] | undefined): LeaveView {
   return LEAVE_VIEWS.find((v) => v.value === param)?.value ?? "waiting";

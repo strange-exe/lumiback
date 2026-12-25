@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, istDate, test, type Browser, type Page } from "./fixtures";
+import { expect, istDate, test, type Browser, type Page, type Route } from "./fixtures";
 
 import { ADMIN_STATE, WARDEN_STATE } from "../playwright.config";
+import { FAULT_HEADER } from "../src/lib/test-faults";
 import { axeProblems, checkOut, E2E_PASSWORD, signIn, watchForErrors } from "./helpers";
 
 // Multi-day home leave (behind campus_settings.leave_enabled, off by default). The rules and
@@ -180,5 +181,62 @@ test.describe("booking and deciding home leave", () => {
     await page.getByRole("button", { name: "I'm back" }).click();
     await expect(page.getByText("Going home for a few nights?")).toBeVisible();
     expect(errors).toEqual([]);
+  });
+
+  test("an away leave whose outing can't be loaded says to reload, where Record return would be", async ({
+    browser,
+  }) => {
+    // A leave that starts today: booked, approved, and started from Today.
+    const page = student.page;
+    await page.goto("/home");
+    await page.getByText("Going home for a few nights?").click();
+    await page.getByLabel("Leaving on").fill(istDate(0));
+    await page.getByLabel("Nights away").selectOption("1");
+    await page.getByLabel("Going to").fill("Home, Haridwar");
+    await page.getByLabel("My parent or guardian knows I'm going home").check();
+    await page.getByRole("button", { name: "Send for approval" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Home leave: waiting for approval" }),
+    ).toBeVisible();
+
+    const { page: warden, close } = await contextPage(browser, WARDEN_STATE);
+    await warden.goto("/admin/leave");
+    const card = warden.getByRole("article").filter({ hasText: "Demo Student" });
+    await card.getByRole("button", { name: "Approve" }).click();
+    await expect(warden.getByText(/No leave waiting for a decision/)).toBeVisible();
+
+    await page.goto("/home");
+    await page.getByRole("button", { name: "I've left for home" }).click();
+    await expect(page.getByText(/On home leave, back by/)).toBeVisible();
+
+    // The Away view's own read of the leave outings fails (src/lib/test-faults.ts).
+    const fail = (route: Route): Promise<void> =>
+      route.continue({
+        headers: { ...route.request().headers(), [FAULT_HEADER]: "/admin/outings" },
+      });
+    const site = (url: URL): boolean => url.origin === "http://localhost:3000";
+    await warden.route(site, fail);
+    await warden.goto("/admin/leave?view=away");
+    await expect(card.getByText("Away", { exact: true })).toBeVisible();
+    await expect(
+      card.getByText("Couldn't load the form to record a return. Reload to try again."),
+    ).toBeVisible();
+    await expect(card.getByRole("button", { name: /^Record return/ })).toHaveCount(0);
+    await expect(card.getByRole("button", { name: /Change return day/ })).toBeVisible();
+    expect(await axeProblems(warden)).toEqual([]);
+
+    // Reloading once the call works brings the form back; recording the return ends the leave.
+    await warden.unroute(site, fail);
+    await warden.reload();
+    await expect(card.getByText(/Couldn't load the form/)).toHaveCount(0);
+    await card.getByRole("button", { name: /^Record return/ }).click();
+    const dialog = warden.getByRole("dialog");
+    await dialog.getByLabel("Reason").fill("Seen back at the hostel desk");
+    await dialog.getByRole("button", { name: "Record return" }).click();
+    await expect(warden.getByText("Nobody is away on home leave.")).toBeVisible();
+    await close();
+
+    await page.goto("/home");
+    await expect(page.getByRole("heading", { name: "Heading out?" })).toBeVisible();
   });
 });

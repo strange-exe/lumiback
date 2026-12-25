@@ -16,6 +16,7 @@ import {
   leaveView,
   leaveWhileOut,
   nightsText,
+  returnFormMissing,
   startBounds,
 } from "./limits.ts";
 
@@ -168,6 +169,18 @@ test("a full office view says it was cut, and where the rest is", () => {
     leaveCutNotice("past", 100),
     "Showing the newest 100. Older leave is on each student's record.",
   );
+});
+
+test("a leave under way with no outing to record a return on is missing its return form", () => {
+  const found = { id: "outing" };
+  assert.equal(returnFormMissing(leave({ phase: "away" }), null), true);
+  assert.equal(returnFormMissing(leave({ phase: "overdue" }), null), true);
+  assert.equal(returnFormMissing(leave({ phase: "away" }), found), false);
+  // Not started, back, or never approved: there is no return to record.
+  assert.equal(returnFormMissing(leave(), null), false);
+  assert.equal(returnFormMissing(leave({ phase: "back" }), null), false);
+  assert.equal(returnFormMissing(leave({ status: "pending", phase: null }), null), false);
+  assert.equal(returnFormMissing(leave({ status: "cancelled", phase: null }), null), false);
 });
 
 test("only the switched-off answer counts as leave being off, never a missing leave", () => {
