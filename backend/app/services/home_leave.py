@@ -481,11 +481,17 @@ class EndChanged:
 
 def end_refusal(leave: HomeLeave, end_day: date, away: bool, now: datetime) -> str | None:
     """Why the office can't move this leave's end day to `end_day`, or None: the same 1 to 15
-    nights as a booking (spec Q4), and once away, not to a day already gone."""
+    nights as a booking (spec Q4); once away, not to a day already gone; and before it has
+    started, not to today or earlier (it starts only before its end day, so it could never
+    start and the sweep would expire it). Its own end day again is no move, and isn't refused
+    for that."""
     if problem := _nights_refusal(leave.start_day, end_day):
         return problem
-    if away and end_day < rules.ist_date(now):
+    today = rules.ist_date(now)
+    if away and end_day < today:
         return "The return day has already passed."
+    if not away and end_day != leave.end_day and end_day <= today:
+        return "This leave hasn't started. Pick a return day after today."
     return None
 
 

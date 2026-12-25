@@ -1447,6 +1447,43 @@ def test_end_day_change_beyond_15_nights_refused(client, db, on, warden, anna):
     assert end_day(client, warden, got["id"], today()).status_code == 200
 
 
+def test_a_booked_leaves_end_day_cannot_move_to_today_or_earlier(
+    client, db, push, on, warden, anna
+):
+    """Booked and not started, its start day gone by: it starts only before its end day, so
+    an end day of today or earlier would leave it to expire, with the student told it moved."""
+    got = approved(client, warden, anna, start=0, nights=3)
+    db.execute(text("UPDATE home_leaves SET start_day = :d - 2, end_day = :d + 2"), {"d": today()})
+    db.commit()
+    register_token(client, anna, ANNA_PHONE)
+    push.outbox.clear()
+    before = audit(db)
+    for day in (today(), today() - timedelta(days=1)):
+        r = end_day(client, warden, got["id"], day)
+        assert (r.status_code, r.json()["detail"]) == (
+            422,
+            "This leave hasn't started. Pick a return day after today.",
+        )
+    assert db.execute(text("SELECT end_day FROM home_leaves")).scalar_one() == today() + timedelta(
+        days=2
+    )
+    assert audit(db) == before and titles(push, ANNA_PHONE) == []  # nothing saved, nobody told
+    r = end_day(client, warden, got["id"], today() + timedelta(days=1))
+    assert (r.status_code, r.json()["phase"]) == (200, "booked")
+    assert start(client, anna, got["id"]).status_code == 201  # still startable today
+
+
+def test_a_booked_leave_already_ending_today_can_be_sent_its_own_end_day(
+    client, db, on, warden, anna
+):
+    """The same end day again changes nothing, as ever: also for one the sweep is about to
+    close."""
+    got = approved(client, warden, anna, start=0, nights=1)
+    db.execute(text("UPDATE home_leaves SET start_day = :d - 1, end_day = :d"), {"d": today()})
+    db.commit()
+    assert end_day(client, warden, got["id"], today()).status_code == 200
+
+
 def test_end_day_change_resolves_open_escalation(client, db, push, on, warden, anna):
     got = approved(client, warden, anna, start=0, nights=2)
     start(client, anna, got["id"])
