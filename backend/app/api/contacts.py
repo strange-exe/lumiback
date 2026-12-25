@@ -138,7 +138,9 @@ async def list_contacts(me: CurrentUser, session: SessionDep) -> ContactsOut:
 
 
 @router.post("/{contact_id}/accept")
-async def accept(contact_id: uuid.UUID, me: CurrentUser, session: SessionDep) -> IncomingContact:
+async def accept(
+    contact_id: uuid.UUID, me: CurrentUser, session: SessionDep, sender: OutboxDep
+) -> IncomingContact:
     pending = (
         await session.execute(
             select(Contact)
@@ -162,6 +164,7 @@ async def accept(contact_id: uuid.UUID, me: CurrentUser, session: SessionDep) ->
             )
         )
     ).scalar_one_or_none()
+    notice = None
     if accepted is not None:
         await session.delete(pending)
     else:
@@ -169,8 +172,10 @@ async def accept(contact_id: uuid.UUID, me: CurrentUser, session: SessionDep) ->
         accepted.contact_user_id = me.id
         accepted.status = ContactStatus.ACCEPTED
         accepted.accepted_at = datetime.now(UTC)
+        notice = await notices.accepted(session, accepted.id, accepted.owner_id, me)
     owner = await session.get(User, accepted.owner_id)
     await session.commit()
+    sender.send_now([notice] if notice is not None else [])
     return IncomingContact(
         id=accepted.id,
         owner=Person.model_validate(owner),

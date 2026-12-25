@@ -1,6 +1,6 @@
-"""Share contact notices: the invitee is told of an invite (N1).
+"""Share contact notices: the invitee is told of an invite (N1), the owner of an acceptance (N2).
 
-Queued in the caller's transaction (services/outbox.py) and sent after it commits.
+Both are queued in the caller's transaction (services/outbox.py) and sent after it commits.
 The invite notice goes only to an active, verified account with the invited address: an
 address without one gets nothing, and the inviter's answer never shows which it was. Its key
 names the pair, and sent rows are kept 7 days (outbox.KEEP_DONE), so a repeat invite, or a new
@@ -51,4 +51,25 @@ async def invited(
             ttl=DAY,
         ),
         email=contact_invite_email(to=invitee.email, owner=owner.name, web_url=web_url),
+    )
+
+
+async def accepted(
+    session: AsyncSession, contact_id: uuid.UUID, owner_id: uuid.UUID, invitee: User
+) -> int | None:
+    """N2: the owner can now pick the invitee. A push only: without the app, nothing."""
+    return await outbox.enqueue(
+        session,
+        key=f"contact-accepted:{contact_id}",
+        kind="contact_accepted",
+        mode=OutboxMode.PUSH,
+        user_id=owner_id,
+        push=PushMessage(
+            title=f"{invitee.name} accepted your invite",
+            body="You can now pick them when you share your location.",
+            url="/live",
+            channel=CHANNEL,
+            tag=f"contact-accepted:{contact_id}",
+            ttl=DAY,
+        ),
     )

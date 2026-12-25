@@ -263,3 +263,46 @@ def test_an_invitee_without_the_app_is_emailed(client, push, mailer):
     assert f"Open share contacts: {web}/share/contacts" in mail.body
     assert "because Riya Sharma entered your email address in Lumiback." in mail.body
     assert "—" not in mail.body
+
+
+def test_the_owner_is_told_when_an_invite_is_accepted(client, db, push, mailer):
+    """N2: a push to the owner only (no email), once."""
+    _, riya = signup(client, "riya@example.com", "Riya")
+    _, arjun = signup(client, "arjun@example.com", "Arjun Mehta")
+    token(client, riya, RIYA_PHONE)
+    invite = client.post("/contacts", json={"email": "arjun@example.com"}, headers=riya).json()
+    assert client.post(f"/contacts/{invite['id']}/accept", headers=arjun).status_code == 200
+
+    [m] = sent_to(push, RIYA_PHONE)
+    assert m.title == "Arjun Mehta accepted your invite"
+    assert m.body == "You can now pick them when you share your location."
+    assert (m.url, m.channel, m.tag, m.ttl) == (
+        "/live",
+        "share-status",
+        f"contact-accepted:{invite['id']}",
+        24 * 3600,
+    )
+    assert (f"contact-accepted:{invite['id']}", "contact_accepted", "push") in notices(db)
+    assert mail_to(mailer, "riya@example.com") == []
+
+
+def test_an_owner_without_the_app_is_not_emailed_an_acceptance(client, db, push, mailer):
+    _, riya = signup(client, "riya@example.com", "Riya")
+    _, arjun = signup(client, "arjun@example.com", "Arjun")
+    befriend(client, riya, "arjun@example.com", arjun)
+    assert "contact_accepted" in [kind for _, kind, _ in notices(db)]
+    assert mail_to(mailer, "riya@example.com") == []
+
+
+def test_accepting_a_duplicate_invite_tells_the_owner_nothing_new(client, db, push):
+    _, riya = signup(client, "riya@example.com", "Riya")
+    _, arjun = signup(client, "arjun@example.com", "Arjun")
+    token(client, riya, RIYA_PHONE)
+    first = client.post("/contacts", json={"email": "arjun@example.com"}, headers=riya).json()
+    second = client.post("/contacts", json={"email": "arjun.m@example.com"}, headers=riya).json()
+    client.post(f"/contacts/{first['id']}/accept", headers=arjun)
+    db.execute(text("UPDATE users SET email = 'arjun.m@example.com' WHERE name = 'Arjun'"))
+    db.commit()
+    assert client.post(f"/contacts/{second['id']}/accept", headers=arjun).status_code == 200
+    assert len(sent_to(push, RIYA_PHONE)) == 1
+    assert [kind for _, kind, _ in notices(db)].count("contact_accepted") == 1
