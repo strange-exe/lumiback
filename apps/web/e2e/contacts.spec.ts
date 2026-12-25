@@ -261,8 +261,9 @@ test.describe("share contacts", () => {
       // Removing the contact (in-app navigation keeps the tab's share running) revokes them.
       await page.getByRole("link", { name: /^Share contacts/ }).click();
       const mine = page.getByRole("region", { name: "People you can share with" });
+      // The row's Remove opens an inline confirm, whose own Remove carries the same name.
       await mine.getByRole("button", { name: `Remove ${INVITEE}` }).click();
-      await mine.getByRole("button", { name: "Remove", exact: true }).click();
+      await mine.getByRole("button", { name: `Remove ${INVITEE}`, exact: true }).click();
       await expect(mine.getByText(INVITEE)).toHaveCount(0);
       await page.getByRole("link", { name: "Share", exact: true }).first().click();
       await expect(seeing.getByText(INVITEE)).toHaveCount(0, { timeout: 10_000 });
