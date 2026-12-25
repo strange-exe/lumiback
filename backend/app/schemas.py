@@ -1660,9 +1660,23 @@ class AnnouncementStatus(BaseModel):
 # ---------- wave 4: reports (the office) ----------
 
 
+class ReportLeaveStats(BaseModel):
+    """Home leave's own figures: leaves booked from the hostel whose start day is in the range."""
+
+    booked: int = 0  # any status
+    approved: int = 0  # by current status
+    declined: int = 0
+    taken: int = 0  # has an outing that isn't a cancelled mistaken tap
+    back: int = 0  # of `taken`, as `back` for trips
+    returned_late: int = 0
+    late_rate: float | None = None  # returned_late / back; None with nobody back
+    escalations: int = 0  # opened in the range on leave outings
+
+
 class ReportStats(BaseModel):
     """One hostel's numbers (or the campus's) for a range of IST days. Counts only: never a
-    student's name, roll number or anything else that says who."""
+    student's name, roll number or anything else that says who. Home leave is counted on its
+    own (`leave`), never in the trip numbers."""
 
     outings: int  # left in the range (a cancelled mistaken tap isn't one)
     gate_out: int  # left through a gate scan
@@ -1675,6 +1689,7 @@ class ReportStats(BaseModel):
     requests_approved: int  # outing requests for days in the range
     requests_declined: int
     running_late: int  # outings where the student moved their due time
+    leave: ReportLeaveStats = ReportLeaveStats()
 
 
 class ReportHostel(ReportStats):
