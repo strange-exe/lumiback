@@ -159,6 +159,27 @@ export const LEAVE_VIEWS: readonly { value: LeaveView; label: string }[] = [
   { value: "past", label: "Past" },
 ];
 
+/** A view of the office's leave answers at most this many (backend home_leave.LISTED). */
+export const LEAVE_LISTED = 100;
+
+/**
+ * The line over a full view: it was cut, and where the rest is. A view of exactly LEAVE_LISTED
+ * rows reads the same as a longer one (the API sends no extra row to tell them apart), so the
+ * words don't promise that more exist. Null for a shorter view.
+ */
+export function leaveCutNotice(view: LeaveView, shown: number): string | null {
+  if (shown < LEAVE_LISTED) return null;
+  if (view === "past") {
+    return `Showing the newest ${LEAVE_LISTED}. Older leave is on each student's record.`;
+  }
+  const when = {
+    waiting: "these are decided",
+    booked: "these start",
+    away: "these students return",
+  }[view];
+  return `Showing the first ${LEAVE_LISTED}. Any more appear here as ${when}.`;
+}
+
 /** The office's Leave view from the address: waiting unless it names exactly one other. */
 export function leaveView(param: string | string[] | undefined): LeaveView {
   return LEAVE_VIEWS.find((v) => v.value === param)?.value ?? "waiting";

@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { adminApi } from "@/features/admin/api";
 import { LeaveCard } from "@/features/admin/components/LeaveCard";
 import { istToday } from "@/features/admin/format";
-import { LEAVE_VIEWS, leaveView } from "@/features/home-leave/limits";
+import { LEAVE_VIEWS, leaveCutNotice, leaveView } from "@/features/home-leave/limits";
 import { ApiError } from "@/lib/api-error";
 import { requireStaff } from "@/lib/session";
 import type { AdminOuting, LeaveView } from "@/lib/types";
@@ -55,6 +55,7 @@ export default async function LeavePage({ searchParams }: PageProps): Promise<Re
   const today = istToday();
   const nowIso = new Date().toISOString(); // rendered per request: the server's clock
   const waiting = overview?.pending_leave ?? 0;
+  const cutNotice = leaveCutNotice(view, leaves.length); // null: the whole view is here
 
   return (
     <section aria-labelledby="leave-heading" className="flex flex-col gap-6">
@@ -101,6 +102,7 @@ export default async function LeavePage({ searchParams }: PageProps): Promise<Re
       </nav>
 
       <p className="text-sm text-muted">{INTRO[view]}</p>
+      {cutNotice ? <p className="text-sm text-muted">{cutNotice}</p> : null}
 
       {leaves.length === 0 ? (
         <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">

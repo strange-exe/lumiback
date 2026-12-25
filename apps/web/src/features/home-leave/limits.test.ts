@@ -8,7 +8,9 @@ import {
   bookingDays,
   canStartNow,
   endDayError,
+  LEAVE_LISTED,
   LEAVE_OFF,
+  leaveCutNotice,
   leavePhaseLabel,
   leaveSwitchedOff,
   leaveView,
@@ -143,6 +145,29 @@ test("out on an ordinary outing, a waiting or approved leave still shows; nothin
   );
   assert.equal(leaveWhileOut(null), null);
   assert.equal(leaveWhileOut(undefined), null);
+});
+
+test("a full office view says it was cut, and where the rest is", () => {
+  // backend/app/services/home_leave.py LISTED: a view answers at most this many.
+  assert.equal(LEAVE_LISTED, 100);
+  assert.equal(leaveCutNotice("waiting", 99), null);
+  assert.equal(leaveCutNotice("past", 0), null);
+  assert.equal(
+    leaveCutNotice("waiting", 100),
+    "Showing the first 100. Any more appear here as these are decided.",
+  );
+  assert.equal(
+    leaveCutNotice("booked", 100),
+    "Showing the first 100. Any more appear here as these start.",
+  );
+  assert.equal(
+    leaveCutNotice("away", 100),
+    "Showing the first 100. Any more appear here as these students return.",
+  );
+  assert.equal(
+    leaveCutNotice("past", 100),
+    "Showing the newest 100. Older leave is on each student's record.",
+  );
 });
 
 test("only the switched-off answer counts as leave being off, never a missing leave", () => {
