@@ -3,13 +3,14 @@ import { View } from "react-native";
 
 import { ApiError } from "@/lib/api";
 import { useData } from "@/lib/use-data";
+import { firstPageKey } from "@/screens/office/history-page";
 import { Button, FormError, LoadFailed, Section, T } from "@/ui/kit";
 import { space } from "@/ui/theme";
 
 /** A list that loads its newest page, then appends older pages on request. Key it by what it
  * lists: the first `load` it gets serves for its whole life. `grouped` false: the items are
  * cards of their own, so they stack with a gap instead of sharing one grouped surface. */
-export function HistoryList<Item, Cursor>({
+export function HistoryList<Item extends { id: string | number }, Cursor extends string | number>({
   noun,
   empty,
   load,
@@ -26,15 +27,16 @@ export function HistoryList<Item, Cursor>({
   const [loader] = useState(() => load);
   const first = useData(useCallback(() => loader(null), [loader]));
   const data = first.data;
-  // Older pages are appended here; a refresh starts over from the newest.
+  // Older pages are appended here. Coming back to the screen refetches the first page; they stay
+  // while it holds the same rows, and a refresh that changed it starts over from the newest.
   const [older, setOlder] = useState<{
     items: Item[];
     next: Cursor | null;
-    from: typeof data;
+    from: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
-  const extra = older && older.from === data ? older : null;
+  const extra = older && data && older.from === firstPageKey(data) ? older : null;
   const next = extra ? extra.next : (data?.next_before ?? null);
   const items = [...(data?.items ?? []), ...(extra?.items ?? [])];
 
@@ -47,7 +49,7 @@ export function HistoryList<Item, Cursor>({
       setOlder({
         items: [...(extra?.items ?? []), ...page.items],
         next: page.next_before,
-        from: data,
+        from: firstPageKey(data),
       });
     } catch (e) {
       setMoreError(e instanceof ApiError ? e.detail : `Couldn't load older ${noun}. Try again.`);
