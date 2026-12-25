@@ -145,7 +145,7 @@ async def outings(
     now = datetime.now(UTC)
     items = [
         RecordOuting(
-            **dict(office._register_row(o, student, gate_name, hostel, now)),
+            **dict(office.register_row(o, student, gate_name, hostel, now)),
             purpose=o.purpose,
             corrections=corrections[o.id],
             escalation=escalations.get(o.id),

@@ -1466,9 +1466,13 @@ def test_overview_counts_pending_and_on_leave_not_out_now(
     assert counts(admin) == (1, 1, 0, 1)
 
 
-def test_register_lists_who_is_on_leave(client, db, on, admin, warden, anna, bina):
+def test_register_lists_leave_only_while_late_and_not_back(
+    client, db, on, admin, warden, anna, bina
+):
+    """Home leave has its own register (the Leave page): a leave outing is in the main
+    Register only while it is late and not back, so every late student is still there."""
     got = approved(client, warden, anna)
-    start(client, anna, got["id"])
+    outing = start(client, anna, got["id"]).json()
     client.post("/outings", json={"destination": "Clock Tower"}, headers=bina)
 
     def listed(state: str) -> list[tuple]:
@@ -1476,10 +1480,66 @@ def test_register_lists_who_is_on_leave(client, db, on, admin, warden, anna, bin
         assert r.status_code == 200, r.text
         return sorted((o["name"], (o["home_leave"] or {}).get("id")) for o in r.json())
 
+    def late_today() -> list[str]:
+        r = client.get("/admin/late-today", headers=admin)
+        assert r.status_code == 200, r.text
+        return sorted(o["name"] for o in r.json())
+
+    def counts() -> tuple:
+        o = client.get("/admin/overview", headers=admin).json()
+        return o["out_now"], o["overdue"], o["on_leave"]
+
+    # Away and not due: on the Leave page only.
     assert listed("leave") == [("Anna", got["id"])]
     assert listed("out") == [("Bina", None)]
-    assert listed("all") == [("Anna", got["id"]), ("Bina", None)]
+    assert listed("all") == [("Bina", None)]
     assert listed("overdue") == []
+    assert counts() == (1, 0, 1)
+    # Late and not back: in the Register again, with the Home leave mark.
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = now() - interval '2 days', "
+            "expected_return_at = now() - interval '5 minutes' WHERE home_leave_id IS NOT NULL"
+        )
+    )
+    db.commit()
+    assert listed("all") == [("Anna", got["id"]), ("Bina", None)]
+    assert listed("overdue") == [("Anna", got["id"])]
+    assert listed("leave") == [("Anna", got["id"])]
+    assert late_today() == ["Anna"]
+    assert counts() == (1, 1, 0)
+    # Back (late): in none of them, nor in Back today.
+    r = client.post(
+        f"/admin/outings/{outing['id']}/correction",
+        json={"kind": "return", "returned_at": datetime.now(UTC).isoformat(), "reason": "Back"},
+        headers=warden,
+    )
+    assert r.status_code == 200, r.text
+    assert listed("all") == [("Bina", None)]
+    assert listed("overdue") == listed("leave") == listed("back") == []
+    assert late_today() == []
+
+
+def test_register_csv_leaves_out_home_leave(client, db, on, admin, warden, anna, bina):
+    got = approved(client, warden, anna)
+    start(client, anna, got["id"])
+    client.post("/outings", json={"destination": "Clock Tower"}, headers=bina)
+
+    def names() -> list[str]:
+        day = today().isoformat()
+        r = client.get("/admin/outings.csv", params={"from": day, "to": day}, headers=admin)
+        assert r.status_code == 200, r.text
+        return [row.split(",")[0] for row in r.text.lstrip("\ufeff").splitlines()[1:]]
+
+    assert names() == ["Bina"]
+    db.execute(
+        text(
+            "UPDATE outings SET left_at = now() - interval '1 hour', "
+            "expected_return_at = now() - interval '5 minutes' WHERE home_leave_id IS NOT NULL"
+        )
+    )
+    db.commit()
+    assert names() == ["Bina"]  # late or not
 
 
 # ---------- lateness: the office moves the end day ----------
