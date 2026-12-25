@@ -3,10 +3,15 @@ import type { ReactNode } from "react";
 import { Alert, Linking, Text, View } from "react-native";
 
 import { telHref } from "@/lib/alerts";
-import { IN, timeLate, timeLeft } from "@/lib/led";
+import { IN } from "@/lib/led";
 import { formatPhone } from "@/lib/office";
-import { formatTime } from "@/lib/time";
-import type { OfflineView } from "@/lib/today-cache";
+import {
+  offlineBackBy,
+  offlineFooter,
+  offlineLeftAt,
+  offlineReading,
+  type OfflineView,
+} from "@/lib/today-cache";
 import { useNow } from "@/lib/use-now";
 import { haptic } from "@/ui/haptics";
 import { Button, T } from "@/ui/kit";
@@ -39,7 +44,6 @@ export function OfflineTrip({
   const dueMs = o ? Date.parse(o.expected_return_at) : 0;
   // The due time can't move while offline, so the countdown stays true from the phone's clock.
   const late = o !== null && now > dueMs;
-  const minutesLeft = Math.round((dueMs - now) / 60_000);
   const phone = o?.office?.phone ?? null;
 
   return (
@@ -75,22 +79,22 @@ export function OfflineTrip({
           labelTone={late ? "late" : "muted"}
           aside={o.out_via === "gate" ? "Verified at the gate" : "Self-reported"}
           asideTone={o.out_via === "gate" ? "in" : "muted"}
-          reading={late ? timeLate(-minutesLeft) : timeLeft(minutesLeft)}
+          reading={offlineReading(o, now)}
         >
           <Text style={[type.title, { color: c.onBoard }]} numberOfLines={2}>
-            {o.destination ?? "Out and about"}
+            {o.destination ?? (o.home_leave ? "Home leave" : "Out and about")}
           </Text>
           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space(3) }}>
             <View style={{ gap: space(0.5) }}>
               <Text style={[type.caption, { color: c.boardMuted }]}>Left</Text>
               <Text style={[type.label, { color: c.onBoard, fontVariant: ["tabular-nums"] }]}>
-                {formatTime(o.left_at)}
+                {offlineLeftAt(o)}
               </Text>
             </View>
             <View style={{ gap: space(0.5), alignItems: "flex-end" }}>
               <Text style={[type.caption, { color: c.boardMuted }]}>Back by</Text>
               <Text style={[type.label, { color: c.onBoard, fontVariant: ["tabular-nums"] }]}>
-                {formatTime(o.expected_return_at)}
+                {offlineBackBy(o)}
               </Text>
             </View>
           </View>
@@ -104,11 +108,7 @@ export function OfflineTrip({
         </LedBoard>
       )}
 
-      <T tone="muted">
-        {o
-          ? "Tapping in, I'm back, running late and Help alerts need a connection. Calling the hostel office doesn't."
-          : "Tapping out needs a connection."}
-      </T>
+      <T tone="muted">{offlineFooter(o)}</T>
 
       {phone ? (
         <Button

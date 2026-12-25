@@ -10,13 +10,18 @@
  * signed in, the account id must match as well. This file is pure, so it is unit-tested.
  */
 import { istDay } from "@/lib/corrections";
+import { leaveReading } from "@/lib/home-leave";
+import { timeLate, timeLeft, type LedReading } from "@/lib/led";
 import { dueLine } from "@/lib/running-late";
 import { formatStamp, formatTime } from "@/lib/time";
 import type { Outing, Role, ViewAsRole } from "@/lib/types";
 
 /** SecureStore values are kept small (some platforms refused values over about 2 KB). */
 export const MAX_CACHE_LENGTH = 2048;
-/** Older than this, the trip is too stale to show. */
+/**
+ * Older than this, the trip is too stale to show. A home leave lasts days, so its copy is kept
+ * until this long after its return time instead.
+ */
 export const TODAY_CACHE_MAX_AGE_MS = 24 * 60 * 60_000;
 
 /** The parts of the current outing the offline card shows (no ids, purpose or shares). */
@@ -28,6 +33,8 @@ export interface CachedOuting {
   out_via: "self" | "gate";
   /** Who to call: works without the server. */
   office: { hostel: string | null; phone: string | null } | null;
+  /** True: this outing is a home leave. Absent on a trip, and on a copy an older app kept. */
+  home_leave?: true;
 }
 
 export interface TodayCache {
@@ -75,6 +82,7 @@ export function todaySnapshot(userId: string, outing: Outing | null, now: number
           office: outing.office
             ? { hostel: outing.office.hostel, phone: outing.office.phone }
             : null,
+          ...(outing.home_leave ? { home_leave: true as const } : {}),
         }
       : null,
   };
@@ -120,6 +128,8 @@ function cachedOuting(value: unknown): CachedOuting | null | undefined {
     office: office
       ? { hostel: text(office.hostel, 200), phone: phone && PHONE.test(phone) ? phone : null }
       : null,
+    // Anything but true (an older app's copy has none) reads as a trip.
+    ...(o.home_leave === true ? { home_leave: true as const } : {}),
   };
 }
 
@@ -153,7 +163,10 @@ export function offlineView(
 ): OfflineView | null {
   if (!cache) return null;
   if (userId !== null && cache.userId !== userId) return null;
-  if (now - cache.savedAt > TODAY_CACHE_MAX_AGE_MS) return null;
+  const kept = cache.outing?.home_leave
+    ? Math.max(cache.savedAt, Date.parse(cache.outing.expected_return_at))
+    : cache.savedAt;
+  if (now - kept > TODAY_CACHE_MAX_AGE_MS) return null;
   const sameDay = istDay(cache.savedAt) === istDay(now);
   const asOf = `Offline: as of ${sameDay ? formatTime(new Date(cache.savedAt)) : formatStamp(new Date(cache.savedAt))}`;
   const o = cache.outing;
@@ -165,4 +178,34 @@ export function offlineView(
     outing: o,
     due: dueLine(o.expected_return_at, o.original_return_at),
   };
+}
+
+/** "Back by" on the offline card: a leave is due on another day, so it shows the day too. */
+export function offlineBackBy(o: CachedOuting): string {
+  return o.home_leave ? formatStamp(o.expected_return_at) : formatTime(o.expected_return_at);
+}
+
+/** "Left" on the offline card, with the day for a leave (as on Today). */
+export function offlineLeftAt(o: CachedOuting): string {
+  return o.home_leave ? formatStamp(o.left_at) : formatTime(o.left_at);
+}
+
+/**
+ * The offline board's figure, from the phone's clock: time left, or how late. A leave counts in
+ * whole days while a day or more is left or late, like Today's board.
+ */
+export function offlineReading(o: CachedOuting, now: number): LedReading {
+  const dueMs = Date.parse(o.expected_return_at);
+  const late = now > dueMs;
+  const minutesLeft = Math.round((dueMs - now) / 60_000);
+  if (o.home_leave) return leaveReading(late ? Math.min(minutesLeft, -1) : minutesLeft);
+  return late ? timeLate(-minutesLeft) : timeLeft(minutesLeft);
+}
+
+/** What can't be done offline, under the card. A leave has no "I'm back" or running late. */
+export function offlineFooter(o: CachedOuting | null): string {
+  if (!o) return "Tapping out needs a connection.";
+  return o.home_leave
+    ? "Scanning in at the gate and Help alerts need a connection. Calling the hostel office doesn't."
+    : "Tapping in, I'm back, running late and Help alerts need a connection. Calling the hostel office doesn't.";
 }
