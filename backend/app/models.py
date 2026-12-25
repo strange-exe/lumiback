@@ -567,7 +567,8 @@ class OutingRequest(Base):
 class HomeLeave(Base):
     """Multi-day home leave: booked by the student, decided by their hostel's office. Once it
     starts it becomes an ordinary open outing (outings.home_leave_id), so lateness, escalation
-    and the return work as for any outing. Behind campus_settings.leave_enabled."""
+    and the return work as for any outing. campus_settings.leave_enabled stops new bookings
+    only."""
 
     __tablename__ = "home_leaves"
     __table_args__ = (

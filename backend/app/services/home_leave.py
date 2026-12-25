@@ -4,7 +4,8 @@ A student books 1 to 15 nights, starting at most 30 days ahead; the warden of th
 approves or declines it (head wardens and admins may decide any). Once started, a leave is an
 ordinary open outing (outings.home_leave_id) due back on the end day, so the late alert,
 escalation and return work as for any outing. One open leave per student, by the database.
-Everything here is behind campus_settings.leave_enabled (api/deps.LeaveOn).
+campus_settings.leave_enabled stops new bookings only (api/home_leave.book_leave): a leave that
+exists lives on whether it is on or off.
 
 "Today" is the campus (IST) date. Booking, cancelling and deciding take `now` so tests can set
 the clock. Nothing here commits: the routes audit, queue alerts and commit together.

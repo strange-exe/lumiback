@@ -225,48 +225,106 @@ def test_overview_reports_the_flag_and_leave_counts(client, db, admin):
     assert client.get("/admin/overview", headers=admin).json()["leave_enabled"] is True
 
 
-def test_every_leave_route_is_404_while_flag_off(client, db, admin, warden, anna):
-    """Booking, cancelling, starting, deciding and moving the end day. With the flag off they
-    don't exist, for students and the office alike."""
+def test_only_booking_is_refused_while_flag_off(client, db, push, admin, warden, anna):
+    """Off stops new bookings only: every other leave route answers as when on (here, with no
+    leave at all, empty lists and "No such leave")."""
+    register_token(client, warden, WARDEN_PHONE)
+    push.outbox.clear()
     some = uuid.uuid4()
+    r = client.get("/leave", headers=anna)
+    assert (r.status_code, r.json()) == (200, {"open": None, "past": []})
+    r = book(client, anna)
+    assert (r.status_code, r.json()) == (409, {"detail": "Home leave is switched off right now."})
+    assert leaves(db) == [] and push.outbox == []
     calls = [
-        (anna, "GET", "/leave", None),
-        (anna, "POST", "/leave", leave()),
         (anna, "DELETE", f"/leave/{some}", None),
         (anna, "POST", f"/leave/{some}/start", None),
-        (warden, "GET", "/admin/leave", None),
         (warden, "POST", f"/admin/leave/{some}/decision", {"approve": True}),
         (warden, "POST", f"/admin/leave/{some}/end-day", {"end_day": today().isoformat()}),
     ]
     for headers, method, path, body in calls:
         r = client.request(method, path, json=body, headers=headers)
-        assert r.status_code == 404, (method, path, r.text)
+        assert (r.status_code, r.json()) == (404, {"detail": "No such leave"}), (method, path)
+    for view in ("waiting", "booked", "away", "past"):
+        assert waiting(client, warden, view) == []
     assert leaves(db) == []
+
+
+def test_refusing_a_booking_while_off_takes_no_rate_limit_hit(client, db, anna):
+    for _ in range(12):
+        assert book(client, anna).status_code == 409
     leave_on(db)
-    assert client.get("/leave", headers=anna).json() == {"open": None, "past": []}
-    assert waiting(client, warden) == []
+    assert book(client, anna).status_code == 201
 
 
-def test_without_signing_in_a_leave_route_is_404_while_off_and_401_once_on(client, db):
-    """The flag is checked before the caller is: switched off, the routes don't exist for
-    anyone, as any unknown path; switched on, they ask for a sign-in like every other route.
-    Pinned so a change of that order is a decision, not an accident."""
-    some = uuid.uuid4()
-    calls = [
-        ("GET", "/leave", None),
-        ("POST", "/leave", leave()),
-        ("POST", f"/leave/{some}/start", None),
-        ("GET", "/admin/leave", None),
-        ("POST", f"/admin/leave/{some}/decision", {"approve": True}),
-    ]
+def test_without_signing_in_every_leave_route_is_401_on_or_off(client, db, warden, anna):
+    """Sign-in is checked before anything else, so an unauthenticated caller can tell neither
+    the flag nor whether a leave exists. Pinned so a change of that order is a decision."""
+    leave_on(db)
+    real = approved(client, warden, anna, start=1)["id"]
     bad_token = {"Authorization": "Bearer not-a-token"}
-    for expected in (404, 401):
-        for method, path, body in calls:
-            for headers in (None, bad_token):
-                r = client.request(method, path, json=body, headers=headers)
-                assert r.status_code == expected, (method, path, headers, r.text)
-        leave_on(db)
-    assert leaves(db) == []
+    bodies = set()
+    for flag in (False, True):
+        leave_on(db, flag)
+        for some in (real, str(uuid.uuid4())):
+            calls = [
+                ("GET", "/leave", None),
+                ("POST", "/leave", leave()),
+                ("DELETE", f"/leave/{some}", None),
+                ("POST", f"/leave/{some}/start", None),
+                ("GET", "/admin/leave", None),
+                ("POST", f"/admin/leave/{some}/decision", {"approve": True}),
+                ("POST", f"/admin/leave/{some}/end-day", {"end_day": today().isoformat()}),
+            ]
+            for method, path, body in calls:
+                for headers in (None, bad_token):
+                    r = client.request(method, path, json=body, headers=headers)
+                    assert r.status_code == 401, (flag, method, path, headers, r.text)
+                    bodies.add(r.text)
+    assert len(bodies) == 1
+    assert leaves(db) == [("approved", False)]
+
+
+def test_a_student_on_the_office_routes_is_403_on_or_off(client, db, anna):
+    some = uuid.uuid4()
+    for flag in (False, True):
+        leave_on(db, flag)
+        assert client.get("/admin/leave", headers=anna).status_code == 403
+        r = decide(client, anna, str(some))
+        assert r.status_code == 403
+
+
+def test_existing_leaves_live_on_after_the_switch_goes_off(
+    client, db, push, on, warden, anna, hostels
+):
+    """Switching off writes nothing to any leave: each keeps its whole life."""
+    register_token(client, anna, ANNA_PHONE)
+    first = booked(client, anna, start=2)
+    chitra = leaver(client, "chitra@geu.ac.in", "Chitra", hostels["A"])
+    second = booked(client, chitra, start=2)
+    leave_on(db, False)
+    assert leaves(db) == [("pending", False), ("pending", False)]
+    assert client.get("/leave", headers=anna).json()["open"]["id"] == first["id"]
+    assert {x["id"] for x in waiting(client, warden)} == {first["id"], second["id"]}
+    push.outbox.clear()
+    assert decide(client, warden, first["id"]).status_code == 200
+    assert [m.title for t, m in push.outbox if ANNA_PHONE in t] == ["Home leave approved"]
+    assert decide(client, warden, second["id"], approve=False).status_code == 200
+    new_end = today() + timedelta(days=5)
+    assert end_day(client, warden, first["id"], new_end).status_code == 200
+    assert client.delete(f"/leave/{first['id']}", headers=anna).status_code == 204
+    assert book(client, leaver(client, "dia@geu.ac.in", "Dia", hostels["A"])).status_code == 409
+    assert sorted(leaves(db)) == [("cancelled", True), ("declined", True)]
+
+
+def test_a_retry_of_a_saved_booking_after_the_switch_goes_off_is_201(client, db, on, anna):
+    headers = {**anna, "Idempotency-Key": str(uuid.uuid4())}
+    first = client.post("/leave", json=leave(), headers=headers)
+    assert first.status_code == 201, first.text
+    leave_on(db, False)
+    again = client.post("/leave", json=leave(), headers=headers)
+    assert (again.status_code, again.json()["id"]) == (201, first.json()["id"])
+    assert len(leaves(db)) == 1
 
 
 # ---------- booking limits ----------
@@ -916,11 +974,12 @@ def test_self_start_while_out_is_409(client, db, on, gate, warden, anna):
     assert outings(db) == [(None, False, "gate", None)]
 
 
-def test_self_start_is_404_while_flag_off(client, db, on, warden, anna):
+def test_self_start_works_while_flag_off(client, db, on, warden, anna):
     got = approved(client, warden, anna)
     leave_on(db, False)
-    assert start(client, anna, got["id"]).status_code == 404
-    assert outings(db) == []
+    r = start(client, anna, got["id"])
+    assert r.status_code == 201, r.text
+    assert outings(db) == [(got["id"], False, "self", None)]
 
 
 def test_scan_replay_within_60s_neither_double_starts_nor_ends(client, db, on, gate, warden, anna):

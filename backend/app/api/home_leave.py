@@ -1,5 +1,6 @@
 """Multi-day home leave: the student's bookings (/leave) and the hostel office's decisions
-(/admin/leave). Every route exists only while an admin has switched leave on (deps.LeaveOn).
+(/admin/leave). Every route checks the caller first. Switching leave off (Settings) stops new
+bookings only: every leave that exists lives on (read, cancel, start, decide, move, return).
 
 The office sees only its own hostels' leaves (by the hostel the student booked from); another
 hostel's leave is a 404, as if it didn't exist. It decides waiting leaves and moves an
@@ -18,7 +19,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import (
     CurrentUser,
     IdempotencyKey,
-    LeaveOn,
     LimiterDep,
     OutboxDep,
     PushDep,
@@ -39,13 +39,13 @@ from app.schemas import (
     OutingOut,
 )
 from app.security.rate_limit import Limit, RateLimited
-from app.services import alerts, idempotency, outings, staff
+from app.services import alerts, gates, idempotency, outings, staff
 from app.services import home_leave as svc
 from app.services.admin import person_label, student_name
 from app.services.audit_trail import AUDIT_TARGET_MAX, audit
 
-router = APIRouter(prefix="/leave", tags=["home leave"], dependencies=[LeaveOn])
-office = APIRouter(prefix="/admin/leave", tags=["home leave"], dependencies=[LeaveOn])
+router = APIRouter(prefix="/leave", tags=["home leave"])
+office = APIRouter(prefix="/admin/leave", tags=["home leave"])
 
 # Each booking pushes the hostel's wardens: a few an hour is plenty (one open leave at a time).
 LEAVE_ASKS = Limit(max_hits=10, window_seconds=3600)
@@ -63,6 +63,7 @@ ALREADY_OPEN = HTTPException(
     status.HTTP_409_CONFLICT,
     detail="You already have home leave booked or waiting. Cancel it first to book another.",
 )
+LEAVE_OFF = HTTPException(status.HTTP_409_CONFLICT, detail="Home leave is switched off right now.")
 
 
 async def _student_only(session: AsyncSession, me: User) -> None:
@@ -128,7 +129,8 @@ async def book_leave(
     key: IdempotencyKey = None,
 ) -> LeaveOut:
     """Books home leave for the hostel's office to decide, and tells its wardens. A retry with
-    the same Idempotency-Key gets that leave as it is now, with no second booking or push."""
+    the same Idempotency-Key gets that leave as it is now, with no second booking or push,
+    even once leave is switched off; a new booking then is refused (LEAVE_OFF)."""
     await _student_only(session, me)
     student_id, name = me.id, me.name  # readable after a rollback
     digest = idempotency.fingerprint(body)
@@ -136,6 +138,8 @@ async def book_leave(
         first := await idempotency.replay(session, student_id, LEAVE_ROUTE, key, digest)
     ) is not None:
         return await _replayed(session, first, student_id)
+    if not await gates.leave_enabled(session):
+        raise LEAVE_OFF
     await enforce(limiter, "leave:user", str(student_id), LEAVE_ASKS)
     now = datetime.now(UTC)
     try:
