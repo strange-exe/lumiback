@@ -920,17 +920,18 @@ def test_gate_out_before_window_is_ordinary_outing(client, db, on, gate, warden,
     assert start(client, anna, got["id"]).status_code == 409
 
 
-def test_gate_out_does_not_start_leave_while_flag_off(client, db, on, gate, warden, anna, bina):
-    approved(client, warden, anna)
+def test_gate_out_starts_leave_while_flag_off(client, db, on, gate, warden, anna, bina):
+    got = approved(client, warden, anna)
     leave_on(db, False)
+    r = scan(client, anna, gate)
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "leave_or_trip")
     r = scan(client, anna, gate, purpose="leave")
     assert r.status_code == 200, r.text
-    assert r.json()["outing"]["home_leave"] is None
-    # No leave at all: a purpose is ignored too.
-    leave_on(db)
+    assert r.json()["outing"]["home_leave"] == brief(got)
+    # No leave at all: a purpose is ignored.
     r = scan(client, bina, gate, purpose="leave")
     assert r.status_code == 200 and r.json()["outing"]["home_leave"] is None
-    assert [o[0] for o in outings(db)] == [None, None]
+    assert [o[0] for o in outings(db)] == [got["id"], None]
 
 
 def test_a_leave_never_starts_safe_return(client, db, on, gate, warden, anna):
