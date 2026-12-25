@@ -615,8 +615,8 @@ def hostel_for(client, warden, name: str = "Hostel 3") -> str:
 
 
 HOSTEL_IN_USE = (
-    "You can't change your hostel while you're out or have an outing request for today. "
-    "Ask the hostel office."
+    "You can't change your hostel while you're out, have an outing request for today, or have "
+    "home leave waiting or booked. Ask the hostel office."
 )
 HOSTEL_SET = "Your hostel is set. Ask the hostel office if you've moved."
 
