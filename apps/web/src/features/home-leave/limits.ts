@@ -206,3 +206,13 @@ export function leaveCutNotice(
 export function leaveView(param: string | string[] | undefined): LeaveView {
   return LEAVE_VIEWS.find((v) => v.value === param)?.value ?? "waiting";
 }
+
+/** The address for a Leave view, keeping the values given that are set (the hostel; for Past,
+ * its dates and the Older leave cursor `before`). */
+export function leaveHref(view: LeaveView, keep: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  if (view !== "waiting") query.set("view", view);
+  for (const [key, value] of Object.entries(keep)) if (value) query.set(key, value);
+  const search = query.toString();
+  return `/admin/leave${search ? `?${search}` : ""}`;
+}

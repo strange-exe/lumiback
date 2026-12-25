@@ -257,8 +257,10 @@ test.describe("booking and deciding home leave", () => {
 
     // Away and not due: not in the Register's Everyone out, only on the Leave page.
     await warden.goto("/admin");
-    await expect(warden.getByRole("heading", { name: "Who's out" })).toBeVisible();
-    await expect(warden.getByRole("link", { name: "Demo Student" })).toHaveCount(0);
+    const whosOut = warden.getByRole("region", { name: "Who's out" });
+    await expect(whosOut.getByRole("heading", { name: "Who's out" })).toBeVisible();
+    // Any text, linked or not: a row names the student whether or not the name is a link.
+    await expect(whosOut.getByText("Demo Student")).toHaveCount(0);
 
     // The leave carries its outing: when they left and how, and Record return on it.
     await warden.goto("/admin/leave?view=away");

@@ -11,6 +11,7 @@ import {
   LEAVE_LISTED,
   LEAVE_OFF,
   leaveCutNotice,
+  leaveHref,
   leavePanelView,
   leavePhaseLabel,
   leaveSwitchedOff,
@@ -203,4 +204,25 @@ test("the leave panel offers booking only while bookings are taken", () => {
   // Out on an outing: never the form, but an open leave still shows.
   assert.equal(leavePanelView({ open: null, past: [] }, true, true), null);
   assert.equal(leavePanelView({ open: waiting, past: [] }, false, true), "waiting");
+});
+
+test("a Leave view's address keeps the hostel; Past's Older leave keeps its dates too", () => {
+  const hostel = "6f0c3f39-5d9e-4b5c-9a59-2a3c4c9b1d11";
+  assert.equal(leaveHref("waiting", {}), "/admin/leave");
+  assert.equal(leaveHref("waiting", { hostel }), `/admin/leave?hostel=${hostel}`);
+  assert.equal(leaveHref("away", { hostel: undefined }), "/admin/leave?view=away");
+  assert.equal(
+    leaveHref("past", {
+      hostel,
+      from: "2026-11-01",
+      to: "2026-11-30",
+      before: "2026-11-20T10:00:00+00:00",
+    }),
+    `/admin/leave?view=past&hostel=${hostel}&from=2026-11-01&to=2026-11-30&before=2026-11-20T10%3A00%3A00%2B00%3A00`,
+  );
+  // No dates chosen: Older leave carries only the cursor.
+  assert.equal(
+    leaveHref("past", { from: undefined, to: undefined, before: "2026-11-20T10:00:00Z" }),
+    "/admin/leave?view=past&before=2026-11-20T10%3A00%3A00Z",
+  );
 });

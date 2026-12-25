@@ -18,6 +18,7 @@ import {
   dayText,
   LEAVE_VIEWS,
   leaveCutNotice,
+  leaveHref,
   leavePhaseLabel,
   leaveView,
 } from "@/features/home-leave/limits";
@@ -57,15 +58,6 @@ const INTRO: Record<LeaveView, string> = {
 
 function one(value: Param): string | undefined {
   return typeof value === "string" ? value : undefined;
-}
-
-/** The address for a view, keeping the hostel chosen (and, for Past, its dates). */
-function leaveHref(view: LeaveView, keep: Record<string, string | undefined>): string {
-  const query = new URLSearchParams();
-  if (view !== "waiting") query.set("view", view);
-  for (const [key, value] of Object.entries(keep)) if (value) query.set(key, value);
-  const search = query.toString();
-  return `/admin/leave${search ? `?${search}` : ""}`;
 }
 
 /**
