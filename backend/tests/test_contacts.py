@@ -1,5 +1,6 @@
 """Contacts: owner-initiated, invitee-accepted, removable from either side, no enumeration."""
 
+import pytest
 from sqlalchemy import text
 
 from tests.helpers import register, signup
@@ -99,32 +100,24 @@ def test_either_side_can_remove(client):
     assert client.get("/contacts", headers=arjun).json()["incoming"] == []
 
 
-def test_removing_a_contact_revokes_their_live_access(client, db):
-    riya_user, riya = signup(client, "riya@example.com")
+@pytest.mark.parametrize("who", ["owner", "invitee"])
+def test_removing_a_contact_revokes_their_live_access(client, db, who):
+    _, riya = signup(client, "riya@example.com")
     arjun_user, arjun = signup(client, "arjun@example.com")
     invite = client.post("/contacts", json={"email": "arjun@example.com"}, headers=riya).json()
     client.post(f"/contacts/{invite['id']}/accept", headers=arjun)
+    share = client.post(
+        "/sessions", json={"source": "app", "viewer_user_ids": [arjun_user["id"]]}, headers=riya
+    ).json()
+    assert client.get(f"/sessions/{share['id']}", headers=arjun).status_code == 200
 
-    ids = {"r": riya_user["id"], "a": arjun_user["id"]}
-    session_id = db.execute(
-        text(
-            "INSERT INTO share_sessions (sharer_id, source, ends_when, ends_at) "
-            "VALUES (:r, 'manual', 'duration', now() + interval '1 hour') RETURNING id"
-        ),
-        ids,
-    ).scalar_one()
-    db.execute(
-        text(
-            "INSERT INTO share_viewers (session_id, viewer_user_id, status, granted_at) "
-            "VALUES (:s, :a, 'granted', now())"
-        ),
-        {"s": session_id, **ids},
-    )
-    db.commit()
-
-    assert client.delete(f"/contacts/{invite['id']}", headers=arjun).status_code == 204
+    remover = riya if who == "owner" else arjun
+    assert client.delete(f"/contacts/{invite['id']}", headers=remover).status_code == 204
     status = db.execute(text("SELECT status FROM share_viewers")).scalar_one()
     assert status == "revoked"
+    gone = client.get(f"/sessions/{share['id']}", headers=arjun)
+    assert (gone.status_code, gone.json()["detail"]) == (403, "Your access to this session ended")
+    assert client.get("/sessions/watching", headers=arjun).json() == []
 
 
 def test_invites_are_rate_limited(client):

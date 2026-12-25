@@ -206,8 +206,6 @@ class SessionCreateIn(Input):
             raise ValueError(f"{self.source} sessions last at most {cap} minutes")
         if self.source == "manual" and not self.viewer_user_ids:
             raise ValueError("choose at least one contact to share with")
-        if self.source in ("tab_live", "app") and self.viewer_user_ids:
-            raise ValueError(f"{self.source} viewers join with a code, not by id")
         if len(set(self.viewer_user_ids)) != len(self.viewer_user_ids):
             raise ValueError("viewer_user_ids contains duplicates")
         return self
