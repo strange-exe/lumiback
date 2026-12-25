@@ -38,11 +38,11 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "How long is my data kept?",
-    a: "Gate scans, outing requests, records of who viewed your share, and records of how late follow-ups were handled are deleted after your hostel's retention period (180 days by default). Your outings and your share list stay until you delete your account. The privacy notice on Profile has the details.",
+    a: "Gate scans, outing requests, records of who viewed your share, and records of how late follow-ups were handled are deleted after your hostel's retention period (180 days by default). Your outings and your share list are kept while you have an account. If you delete it, the hostel keeps your outing records for that same period, then deletes them. The privacy notice on Profile has the details.",
   },
   {
     q: "How do I delete my data?",
-    a: "Profile, then Delete account. Your outings, shares and contacts are removed permanently, and anyone watching you loses access straight away.",
+    a: "Profile, then Delete account. Your account, live shares and contacts are removed permanently, and anyone watching you loses access straight away. The hostel keeps your outing records, with your name and roll number, for the campus retention period (180 days by default), then they're deleted.",
   },
 ];
 
