@@ -1197,6 +1197,46 @@ def test_a_booking_during_a_hostel_move_is_for_the_new_hostel(client, db, on, ho
     assert client.portal.call(run) == uuid.UUID(hostels["B"])
 
 
+def test_a_booking_waiting_on_a_turn_off_books_nothing(client, db, on, anna):
+    """The request signed in before the account was turned off: the booking waits for the
+    turn-off, sees it, and saves no leave (turning an account off closes its leave, and its
+    lock_open found none to close)."""
+    student_id = db.execute(
+        text("SELECT id FROM users WHERE email = 'anna@geu.ac.in'")
+    ).scalar_one()
+
+    async def run() -> None:
+        maker = client.app.state.sessionmaker
+        async with maker() as turning_off, maker() as booking:
+            student = await booking.get(User, student_id)  # as the request read it: active
+            target = await turning_off.get(User, student_id, with_for_update=True)
+            assert target is not None
+            target.deactivated_at = datetime.now(UTC)
+            await turning_off.flush()
+            task = asyncio.create_task(
+                home_leave.book(booking, student, LeaveIn(**leave()), datetime.now(UTC))
+            )
+            await asyncio.sleep(0.5)  # the booking is waiting on the turn-off
+            assert not task.done()
+            await turning_off.commit()
+            with pytest.raises(home_leave.AccountOff):
+                await task
+
+    client.portal.call(run)
+    assert leaves(db) == []
+
+
+def test_a_booking_refused_for_a_turned_off_account_answers_401(client, on, anna, monkeypatch):
+    """The same answer the sign-in check gives a turned-off account, so the app signs out."""
+
+    async def turned_off(*_args, **_kwargs):
+        raise home_leave.AccountOff
+
+    monkeypatch.setattr(home_leave_api.svc, "book", turned_off)
+    r = book(client, anna)
+    assert r.status_code == 401, r.text
+
+
 def test_a_promotion_waits_for_a_booking_in_flight(client, db, on, admin, anna):
     """A role change checks "no open leave" only after any booking in flight has committed,
     so a student isn't made staff with a leave waiting (audit run-21 hardening)."""

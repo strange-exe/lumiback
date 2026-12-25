@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin import NO_STORE, day_range, own_hostel
 from app.api.deps import (
+    UNAUTHORIZED,
     CurrentUser,
     IdempotencyKey,
     LimiterDep,
@@ -151,6 +152,8 @@ async def book_leave(
         leave = await svc.book(session, me, body, now)
     except svc.Refused as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=e.message) from None
+    except svc.AccountOff:
+        raise UNAUTHORIZED from None  # as sign-in answers a turned-off account: the app signs out
     except svc.AlreadyOpen:
         # A copy of this request (same key) that got there first: its answer, not a 409.
         first = await idempotency.replay(session, student_id, LEAVE_ROUTE, key, digest)

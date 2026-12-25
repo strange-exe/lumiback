@@ -69,6 +69,10 @@ class Refused(Exception):
         self.message = message
 
 
+class AccountOff(Exception):
+    """The student's account was deleted or turned off while the booking waited for it."""
+
+
 class AlreadyOpen(Exception):
     """The student already has a leave waiting, booked or under way."""
 
@@ -314,8 +318,10 @@ async def book(session: AsyncSession, student: User, body: LeaveIn, now: datetim
     locked = await session.get(
         User, student.id, with_for_update={"read": True}, populate_existing=True
     )
-    if locked is None:
-        raise Refused(NO_HOSTEL)
+    if locked is None or not locked.active:
+        # Deleted or turned off after the request signed in: turning an account off closes its
+        # open leave, and a booking that waited on it must not leave a new one behind.
+        raise AccountOff
     student = locked
     if student.hostel_id is None:
         raise Refused(NO_HOSTEL)
