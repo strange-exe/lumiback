@@ -120,6 +120,20 @@ describe("icon palette provenance", () => {
     expect(resolve(e.ref)).toBe(e.hex);
   });
 
+  it("draws with no colour outside the palette (no hand-typed hex in the art)", () => {
+    const own = (id: string) => new Set(Object.values(palette[id]!).map((c) => c.hex));
+    const any = new Set(entries.map((e) => e.hex));
+    for (const [rel, text] of Object.entries(svgSources())) {
+      // The themed and notification layers are flat by Android's rules: only their alpha counts.
+      if (/\/(monochrome|notification)\.svg$|\.xml$/.test(rel)) continue;
+      const id = VARIANT_IDS.find((v: string) => rel.includes(`/svg/${v}`));
+      const allowed = id ? own(id) : any; // the favicon draws two variants
+      const hexes: string[] = (text as string).match(/#[0-9a-fA-F]{6}\b/g) ?? [];
+      const used = [...new Set(hexes.map((h) => h.toLowerCase()))];
+      expect([rel, used.filter((h) => !allowed.has(h))]).toEqual([rel, []]);
+    }
+  });
+
   it("has exactly the two approved literals of spec Q13, until the owner decides", () => {
     const approved = entries.filter((e) => e.ref.kind === "approved");
     expect(approved.map((e) => [e.at, e.hex])).toEqual([

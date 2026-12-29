@@ -6,7 +6,8 @@
 // Every colour is a reference, not a hand-typed hex: a mobile theme token
 // (src/ui/theme-tokens.json), a web-only token kept here with the CSS file it comes from, a
 // channel-wise mix of two tokens, or one of two approved literals that are close to a mix but not
-// equal to it (spec Q13). src/lib/app-icon.test.ts checks every one of them.
+// equal to it (spec Q13). src/lib/app-icon-art.test.ts checks every one of them, and that the
+// drawn SVGs use no other colour.
 //
 // Run: node apps/mobile/scripts/app-icon/build.js, then render.js for the PNGs. The output is
 // deterministic (fixed number formatting, no dates); native-config.test.ts fails when the
@@ -79,9 +80,6 @@ const mix = (a, b, t) => ({ kind: "mix", a, b, t });
 /** An owner-approved hex that is close to, but not equal to, the mix in its note (spec Q13). */
 const approved = (hex, note) => ({ kind: "approved", hex, note });
 
-/** Plain white: the seam's highlight and the light variants' seam core are light, not paint. */
-const WHITE = "#ffffff";
-
 const hex2 = (n) => n.toString(16).padStart(2, "0");
 function channels(hex) {
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -116,7 +114,8 @@ function resolve(ref) {
 
 // The six variants (ids as in plugins/with-app-icon.js). Colour keys: bg0/bg1 the tile gradient,
 // tint an optional corner glow, bloom the halo, up0/up1 the upper half, rimC its rim, lo0..lo2
-// the lower half, seam the seam's core, glow the seam's blur. The rest are opacities.
+// the lower half, seam the seam's core, glow the seam's blur, shine the highlight arc along the
+// upper rim (white in every theme: each theme's light "raised" token). The rest are opacities.
 const COLOUR_KEYS = [
   "bg0",
   "bg1",
@@ -130,6 +129,7 @@ const COLOUR_KEYS = [
   "lo2",
   "seam",
   "glow",
+  "shine",
 ];
 
 function variants() {
@@ -156,6 +156,7 @@ function variants() {
       lo2: gd("accentSoft"),
       seam: gd("onHero"),
       glow: gd("heroAccent"),
+      shine: gl("raised"),
     },
     "gate-light": {
       ...light,
@@ -171,6 +172,7 @@ function variants() {
       lo2: gl("led"),
       seam: gl("raised"),
       glow: gl("heroAccent"),
+      shine: gl("raised"),
     },
     "led-dark": {
       ...dark,
@@ -186,6 +188,7 @@ function variants() {
       lo2: ld("accentSoft"),
       seam: ld("onHero"),
       glow: web("led", "dark", "--accent-glow"),
+      shine: ll("raised"),
     },
     "led-light": {
       ...light,
@@ -201,6 +204,7 @@ function variants() {
       lo2: ll("accentText"),
       seam: ll("surface"),
       glow: ll("heroAccent"),
+      shine: ll("raised"),
     },
     "dusk-dark": {
       ...dark,
@@ -217,6 +221,7 @@ function variants() {
       lo2: dd("accentSoft"),
       seam: dd("onHero"),
       glow: dd("focus"),
+      shine: dl("raised"),
     },
     "dusk-light": {
       ...light,
@@ -233,6 +238,7 @@ function variants() {
       lo2: approved("#6a3270", "close to mix(focus, ink, .2), which is #693670; Q13"),
       seam: dl("raised"),
       glow: dl("heroAccent"),
+      shine: dl("raised"),
     },
   };
 }
@@ -281,7 +287,7 @@ function foreground(v, p) {
   const light = !v.dark;
   const defs = `<linearGradient id="${p}g" x1="0" y1="${-R}" x2="0" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${v.up0}" stop-opacity="${v.upO[0]}"/><stop offset="1" stop-color="${v.up1}" stop-opacity="${v.upO[1]}"/></linearGradient>
 <linearGradient id="${p}s" x1="0" y1="0" x2="0" y2="${R}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${v.lo0}"/><stop offset="0.5" stop-color="${v.lo1}"/><stop offset="1" stop-color="${v.lo2}"/></linearGradient>
-<linearGradient id="${p}h" x1="${-R}" y1="0" x2="${R}" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${WHITE}" stop-opacity="${light ? 0.9 : 0.85}"/><stop offset="0.55" stop-color="${WHITE}" stop-opacity="0.25"/><stop offset="1" stop-color="${WHITE}" stop-opacity="0"/></linearGradient>
+<linearGradient id="${p}h" x1="${-R}" y1="0" x2="${R}" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${v.shine}" stop-opacity="${light ? 0.9 : 0.85}"/><stop offset="0.55" stop-color="${v.shine}" stop-opacity="0.25"/><stop offset="1" stop-color="${v.shine}" stop-opacity="0"/></linearGradient>
 <radialGradient id="${p}f" cx="0" cy="0" r="${R}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${v.seam}" stop-opacity="${light ? 0.65 : 0.45}"/><stop offset="1" stop-color="${v.seam}" stop-opacity="0"/></radialGradient>
 <filter id="${p}bl" x="-50%" y="-300%" width="200%" height="700%"><feGaussianBlur stdDeviation="2.6"/></filter>
 <filter id="${p}bl2" x="-50%" y="-300%" width="200%" height="700%"><feGaussianBlur stdDeviation="0.8"/></filter>
