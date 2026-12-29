@@ -144,7 +144,7 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
                   { q },
                 )}
                 aria-current={state === s.value ? "page" : undefined}
-                className={`flex min-h-10 items-center rounded-control px-4 text-small font-bold ${
+                className={`flex min-h-12 items-center rounded-control px-4 text-small font-bold ${
                   state === s.value ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
                 }`}
               >

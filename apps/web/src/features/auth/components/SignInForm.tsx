@@ -117,7 +117,7 @@ export function SignInForm({ next }: { next?: string | null }): ReactNode {
       />
       <Link
         href="/forgot-password"
-        className="-mt-2 self-end text-small font-bold text-accent underline-offset-4 hover:underline"
+        className="-mt-2 flex min-h-12 items-center self-end text-small font-bold text-accent underline-offset-4 hover:underline"
       >
         Forgot password?
       </Link>

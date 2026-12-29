@@ -177,7 +177,7 @@ export default async function Landing(): Promise<ReactNode> {
                 </p>
                 <Link
                   href="/join"
-                  className="self-start font-bold text-accent underline-offset-4 hover:underline"
+                  className="flex min-h-12 items-center self-start font-bold text-accent underline-offset-4 hover:underline"
                 >
                   Have a join code?
                 </Link>
