@@ -607,7 +607,7 @@ export function Card({
         {
           borderRadius: radius.card,
           borderCurve: "continuous",
-          padding: space(5),
+          padding: space(4),
           gap: space(4),
         },
         style,

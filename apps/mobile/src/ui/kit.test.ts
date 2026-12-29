@@ -270,6 +270,13 @@ describe("cards and layers", () => {
     );
     expect(fill(root)).toBe(palettes["gate/light"].glassPane);
   });
+
+  it("are padded 16 dp inside, on the 8 dp grid (spec 2.1, 2.3 rule 4)", async () => {
+    const root = await render(createElement(Card, null, createElement(Text, null, "Hi")));
+    const card = flat(root.find((n) => n.type === View && flat(n).borderRadius !== undefined));
+    expect(card.padding).toBe(16);
+    expect(card.gap).toBe(16);
+  });
 });
 
 describe("control heights", () => {
