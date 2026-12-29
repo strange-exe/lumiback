@@ -1,0 +1,45 @@
+"""The browser tests' seed (scripts/e2e_server.py --seed), run against the test database."""
+
+import importlib.util
+
+from sqlalchemy import Engine, text
+
+from app.security.passwords import verify_password
+from tests.conftest import BACKEND
+
+
+def load_e2e_server():
+    spec = importlib.util.spec_from_file_location("e2e_server", BACKEND / "scripts/e2e_server.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_seed_adds_a_second_student_like_the_first(clean_db: Engine, test_db_url: str) -> None:
+    e2e = load_e2e_server()
+    e2e.reset_and_seed(test_db_url, seed=True)
+    with clean_db.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT email, role, hostel, hostel_id, email_verified_at IS NOT NULL AS verified, "
+                "password_hash FROM users WHERE email IN (:one, :two) ORDER BY email"
+            ),
+            {"one": e2e.E2E_EMAIL, "two": e2e.E2E_TWO_EMAIL},
+        ).all()
+    assert [r.email for r in rows] == ["e2e-two@geu.ac.in", "e2e@geu.ac.in"]
+    first, second = rows[1], rows[0]
+    # The same kind of account: a verified student in the same hostel, the shared password.
+    for r in (first, second):
+        assert r.role == "student"
+        assert r.verified
+        assert verify_password(r.password_hash, e2e.E2E_PASSWORD)
+    assert (second.hostel, second.hostel_id) == (first.hostel, first.hostel_id)
+    # Two people, so each has its own hourly check-out allowance.
+    assert first.email != second.email
+
+
+def test_e2e_helpers_sign_in_as_the_seeded_second_student() -> None:
+    helpers = (BACKEND.parent / "apps/web/e2e/helpers.ts").read_text()
+    e2e = load_e2e_server()
+    assert f'STUDENT_TWO = {{ email: "{e2e.E2E_TWO_EMAIL}", password: E2E_PASSWORD }}' in helpers

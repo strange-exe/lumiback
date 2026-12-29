@@ -3,10 +3,11 @@
     uv run python scripts/e2e_server.py [--reset] [--seed [--demo]]
 
 Uses TEST_DATABASE_URL (must be localhost and end in _test, see TestDbSettings) so end-to-end
-tests never touch the real database. --reset empties every table; --seed then adds two verified
-demo students (e2e@geu.ac.in, and e2e-delete@geu.ac.in for the account-deletion test) so
-tests can sign in without reading an email. It also adds an admin (e2e-admin@geu.ac.in), one
-gate, "North Gate", whose kiosk token is fixed so the kiosk page can be opened directly, and
+tests never touch the real database. --reset empties every table; --seed then adds three verified
+demo students (e2e@geu.ac.in; e2e-two@geu.ac.in, for the tests that check out a lot, since
+check-outs are limited per student per hour; and e2e-delete@geu.ac.in for the account-deletion
+test) so tests can sign in without reading an email. It also adds an admin (e2e-admin@geu.ac.in),
+one gate, "North Gate", whose kiosk token is fixed so the kiosk page can be opened directly, and
 "Hostel 3" with its warden (e2e-warden@geu.ac.in). --demo fills Hostel 3 with sample students
 who are out, late, escalated or waiting on a request (for screenshots and demos), and adds one
 account per role (ROLE_ACCOUNTS: admin@, headwarden@, warden@, warden2@, student@ and
@@ -34,6 +35,9 @@ from app.security.passwords import hash_password  # noqa: E402
 
 E2E_ACCESS_TTL = timedelta(hours=1)  # see main(): longer than any full run
 E2E_EMAIL = "e2e@geu.ac.in"
+# A second student for the browser tests that check out a lot, so the first stays well under
+# CHECK_OUTS (20 an hour, app/api/outings.py) across a full run. Same hostel as the first.
+E2E_TWO_EMAIL = "e2e-two@geu.ac.in"
 DELETABLE_EMAIL = "e2e-delete@geu.ac.in"  # the account-deletion test may erase this one
 # Test-only, local *_test database; apps/web/e2e/helpers.ts signs in with the same value.
 E2E_PASSWORD = "lantern@123"  # noqa: S105
@@ -73,6 +77,13 @@ def reset_and_seed(url: str, seed: bool, demo: bool = False) -> None:
                     "VALUES ('Riya Sharma', :email, :hash, 'Hostel 3', now())"
                 ),
                 {"email": E2E_EMAIL, "hash": hash_password(E2E_PASSWORD)},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO users (name, email, password_hash, hostel, email_verified_at) "
+                    "VALUES ('Ishaan Rana', :email, :hash, 'Hostel 3', now())"
+                ),
+                {"email": E2E_TWO_EMAIL, "hash": hash_password(E2E_PASSWORD)},
             )
             conn.execute(
                 text(

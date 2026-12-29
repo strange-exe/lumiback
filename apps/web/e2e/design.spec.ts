@@ -6,6 +6,7 @@ import { THEME_COOKIE } from "../src/lib/theme";
 
 import {
   allowLocation,
+  AS_STUDENT_TWO,
   checkOut,
   ensureIn,
   KIOSK_TOKEN,
@@ -352,42 +353,47 @@ for (const scheme of SCHEMES) {
   });
 }
 
-test("reduced motion: the LED board's colon, glow and scan stop", async ({ page, context }) => {
-  // The glow and the scan band are LED night's alone (e2e/theme.spec.ts checks the others).
-  await context.addCookies([{ name: THEME_COOKIE, value: "led", url: "http://localhost:3000" }]);
-  await checkOut(page, "Library");
-  // The colon shows only an hour or more from the return time (it failed when the suite ran
-  // within an hour of curfew). Move this page's clock three hours further from it, back while
-  // time is left, on while late, and reload so the board starts on that clock.
-  const figure = page.getByRole("img", { name: / (left|late)$/ });
-  await expect(figure).toBeVisible();
-  const late = (await page.getByRole("img", { name: / late$/ }).count()) > 0;
-  const before = (await figure.getAttribute("aria-label")) ?? "";
-  await page.clock.setFixedTime(Date.now() + (late ? 3 : -3) * 3_600_000);
-  await page.reload();
-  // The server renders the real time first; wait for the board on the page's clock. React
-  // redraws the digits then (9 h to 12 h moves the colon), and a style read in between met a
-  // detached colon ("none").
-  await expect(figure).not.toHaveAccessibleName(before);
-  await expect(figure).toHaveAccessibleName(/hour/);
-  const colon = page.locator(".led-lit .led-colon").first();
-  const fx = page.locator(".led-stage-fx").first();
-  const names = async (): Promise<string[]> => [
-    await colon.evaluate((el) => getComputedStyle(el).animationName),
-    await fx.evaluate((el) => getComputedStyle(el, "::before").animationName),
-    await fx.evaluate((el) => getComputedStyle(el, "::after").animationName),
-  ];
-  // With motion allowed they run (so the check below can't pass vacuously)...
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  const moving = await names();
-  expect(moving[0]).toContain("led-blink");
-  expect(moving[1]).toBe("led-breathe");
-  expect(moving[2]).toBe("led-scan");
-  // ...and with reduced motion every one stops.
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  expect(await names()).toEqual(["none", "none", "none"]);
-  await page.screenshot({ path: `${SHOTS}/home-out-reduced-motion.png` });
-  await ensureIn(page);
+// As the second seeded student, to keep the first under its hourly check-out limit.
+test.describe("as the second student", () => {
+  test.use(AS_STUDENT_TWO);
+
+  test("reduced motion: the LED board's colon, glow and scan stop", async ({ page, context }) => {
+    // The glow and the scan band are LED night's alone (e2e/theme.spec.ts checks the others).
+    await context.addCookies([{ name: THEME_COOKIE, value: "led", url: "http://localhost:3000" }]);
+    await checkOut(page, "Library");
+    // The colon shows only an hour or more from the return time (it failed when the suite ran
+    // within an hour of curfew). Move this page's clock three hours further from it, back while
+    // time is left, on while late, and reload so the board starts on that clock.
+    const figure = page.getByRole("img", { name: / (left|late)$/ });
+    await expect(figure).toBeVisible();
+    const late = (await page.getByRole("img", { name: / late$/ }).count()) > 0;
+    const before = (await figure.getAttribute("aria-label")) ?? "";
+    await page.clock.setFixedTime(Date.now() + (late ? 3 : -3) * 3_600_000);
+    await page.reload();
+    // The server renders the real time first; wait for the board on the page's clock. React
+    // redraws the digits then (9 h to 12 h moves the colon), and a style read in between met a
+    // detached colon ("none").
+    await expect(figure).not.toHaveAccessibleName(before);
+    await expect(figure).toHaveAccessibleName(/hour/);
+    const colon = page.locator(".led-lit .led-colon").first();
+    const fx = page.locator(".led-stage-fx").first();
+    const names = async (): Promise<string[]> => [
+      await colon.evaluate((el) => getComputedStyle(el).animationName),
+      await fx.evaluate((el) => getComputedStyle(el, "::before").animationName),
+      await fx.evaluate((el) => getComputedStyle(el, "::after").animationName),
+    ];
+    // With motion allowed they run (so the check below can't pass vacuously)...
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const moving = await names();
+    expect(moving[0]).toContain("led-blink");
+    expect(moving[1]).toBe("led-breathe");
+    expect(moving[2]).toBe("led-scan");
+    // ...and with reduced motion every one stops.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await names()).toEqual(["none", "none", "none"]);
+    await page.screenshot({ path: `${SHOTS}/home-out-reduced-motion.png` });
+    await ensureIn(page);
+  });
 });
 
 /**

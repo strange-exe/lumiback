@@ -1,12 +1,22 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 
+import { STUDENT_TWO_STATE } from "../playwright.config";
+
 /**
  * Seeded by backend/scripts/e2e_server.py into the local *_test database only. Every seeded
  * account shares this password; keep it equal to E2E_PASSWORD there.
  */
 export const E2E_PASSWORD = "lantern@123";
 export const STUDENT = { email: "e2e@geu.ac.in", password: E2E_PASSWORD };
+/**
+ * A second seeded student (Ishaan Rana, Hostel 3) for tests that check out and come back. The
+ * backend allows 20 check-outs an hour per student (CHECK_OUTS in backend/app/api/outings.py)
+ * and a full run used 19 on STUDENT, so the check-out-heavy tests use this one instead.
+ */
+export const STUDENT_TWO = { email: "e2e-two@geu.ac.in", password: E2E_PASSWORD };
+/** In a describe block, `test.use(AS_STUDENT_TWO)` runs its tests signed in as STUDENT_TWO. */
+export const AS_STUDENT_TWO = { storageState: STUDENT_TWO_STATE };
 export const ADMIN = { email: "e2e-admin@geu.ac.in", password: E2E_PASSWORD };
 /** Warden of the seeded "Hostel 3". */
 export const WARDEN = { email: "e2e-warden@geu.ac.in", password: E2E_PASSWORD };
