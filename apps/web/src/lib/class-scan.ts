@@ -14,6 +14,8 @@ export const TOUCHED: readonly string[] = [
   "features/account/SolidSurfaces.tsx",
   // Phase 1 exemplar screens.
   "app/page.tsx",
+  "app/sign-in/page.tsx",
+  "features/auth/components/SignInForm.tsx",
 ];
 
 /** Every class-like token in the file's string and template literals, variants included. */
