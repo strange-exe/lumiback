@@ -37,6 +37,9 @@ export const HERO = {
   pad: space(4),
   gap: space(4),
   headlineScale: 1.5,
+  /** From the band's bottom edge to the form. The page puts layout.section between its parts;
+   *  the band's negative bottom margin takes the difference back. */
+  formGap: space(4),
 } as const;
 
 /** The example countdown: 1:12 h down to 58 min, a minute every few seconds, then again. */
@@ -79,6 +82,8 @@ export function SignInHero({
         // Edge to edge, from the top of the screen: it undoes the page's gutter.
         marginHorizontal: -layout.gutter,
         marginTop: -layout.gutter,
+        // The form sits HERO.formGap under the band, not the page's full section gap.
+        marginBottom: HERO.formGap - layout.section,
         minHeight: bandMinHeight(height),
         backgroundColor: c.hero,
         overflow: "hidden",

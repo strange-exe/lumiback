@@ -1,6 +1,7 @@
 import { createElement, type ReactElement } from "react";
 import {
   AccessibilityInfo,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -8,6 +9,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
 import { setPrefs } from "@/lib/prefs";
@@ -20,11 +22,12 @@ import {
   LoadingCard,
   LoadingRows,
   Row,
+  Screen,
   Section,
   Segmented,
   StatusChip,
 } from "@/ui/kit";
-import { palettes } from "@/ui/theme";
+import { layout, palettes } from "@/ui/theme";
 
 jest.mock("@expo/vector-icons/Ionicons", () => () => null);
 jest.mock("expo-secure-store", () => ({
@@ -276,6 +279,28 @@ describe("cards and layers", () => {
     const card = flat(root.find((n) => n.type === View && flat(n).borderRadius !== undefined));
     expect(card.padding).toBe(16);
     expect(card.gap).toBe(16);
+  });
+});
+
+describe("the page shell", () => {
+  // Sign-in's band takes part of this back to sit 16 dp over its form (sign-in.test.ts), so
+  // the two tests together pin that distance.
+  it("spaces its parts layout.section (32 dp) apart", async () => {
+    const metrics = {
+      frame: { x: 0, y: 0, width: 412, height: 915 },
+      insets: { top: 32, right: 0, bottom: 24, left: 0 },
+    };
+    const root = await render(
+      createElement(
+        SafeAreaProvider,
+        { initialMetrics: metrics },
+        createElement(Screen, null, createElement(Text, null, "Hi")),
+      ),
+    );
+    const scroll = root.find((n) => n.type === ScrollView);
+    const content = StyleSheet.flatten(scroll.props.contentContainerStyle as ViewStyle);
+    expect(layout.section).toBe(32);
+    expect(content.gap).toBe(layout.section);
   });
 });
 

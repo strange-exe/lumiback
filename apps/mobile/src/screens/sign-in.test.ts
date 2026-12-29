@@ -195,7 +195,7 @@ describe("the sign-in hero band", () => {
 
   // The band's first-screen budget (owner, 2026-12-29). Measured in the react-native-web preview
   // of a 412x915 dp phone (24 dp gesture bar): at font scale 1 the band is about 401 dp and Sign
-  // in ends at about 782; at font scale 2 the email field ends at about 825. The next four pin
+  // in ends at about 766; at font scale 2 the email field ends at about 809. The next four pin
   // the parts that set those numbers, so a change that pushes the form down has to change a test.
   it("uses a 40 dp mark, a 48 dp LED figure and 8 dp grid spacing", async () => {
     const tree = await render();
@@ -231,6 +231,10 @@ describe("the sign-in hero band", () => {
 
   it("puts the form 16 dp under the band, and its parts 16 dp apart", async () => {
     const tree = await render();
+    // The real Screen spaces its children layout.section apart (kit.tsx); the band's negative
+    // bottom margin brings the form back up to 16 dp under it, whatever layout.section is.
+    expect(HERO.formGap).toBe(16);
+    expect(layout.section + Number(flat(band(tree)).marginBottom)).toBe(16);
     const form = tree.root.find(
       (n) =>
         n.type === View &&
