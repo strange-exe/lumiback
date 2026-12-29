@@ -9,7 +9,9 @@ interface LanternProps {
   style?: CSSProperties;
 }
 
-/** The anchor object of the app (and its icon): an ink lantern whose window glows in the accent. Decorative; meaning is always in text. */
+/** An illustration: an ink lantern whose window glows in the accent. The app icon and the
+ * brand mark are now Seam (src/app/icon.svg, the app's assets/mark); the lantern stays as art
+ * on the pages that use it. Decorative; meaning is always in text. */
 export function Lantern({ lit, className, style }: LanternProps): ReactNode {
   const id = "lantern";
   return (

@@ -35,6 +35,11 @@ def test_seed_adds_a_second_student_like_the_first(clean_db: Engine, test_db_url
         assert r.verified
         assert verify_password(r.password_hash, e2e.E2E_PASSWORD)
     assert (second.hostel, second.hostel_id) == (first.hostel, first.hostel_id)
+    # Hostel text only, no linked hostel: the warden's register and board stay empty unless
+    # --demo fills them (the seed's comment, and the office specs' counts, rely on it).
+    assert first.hostel == "Hostel 3"
+    assert first.hostel_id is None
+    assert second.hostel_id is None
     # Two people, so each has its own hourly check-out allowance.
     assert first.email != second.email
 

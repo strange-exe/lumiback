@@ -9,6 +9,10 @@ import { API, checkOut, designMatrix, ensureIn, watchForErrors } from "./helpers
 // developers' Errors page (scrubbed reports from the website and the app). The numbers, the
 // scoping and the scrubbing are covered by the backend's tests; here: the pages. Lean on purpose.
 
+/** The seeded students' first names (scripts/e2e_server.py): both have outings in Hostel 3,
+ * so a report that leaked names would show either. */
+const SEEDED_NAMES = ["Riya", "Ishaan"];
+
 /** An access token from a session the setup project saved. */
 function tokenFrom(file: string): string {
   const state = JSON.parse(readFileSync(file, "utf8")) as {
@@ -52,8 +56,8 @@ test("the office reads a report for the last 30 days and downloads it", async ({
     await expect(page.getByRole("region", { name: "Week by week" })).toContainText(
       /\d+ trips?, \d+ late/,
     );
-    // Counts only: the seeded student's name appears nowhere.
-    await expect(page.locator("main")).not.toContainText("Riya");
+    // Counts only: neither seeded student's name appears anywhere.
+    for (const name of SEEDED_NAMES) await expect(page.locator("main")).not.toContainText(name);
 
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download CSV" }).click();
@@ -65,7 +69,7 @@ test("the office reads a report for the last 30 days and downloads it", async ({
     expect(text.codePointAt(0)).toBe(0xfeff);
     expect(text.split("\n")[0]).toContain("Hostel,Outings,Left through a gate");
     expect(text).toContain("All hostels");
-    expect(text).not.toContain("Riya");
+    for (const name of SEEDED_NAMES) expect(text).not.toContain(name);
 
     await designMatrix(page, "reports");
     expect(errors).toEqual([]);
