@@ -16,10 +16,13 @@ const THEME_LINES: Record<ThemeName, string> = {
   dusk: "Soft paper with orchid and indigo",
 };
 
-/** Only where it is true: a build that can change its launcher icon (build 7 on, Android). */
-const ICON_FOOTER = launcherIconActive
-  ? "The app icon follows your colour theme and light or dark choice. It changes after you leave Lumiback."
-  : undefined;
+/**
+ * Shown only where it is true: a build that can change its launcher icon (build 7 on, Android).
+ * The switch waits for a leave with no live share and no Lumiback notification in the tray
+ * (modules/launcher-icon), so the copy says so rather than "right after you leave".
+ */
+const ICON_FOOTER =
+  "The app icon follows your colour theme and light or dark choice. It changes after you leave Lumiback, while you are not sharing your location and no Lumiback notifications are showing.";
 
 const OPTIONS: { value: Prefs["appearance"]; title: string; detail?: string }[] = [
   { value: "system", title: "Match phone", detail: "Follows Android's dark theme setting" },
@@ -75,7 +78,11 @@ export default function Appearance(): ReactNode {
   const { appearance, theme } = usePrefs();
   return (
     <Screen edges={["bottom"]}>
-      <Section title="Colour theme" radiogroup footer={ICON_FOOTER}>
+      <Section
+        title="Colour theme"
+        radiogroup
+        footer={launcherIconActive ? ICON_FOOTER : undefined}
+      >
         {THEME_NAMES.map((name) => {
           const selected = name === theme;
           const { name: title } = themes[name];

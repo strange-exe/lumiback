@@ -9,6 +9,13 @@ import { haptic } from "@/ui/haptics";
 import { palettes, useColors, type Colors } from "@/ui/theme";
 
 jest.mock("@expo/vector-icons/Ionicons", () => () => null);
+// Whether this build can change its launcher icon: read when the screen renders.
+let mockIconActive = false;
+jest.mock("../../modules/launcher-icon", () => ({
+  get launcherIconActive() {
+    return mockIconActive;
+  },
+}));
 jest.mock("@/ui/haptics", () => ({ haptic: { tap: jest.fn() } }));
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(async () => null),
@@ -147,6 +154,37 @@ describe("Profile > Appearance", () => {
       expect(texts).toContain(line);
     }
     expect(texts.join(" ")).not.toMatch(/warm paper/i);
+  });
+
+  describe("the launcher icon line under the colour themes", () => {
+    const iconLines = (root: ReactTestInstance): string[] =>
+      root
+        .findAllByType(Text)
+        .map((n) => n.props.children)
+        .filter((t): t is string => typeof t === "string" && /app icon/i.test(t));
+
+    afterEach(() => {
+      mockIconActive = false;
+    });
+
+    it("is not shown where the icon cannot change (web, or build 6 on a newer update)", async () => {
+      mockIconActive = false;
+      expect(iconLines(await render())).toEqual([]);
+    });
+
+    it("is shown, once, in calm copy, where the icon follows the theme", async () => {
+      mockIconActive = true;
+      const lines = iconLines(await render());
+      expect(lines).toHaveLength(1);
+      const [line] = lines as [string];
+      expect(line).toMatch(/^The app icon follows your colour theme and light or dark choice\./);
+      // It waits for a leave with no live share and no notification in the tray.
+      expect(line).toMatch(/leave Lumiback/);
+      expect(line).toMatch(/sharing your location/);
+      expect(line).toMatch(/notifications/);
+      // PRODUCT.md: no em dashes in product copy.
+      expect(line).not.toContain("\u2014");
+    });
   });
 
   for (const mode of ["light", "dark"] as const) {
