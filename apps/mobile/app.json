@@ -12,8 +12,9 @@
       "package": "codes.abhinesh.lumiback",
       "adaptiveIcon": {
         "backgroundColor": "#f3f0e8",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "foregroundImage": "./assets/app-icon/expo/foreground.png",
+        "backgroundImage": "./assets/app-icon/expo/background.png",
+        "monochromeImage": "./assets/app-icon/expo/monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
@@ -71,7 +72,8 @@
         }
       ],
       "./plugins/with-abi-splits",
-      "./plugins/with-config-changes"
+      "./plugins/with-config-changes",
+      "./plugins/with-app-icon"
     ],
     "experiments": {
       "typedRoutes": true

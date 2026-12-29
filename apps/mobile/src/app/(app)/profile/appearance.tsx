@@ -2,6 +2,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
+import { launcherIconActive } from "../../../../modules/launcher-icon";
+
 import { setPrefs, THEME_NAMES, usePrefs, type Prefs, type ThemeName } from "@/lib/prefs";
 import { haptic } from "@/ui/haptics";
 import { Row, Screen, Section } from "@/ui/kit";
@@ -13,6 +15,11 @@ const THEME_LINES: Record<ThemeName, string> = {
   led: "Graphite and signal orange, like a station's LED board",
   dusk: "Soft paper with orchid and indigo",
 };
+
+/** Only where it is true: a build that can change its launcher icon (build 7 on, Android). */
+const ICON_FOOTER = launcherIconActive
+  ? "The app icon follows your colour theme and light or dark choice. It changes after you leave Lumiback."
+  : undefined;
 
 const OPTIONS: { value: Prefs["appearance"]; title: string; detail?: string }[] = [
   { value: "system", title: "Match phone", detail: "Follows Android's dark theme setting" },
@@ -68,7 +75,7 @@ export default function Appearance(): ReactNode {
   const { appearance, theme } = usePrefs();
   return (
     <Screen edges={["bottom"]}>
-      <Section title="Colour theme" radiogroup>
+      <Section title="Colour theme" radiogroup footer={ICON_FOOTER}>
         {THEME_NAMES.map((name) => {
           const selected = name === theme;
           const { name: title } = themes[name];

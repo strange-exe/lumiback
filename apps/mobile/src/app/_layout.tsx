@@ -10,6 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { useAppIconFollowsTheme } from "@/lib/app-icon";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { installErrorReporting, setErrorRoute } from "@/lib/error-handler";
 import { applyStoredAppearance } from "@/lib/prefs";
@@ -50,6 +51,8 @@ function Navigator(): ReactNode {
   useEffect(() => {
     void applyStoredAppearance().finally(() => setPrefsLoaded(true));
   }, []);
+  // The launcher icon follows the theme and mode, once signed in and onboarded (src/lib/app-icon).
+  useAppIconFollowsTheme(prefsLoaded, status === "signedIn");
   // The splash covers only what is local (fonts, preferences); the server check that can take
   // up to a minute (a sleeping server waking) gets the app's own starting screen instead.
   const ready = fontsLoaded && prefsLoaded;
