@@ -192,3 +192,58 @@ export async function newJoinCode(page: Page): Promise<string> {
   await expect(code).toBeVisible();
   return (await code.textContent()) ?? "";
 }
+
+/**
+ * What breaks the L0 rule (redesign.md 2.4) on the page as it is now: form controls, and good,
+ * warn or danger text, inside an ambient region but on no L1 pane or opaque surface.
+ */
+export async function l0Problems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement);
+    const token = (name: string) => root.getPropertyValue(name).trim().toLowerCase();
+    const probe = document.createElement("span");
+    document.body.append(probe);
+    const rgb = (value: string): string => {
+      probe.style.color = value;
+      return getComputedStyle(probe).color;
+    };
+    const tones = new Set(["--good", "--warn", "--danger"].map((t) => rgb(token(t))));
+    const pane = rgb(token("--glass-pane"));
+    probe.remove();
+    const opaque = (el: Element): boolean => {
+      const bg = getComputedStyle(el).backgroundColor;
+      if (bg === pane) return true;
+      const m = /rgba?\(([^)]+)\)/.exec(bg);
+      if (!m) return false;
+      const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+      return parts.length < 4 || Number(parts[3]) === 1;
+    };
+    const covered = (el: Element, self: boolean): boolean => {
+      for (let n: Element | null = self ? el : el.parentElement; n; n = n.parentElement) {
+        if (n === document.body) return false;
+        if (opaque(n)) return true;
+      }
+      return false;
+    };
+    const visible = (el: Element) => (el as HTMLElement).offsetParent !== null;
+    const out: string[] = [];
+    for (const region of document.querySelectorAll(".ambient")) {
+      const controls = region.querySelectorAll(
+        "input:not([type=hidden]), select, textarea, [role=switch]",
+      );
+      for (const el of controls) {
+        if (visible(el) && !covered(el, false)) out.push(`control ${el.outerHTML.slice(0, 80)}`);
+      }
+      for (const el of region.querySelectorAll("*")) {
+        if (!visible(el) || !el.childNodes.length) continue;
+        const ownText = [...el.childNodes].some(
+          (c) => c.nodeType === Node.TEXT_NODE && c.textContent!.trim(),
+        );
+        if (ownText && tones.has(getComputedStyle(el).color) && !covered(el, true)) {
+          out.push(`tone ${el.outerHTML.slice(0, 80)}`);
+        }
+      }
+    }
+    return out;
+  });
+}
