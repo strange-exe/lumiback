@@ -7,6 +7,7 @@ import { join } from "path";
  * once every screen is, they run over all of src.
  */
 const TOUCHED = [
+  "app/(app)/today/index.tsx",
   "app/(auth)/sign-in.tsx",
   "screens/sign-in-hero.tsx",
   "ui/backdrop.tsx",
@@ -19,8 +20,11 @@ const TOUCHED = [
 const STEPS = new Set([0, 1, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32]);
 /** Raw dp literals allowed for padding, margin, gap, top and bottom. */
 const SPACING = new Set([0, 4, 8, 16, 24, 32, 40, 48, 64, 80, 96, 128]);
-/** And for heights and widths of controls: the same, plus Material's 56 (list item, FAB). */
-const SIZES = new Set([...SPACING, 56]);
+/**
+ * And for heights and widths of controls: the same, plus Material's 56 (list item, FAB) and 1,
+ * a divider's stroke.
+ */
+const SIZES = new Set([...SPACING, 56, 1]);
 
 const src = join(__dirname, "..");
 const read = (path: string): string => readFileSync(join(src, path), "utf8");

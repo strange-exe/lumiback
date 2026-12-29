@@ -83,9 +83,10 @@ import { useLateCheckAnswered } from "@/notify/late-check";
 import { IN, timeLate, timeLeft } from "@/lib/led";
 import { tourTarget } from "@/tour/store";
 import { haptic } from "@/ui/haptics";
-import { LedBoard } from "@/ui/led";
+import { BOARD_SPACE, LedBoard } from "@/ui/led";
 import {
   Button,
+  Card,
   Clock,
   Field,
   FormError,
@@ -102,6 +103,16 @@ import { fonts, radius, space, type, useColors } from "@/ui/theme";
 
 function message(e: unknown): string {
   return e instanceof ApiError ? e.detail : "Something went wrong. Try again.";
+}
+
+/** An error on Today's lit page: red words sit on a pane, never on the ambient light. */
+function ErrorPane({ message }: { message: string | null }): ReactNode {
+  if (!message) return null;
+  return (
+    <Card flat style={{ padding: space(4) }}>
+      <FormError message={message} />
+    </Card>
+  );
 }
 
 /** Today's rules: loaded, not set up by the hostel office (campus has none), or not loaded. */
@@ -204,7 +215,7 @@ function Greeting({ name, role }: { name: string; role?: Role }): ReactNode {
     .map((p) => p[0]?.toUpperCase())
     .join("");
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space(4) }}>
       <View style={{ flex: 1, gap: space(1) }}>
         <Text style={[type.eyebrow, { color: c.muted }]}>
           {formatDay(new Date())}
@@ -217,18 +228,17 @@ function Greeting({ name, role }: { name: string; role?: Role }): ReactNode {
       <Press
         onPress={() => router.navigate("/profile")}
         accessibilityLabel="Profile"
-        // A 44 dp circle; the touch area is 48 dp.
-        hitSlop={2}
+        // A 48 dp circle: the touch area itself.
         style={{
-          width: 44,
-          height: 44,
-          borderRadius: 22,
+          width: 48,
+          height: 48,
+          borderRadius: 24,
           backgroundColor: c.accentSoft,
           alignItems: "center",
           justifyContent: "center",
         }}
       >
-        <Text style={{ fontFamily: fonts.semibold, fontSize: 16, color: c.accentText }}>
+        <Text style={[type.body, { fontFamily: fonts.semibold, color: c.accentText }]}>
           {initials || "?"}
         </Text>
       </Press>
@@ -344,9 +354,12 @@ function StudentToday(): ReactNode {
   const boardView = useOnScreen(onSeen);
 
   return (
+    // Ambient light behind the student's Today (the office's stays plain): the cards are L1
+    // panes over it, the status board stays opaque.
     <Screen
       edges={["top"]}
       scan
+      ambient
       onViewport={boardView.onViewport}
       refreshControl={
         <RefreshControl
@@ -387,7 +400,7 @@ function StudentToday(): ReactNode {
           onSafeNotice={setSafeNotice}
         />
       )}
-      {data ? <FormError message={error} /> : null}
+      {data ? <ErrorPane message={error} /> : null}
       {data?.rules ? (
         <RulesCard rules={data.rules} request={data.request} onChange={reload} />
       ) : null}
@@ -406,20 +419,11 @@ function StudentToday(): ReactNode {
       {/* Before the first trip, how tapping out works is the next thing to read. */}
       {!loading && !data?.recent?.length && data?.summary?.total === 0 ? <HowItWorks /> : null}
 
-      <View style={{ gap: space(3) }}>
+      <View style={{ gap: space(2) }}>
         <T tone="label" style={{ color: c.muted }}>
           Quick actions
         </T>
-        <View
-          style={{
-            backgroundColor: c.surface,
-            borderColor: c.line,
-            borderWidth: 1,
-            borderRadius: radius.card,
-            borderCurve: "continuous",
-            overflow: "hidden",
-          }}
-        >
+        <Card flat style={{ padding: 0, gap: 0, overflow: "hidden" }}>
           <QuickAction
             icon="navigate-outline"
             title="Share live location"
@@ -427,7 +431,7 @@ function StudentToday(): ReactNode {
             onPress={() => router.navigate({ pathname: "/live", params: { view: "share" } })}
           />
           <View
-            style={{ height: 1, backgroundColor: c.line, marginLeft: space(4) + 24 + space(3) }}
+            style={{ height: 1, backgroundColor: c.line, marginLeft: space(4) + 24 + space(4) }}
           />
           <QuickAction
             icon="people-outline"
@@ -435,7 +439,7 @@ function StudentToday(): ReactNode {
             detail="Enter a code a friend sent you"
             onPress={() => router.navigate({ pathname: "/live", params: { view: "follow" } })}
           />
-        </View>
+        </Card>
       </View>
 
       {!loading && data?.recent?.length ? (
@@ -461,11 +465,11 @@ function HeroSkeleton(): ReactNode {
         borderWidth: 1,
         borderRadius: radius.board,
         borderCurve: "continuous",
-        padding: space(6),
-        gap: space(5),
+        padding: BOARD_SPACE.padding,
+        gap: BOARD_SPACE.gap,
       }}
     >
-      <View style={{ gap: space(3) }}>
+      <View style={{ gap: BOARD_SPACE.head }}>
         {block(96, 14)}
         {block(176, 56)}
       </View>
@@ -778,14 +782,14 @@ function Out({
           reading={reading}
         >
           <TripLine done={done} overdue={overdue} />
-          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space(3) }}>
-            <View style={{ gap: space(0.5) }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space(4) }}>
+            <View style={{ gap: space(1) }}>
               <Text style={[type.caption, { color: c.boardMuted }]}>Left</Text>
               <Text style={[type.label, { color: c.onBoard, fontVariant: ["tabular-nums"] }]}>
                 {leave ? formatStamp(outing.left_at) : formatTime(outing.left_at)}
               </Text>
             </View>
-            <View style={{ gap: space(0.5), alignItems: "flex-end" }}>
+            <View style={{ gap: space(1), alignItems: "flex-end" }}>
               <Text style={[type.caption, { color: c.boardMuted }]}>Back by</Text>
               <Text style={[type.label, { color: c.onBoard, fontVariant: ["tabular-nums"] }]}>
                 {backBy}
@@ -911,11 +915,7 @@ function Out({
           }}
         />
       ) : null}
-      {error ? (
-        <Text style={[type.label, { color: c.danger }]} accessibilityRole="alert">
-          {error}
-        </Text>
-      ) : null}
+      <ErrorPane message={error} />
     </FadeIn>
   );
 }
@@ -949,10 +949,10 @@ function TripLine({ done, overdue }: { done: number; overdue: boolean }): ReactN
   );
   const node = {
     position: "absolute",
-    top: MARK / 2 - 7,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+    top: MARK / 2 - 8,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
     borderWidth: 3,
     borderColor: c.onBoard,
     backgroundColor: c.board,
@@ -987,8 +987,8 @@ function TripLine({ done, overdue }: { done: number; overdue: boolean }): ReactN
           boxShadow: `0 0 10px ${tone}b3`,
         }}
       />
-      <View style={[node, { left: -7 }]} />
-      <View style={[node, { right: -7 }]} />
+      <View style={[node, { left: -8 }]} />
+      <View style={[node, { right: -8 }]} />
       <View
         style={{
           position: "absolute",
@@ -1079,20 +1079,10 @@ function RulesCard({
   if (rules.hostel != null && !canAsk && !used && !asking) return null;
   // A rule between the hostel prompt and the request part, only when both show.
   const divider =
-    rules.hostel == null ? { borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(3) } : {};
+    rules.hostel == null ? { borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(4) } : {};
 
   return (
-    <View
-      style={{
-        gap: space(3),
-        backgroundColor: c.surface,
-        borderColor: c.line,
-        borderWidth: 1,
-        borderRadius: radius.card,
-        borderCurve: "continuous",
-        padding: space(4),
-      }}
-    >
+    <Card flat style={{ padding: space(4) }}>
       {rules.hostel == null ? (
         <Press
           onPress={() => {
@@ -1188,7 +1178,7 @@ function RulesCard({
           onSent={onChange}
         />
       ) : null}
-    </View>
+    </Card>
   );
 }
 
@@ -1235,15 +1225,15 @@ function QuickAction({
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: space(3),
+        gap: space(4),
         paddingHorizontal: space(4),
-        paddingVertical: space(3),
+        paddingVertical: space(2),
         minHeight: 64,
       }}
     >
       <Ionicons name={icon} size={24} color={c.muted} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <T tone="label" style={{ fontSize: 15 }}>
+      <View style={{ flex: 1 }}>
+        <T tone="body" style={{ fontFamily: fonts.semibold }}>
           {title}
         </T>
         <T tone="caption">{detail}</T>
@@ -1265,7 +1255,7 @@ function Recent({
   const rate =
     summary?.on_time_rate == null ? null : `${Math.round(summary.on_time_rate * 100)}% on time`;
   return (
-    <View style={{ gap: space(3) }}>
+    <View style={{ gap: space(2) }}>
       {/* With a large font the link drops under the heading instead of running into it and off
           the right edge (recent-header.test.ts). */}
       <View
@@ -1274,7 +1264,7 @@ function Recent({
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
-          columnGap: space(3),
+          columnGap: space(4),
         }}
       >
         <T tone="label" style={{ color: c.muted }}>
@@ -1287,7 +1277,7 @@ function Recent({
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 2,
+            gap: space(1),
             minHeight: 32,
           }}
         >
@@ -1325,52 +1315,41 @@ const STEPS = [
 function HowItWorks(): ReactNode {
   const c = useColors();
   return (
-    <View style={{ gap: space(3) }}>
+    <View style={{ gap: space(2) }}>
       <T tone="label" style={{ color: c.muted }}>
         How tapping out works
       </T>
-      <View
-        style={{
-          backgroundColor: c.surface,
-          borderColor: c.line,
-          borderWidth: 1,
-          borderRadius: radius.card,
-          borderCurve: "continuous",
-          padding: space(5),
-          gap: space(4),
-        }}
-      >
+      <Card flat>
         {STEPS.map((step, i) => (
           <View
             key={step.title}
             accessible
             accessibilityLabel={`Step ${i + 1}: ${step.title}. ${step.detail}`}
-            style={{ flexDirection: "row", gap: space(3) }}
+            style={{ flexDirection: "row", gap: space(4) }}
           >
             <View
               style={{
-                width: 28,
-                height: 28,
-                borderRadius: 14,
+                width: 32,
+                height: 32,
+                borderRadius: 16,
                 borderWidth: 1,
                 borderColor: c.line,
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              <Text style={{ fontFamily: fonts.semibold, fontSize: 14, color: c.ink }}>
-                {i + 1}
-              </Text>
+              <T tone="label">{i + 1}</T>
             </View>
-            <View style={{ flex: 1, gap: 2, paddingTop: 3 }}>
-              <T tone="label" style={{ fontSize: 15 }}>
+            {/* The title's first line sits level with the number. */}
+            <View style={{ flex: 1, paddingTop: space(1) }}>
+              <T tone="body" style={{ fontFamily: fonts.semibold }}>
                 {step.title}
               </T>
               <T tone="caption">{step.detail}</T>
             </View>
           </View>
         ))}
-      </View>
+      </Card>
     </View>
   );
 }
