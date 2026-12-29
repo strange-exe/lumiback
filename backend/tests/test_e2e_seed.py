@@ -23,12 +23,15 @@ def test_seed_adds_a_second_student_like_the_first(clean_db: Engine, test_db_url
         rows = conn.execute(
             text(
                 "SELECT email, role, hostel, hostel_id, email_verified_at IS NOT NULL AS verified, "
-                "password_hash FROM users WHERE email IN (:one, :two) ORDER BY email"
+                "password_hash FROM users WHERE email IN (:one, :two)"
             ),
             {"one": e2e.E2E_EMAIL, "two": e2e.E2E_TWO_EMAIL},
         ).all()
-    assert [r.email for r in rows] == ["e2e-two@geu.ac.in", "e2e@geu.ac.in"]
-    first, second = rows[1], rows[0]
+    # Keyed by email, not ORDER BY: where '-' sorts against '@' depends on the database's
+    # collation, which differs between this repo's CI runner and a local Postgres.
+    by_email = {r.email: r for r in rows}
+    assert sorted(by_email) == sorted(["e2e@geu.ac.in", "e2e-two@geu.ac.in"])
+    first, second = by_email["e2e@geu.ac.in"], by_email["e2e-two@geu.ac.in"]
     # The same kind of account: a verified student in the same hostel, the shared password.
     for r in (first, second):
         assert r.role == "student"

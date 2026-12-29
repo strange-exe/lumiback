@@ -511,7 +511,7 @@ describe("Dock glass", () => {
 
   it("is the app's only blur: no other source file draws a BlurView", () => {
     const { readdirSync, readFileSync, statSync } = jest.requireActual<typeof import("fs")>("fs");
-    const { join } = jest.requireActual<typeof import("path")>("path");
+    const { join, sep } = jest.requireActual<typeof import("path")>("path");
     const walk = (dir: string): string[] =>
       readdirSync(dir).flatMap((name) => {
         const path = join(dir, name);
@@ -520,7 +520,8 @@ describe("Dock glass", () => {
       });
     const users = walk(join(__dirname, ".."))
       .filter((path) => /<BlurView\b/.test(readFileSync(path, "utf8")))
-      .map((path) => path.slice(path.lastIndexOf("src")));
+      // As a forward-slash path on every OS (Windows joins with its own separator).
+      .map((path) => path.slice(path.lastIndexOf("src")).split(sep).join("/"));
     expect(users).toEqual(["src/ui/glass.tsx"]);
   });
 });
