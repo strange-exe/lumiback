@@ -7,8 +7,10 @@ import { join } from "path";
  * once every screen is, they run over all of src.
  */
 const TOUCHED = [
+  "app/(app)/live/index.tsx",
   "app/(app)/today/index.tsx",
   "app/(auth)/sign-in.tsx",
+  "screens/share-panel.tsx",
   "screens/sign-in-hero.tsx",
   "ui/backdrop.tsx",
   "ui/dock.tsx",
