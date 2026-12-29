@@ -8,8 +8,10 @@ import { setPrefs } from "@/lib/prefs";
 import {
   appearanceSummary,
   DEFAULT_THEME,
+  fonts,
   palettes,
   themes,
+  type,
   useColors,
   useGlow,
   type Colors,
@@ -292,6 +294,51 @@ describe("ambient light and glass tokens", () => {
       expect(rgba(p.glassBar)[3]).toBeGreaterThanOrEqual(dark(key) ? 0.95 : 0.88);
       expect(rgba(p.dockGlass)[3]).toBeGreaterThanOrEqual(0.9);
     }
+  });
+});
+
+describe("the type scale", () => {
+  it("is the Major Third from 16 (small 14 the one step off it), in whole dp", () => {
+    expect(
+      Object.fromEntries(
+        Object.entries(type).map(([step, s]) => [step, [s.fontSize, s.lineHeight]]),
+      ),
+    ).toEqual({
+      caption: [13, 20],
+      eyebrow: [13, 20],
+      small: [14, 20],
+      label: [14, 20],
+      body: [16, 24],
+      headline: [20, 28],
+      subtitle: [25, 32],
+      title: [31, 36],
+      display: [39, 44],
+    });
+    // 16 x 1.25^n, rounded: 13, 20, 25, 31, 39.
+    for (const [step, n] of [
+      ["caption", -1],
+      ["headline", 1],
+      ["subtitle", 2],
+      ["title", 3],
+      ["display", 4],
+    ] as const) {
+      expect(type[step].fontSize).toBe(Math.round(16 * 1.25 ** n));
+    }
+  });
+
+  it("sets every line on the 4 dp grid, tight tracking on large steps, no weight above 600", () => {
+    for (const s of Object.values(type)) {
+      expect(s.lineHeight % 4).toBe(0);
+      expect(Object.values(fonts)).toContain(s.fontFamily);
+    }
+    expect(type.display.letterSpacing).toBe(-0.8);
+    expect(type.title.letterSpacing).toBe(-0.6);
+    expect(type.subtitle.letterSpacing).toBe(-0.4);
+    expect(type.headline.letterSpacing).toBe(-0.2);
+    expect(type.caption.letterSpacing).toBe(0.13);
+    // The eyebrow is the caption at 600: no 12 dp step.
+    expect(type.eyebrow).toEqual({ ...type.caption, fontFamily: fonts.semibold });
+    expect(type.label).toEqual({ ...type.small, fontFamily: fonts.semibold });
   });
 });
 

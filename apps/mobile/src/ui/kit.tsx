@@ -162,6 +162,7 @@ export function Screen({
 type Tone =
   | "display"
   | "title"
+  | "subtitle"
   | "headline"
   | "heading" // alias of headline
   | "body"
@@ -192,13 +193,14 @@ export function T({
   const base: Record<Tone, TextStyle> = {
     display: { ...type.display, color: c.ink, fontVariant: ["tabular-nums"] },
     title: { ...type.title, color: c.ink },
+    subtitle: { ...type.subtitle, color: c.ink },
     headline: { ...type.headline, color: c.ink },
     heading: { ...type.headline, color: c.ink },
     body: { ...type.body, color: c.ink },
     muted: { ...type.body, color: c.muted },
     label: { ...type.label, color: c.ink },
     caption: { ...type.caption, color: c.muted },
-    small: { ...type.caption, color: c.muted },
+    small: { ...type.small, color: c.muted },
   };
   return (
     <Text

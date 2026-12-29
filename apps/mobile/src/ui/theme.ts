@@ -454,16 +454,28 @@ export const fonts = {
   semibold: "InstrumentSans_600SemiBold",
 } as const;
 
-/** One type scale for the whole app (see .claude/design.md). No weight above 600. */
+/**
+ * One type scale for the app and the website: a Major Third (1.25) from 16, in whole dp, with
+ * small (14) the one step off the ratio. Every line height is on the 4 dp grid. No weight above
+ * 600. RN sizes scale with Android's font size setting, like sp.
+ */
 export const type = {
-  display: { fontFamily: fonts.semibold, fontSize: 40, lineHeight: 44, letterSpacing: -0.8 },
-  title: { fontFamily: fonts.semibold, fontSize: 28, lineHeight: 34, letterSpacing: -0.4 },
-  headline: { fontFamily: fonts.semibold, fontSize: 20, lineHeight: 26, letterSpacing: -0.2 },
+  /** Big numbers and the sign-in headline (callers add tabular figures for numbers). */
+  display: { fontFamily: fonts.semibold, fontSize: 39, lineHeight: 44, letterSpacing: -0.8 },
+  /** A screen's one title (h1). */
+  title: { fontFamily: fonts.semibold, fontSize: 31, lineHeight: 36, letterSpacing: -0.6 },
+  /** Section heads (h2). */
+  subtitle: { fontFamily: fonts.semibold, fontSize: 25, lineHeight: 32, letterSpacing: -0.4 },
+  /** Card titles (h3). */
+  headline: { fontFamily: fonts.semibold, fontSize: 20, lineHeight: 28, letterSpacing: -0.2 },
   body: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 24 },
+  /** Dense body: secondary lines in rows and cards. */
+  small: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
+  /** Small at 600: field labels, board labels. */
   label: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 20 },
-  caption: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
-  /** A small sentence-case line above a title (callers colour it muted). */
-  eyebrow: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16 },
+  caption: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 20, letterSpacing: 0.13 },
+  /** The caption at 600: a small sentence-case line above a title (callers colour it muted). */
+  eyebrow: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 20, letterSpacing: 0.13 },
 } satisfies Record<string, TextStyle>;
 
 export const radius = { control: 14, card: 20, board: 22, sheet: 24, pill: 999 } as const;
