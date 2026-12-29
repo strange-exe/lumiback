@@ -58,9 +58,17 @@ test.describe("the office's auto-refresh", () => {
     });
   }
 
-  // Pages that don't change by the minute, and a past day's requests, stay as loaded.
-  for (const path of ["/admin/scans", "/admin/reports", `/admin/requests?day=${yesterdayIst()}`]) {
-    test(`${path} doesn't re-render by itself`, async ({ page }) => {
+  // Pages that don't change by the minute, and a past day's requests, stay as loaded. The titles
+  // stay fixed and the date is read in the test: a title built from the date changes when a run
+  // crosses midnight IST, and Playwright then can't find the test in its worker.
+  const still: [title: string, path: () => string][] = [
+    ["/admin/scans", () => "/admin/scans"],
+    ["/admin/reports", () => "/admin/reports"],
+    ["/admin/requests for yesterday", () => `/admin/requests?day=${yesterdayIst()}`],
+  ];
+  for (const [title, pathNow] of still) {
+    test(`${title} doesn't re-render by itself`, async ({ page }) => {
+      const path = pathNow();
       await page.clock.install();
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
