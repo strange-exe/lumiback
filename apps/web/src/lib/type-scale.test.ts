@@ -67,10 +67,16 @@ test("the checker catches sizes off the scale", () => {
   }
 });
 
+/** LED figures size from props and are exempt (2.2): the classes handed to a LedFigure. */
+const LED_FIGURES: Record<string, string[]> = {
+  "app/(admin)/admin/(register)/page.tsx": ["text-[4.5rem]"],
+};
+
 test("touched files use the type scale only", () => {
   const failures = TOUCHED.flatMap((file) => {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     return classTokens(source).flatMap((token) => {
+      if (LED_FIGURES[file]?.includes(token)) return [];
       const why = offScale(token);
       return why ? [`${file}: ${why}`] : [];
     });

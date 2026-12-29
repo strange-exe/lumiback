@@ -18,6 +18,7 @@ export const TOUCHED: readonly string[] = [
   "features/auth/components/SignInForm.tsx",
   "app/(app)/home/page.tsx",
   "components/ui/AmbientRegion.tsx",
+  "app/(admin)/admin/(register)/page.tsx",
 ];
 
 /** Every class-like token in the file's string and template literals, variants included. */
