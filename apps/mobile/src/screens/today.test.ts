@@ -1,10 +1,13 @@
 import { createElement, type ReactNode } from "react";
+import * as RN from "react-native";
 import { AccessibilityInfo, Text, View } from "react-native";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
 import Today from "@/app/(app)/today/index";
 import { api, ApiError } from "@/lib/api";
+import { setPrefs } from "@/lib/prefs";
 import type { BoardPost, Outing, TodayRules } from "@/lib/types";
+import { problemNotice } from "@/notify/plan";
 import { flat, offL1, words } from "@/screens/layers.testing";
 import { palettes } from "@/ui/theme";
 
@@ -38,7 +41,17 @@ jest.mock("@/lib/student-api", () => ({
   student: {
     board: jest.fn(async () => ({ posts: mockPosts })),
     boardSeen: jest.fn(async () => undefined),
+    // Refused, so the out-of-office card shows its danger line.
+    callMe: jest.fn(async () => {
+      const { ApiError: Refused } = jest.requireActual("@/lib/api");
+      throw new Refused(409, "You're not out.");
+    }),
   },
+}));
+jest.mock("expo-location", () => ({}));
+let mockProblem: "ask" | null = null;
+jest.mock("@/notify/use-notification-problem", () => ({
+  useNotificationProblem: () => ({ problem: mockProblem, fix: jest.fn() }),
 }));
 jest.mock("@/lib/view-as", () => ({ useViewAs: () => null }));
 jest.mock("@/lib/today-cache-store", () => ({
@@ -54,10 +67,9 @@ jest.mock("@/notify/channels", () => ({ syncLeaveChannels: jest.fn(async () => u
 jest.mock("@/notify/late-check", () => ({ useLateCheckAnswered: () => undefined }));
 jest.mock("@/location/task", () => ({ stopOutingShare: jest.fn(async () => undefined) }));
 jest.mock("@/gate/intent", () => ({ setSafeReturnTicked: jest.fn() }));
-// Cards with their own tests and their own calls: not what these tests are about.
-jest.mock("@/screens/notification-problem", () => ({ NotificationProblemCard: () => null }));
+// Cards with their own tests and their own calls: not what these tests are about. The
+// notifications card and the out-of-office card stay real, so the layer walk sees their words.
 jest.mock("@/screens/running-late", () => ({ RunningLate: () => null }));
-jest.mock("@/screens/out-office", () => ({ OutOffice: () => null }));
 jest.mock("@/screens/correction-sheet", () => ({ CorrectionSheet: () => null }));
 jest.mock("@/screens/outing-request", () => ({ RequestSheet: () => null }));
 jest.mock("@/screens/office/NoticeSheet", () => ({ NoticeSheet: () => null }));
@@ -138,6 +150,7 @@ beforeEach(() => {
   current = null;
   failCurrent = false;
   recent = [];
+  mockProblem = null;
   call.mockReset();
   call.mockImplementation((async (path: string, init?: { method?: string }) => {
     if (path === "/outings/current") {
@@ -169,10 +182,11 @@ beforeEach(() => {
 
 let rendered: ReactTestRenderer | undefined;
 
-afterEach(() => {
+afterEach(async () => {
   if (rendered) act(() => rendered!.unmount());
   rendered = undefined;
   jest.restoreAllMocks();
+  await act(async () => setPrefs({ theme: "gate" }));
 });
 
 async function render(): Promise<ReactTestRenderer> {
@@ -265,6 +279,36 @@ describe("the student's Today", () => {
     const tree = await render();
     expect(fillOf(text(tree, "Share live location"))).toBe(c.surface);
   });
+
+  // Spec section 6 test 1 checks the tokens in all 6 palettes; the walk does too.
+  for (const key of Object.keys(palettes) as (keyof typeof palettes)[]) {
+    it(`keeps the out-of-office and notifications cards' words on a pane (${key})`, async () => {
+      const [theme, mode] = key.split("/") as ["gate" | "led" | "dusk", "light" | "dark"];
+      const p = palettes[key];
+      await act(async () => setPrefs({ theme }));
+      jest.spyOn(RN, "useColorScheme").mockReturnValue(mode);
+      current = trip({ office: { hostel: "Ganga", name: null, phone: null } });
+      mockProblem = "ask";
+      const tree = await render();
+      await act(async () => {
+        const ask = tree.root.find(
+          (n) =>
+            n.props.accessibilityLabel === "Ask the office to call me" &&
+            typeof n.props.onPress === "function",
+        );
+        (ask.props.onPress as () => void)();
+        await Promise.resolve();
+      });
+      // It checks something: the real cards are on screen, and the refusal is in danger red.
+      expect(text(tree, "Ganga hostel office")).toBeDefined();
+      expect(text(tree, problemNotice("ask", false).title)).toBeDefined();
+      const refused = tree.root
+        .findAllByType(Text)
+        .filter((t) => flat(t).color === p.danger && t.props.accessibilityRole === "alert");
+      expect(refused.length).toBeGreaterThan(0);
+      expect(offL1(tree.root, p)).toEqual([]);
+    });
+  }
 });
 
 describe("staff Today (the office)", () => {
