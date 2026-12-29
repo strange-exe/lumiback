@@ -430,6 +430,45 @@ test.describe("the landing header", () => {
         );
         expect(ratio(ring, bg), "focus on the bar").toBeGreaterThanOrEqual(3);
       });
+
+      test(`${theme} / ${scheme}: in the first 64 px it is never half way`, async ({
+        page,
+        context,
+      }) => {
+        await context.addCookies([{ name: THEME_COOKIE, value: theme, url: ORIGIN }]);
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto("/");
+        const hero = hexChannels(
+          await page.evaluate(() =>
+            getComputedStyle(document.documentElement).getPropertyValue("--hero").trim(),
+          ),
+        );
+        const header = page.locator("header.site-header");
+        const link = page.locator('header a[href="/sign-in"]');
+        for (const y of [16, 32, 48]) {
+          await page.evaluate(
+            (top) =>
+              new Promise<void>((done) => {
+                window.scrollTo(0, top);
+                requestAnimationFrame(() => requestAnimationFrame(() => done()));
+              }),
+            y,
+          );
+          expect(await page.evaluate(() => window.scrollY)).toBe(y);
+          // Under the header at this scroll is still the hero field.
+          const fill = channels(
+            await header.evaluate((el) => getComputedStyle(el).backgroundColor),
+          );
+          const bg = over(fill, hero);
+          const fg = channels(await link.evaluate((el) => getComputedStyle(el).color));
+          const ring = channels(
+            await header.evaluate((el) => getComputedStyle(el).getPropertyValue("--hdr-focus")),
+          );
+          expect(ratio(fg, bg), `link at ${y} px`).toBeGreaterThanOrEqual(4.5);
+          expect(ratio(ring, bg), `focus at ${y} px`).toBeGreaterThanOrEqual(3);
+        }
+      });
     }
   }
 });

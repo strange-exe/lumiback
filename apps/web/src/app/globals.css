@@ -1157,9 +1157,11 @@ dialog.glass-sheet:not(.tour-dialog)::backdrop {
 
 /* The landing header (page.tsx): by default it is not sticky, transparent with on-hero text, and
    scrolls away with the hero, so its text is always on --hero. Where scroll timelines run and
-   motion is allowed, it sticks and, over the first 64 px, turns into the L2 bar with page
-   colours, all together (registered colours animate; no script, for the CSP). The reduced-motion
-   kill switch below never meets a sticky, see-through header. */
+   motion is allowed, it sticks and, at the end of the first 64 px, turns into the L2 bar with
+   page colours, all at once (registered colours; no script, for the CSP). It switches in one
+   step: a linear fade would pass through mid-grey text on a mid-grey bar (about 1:1 at 32 px in
+   the light palettes). The reduced-motion kill switch below never meets a sticky, see-through
+   header. */
 @property --hdr-bg {
   syntax: "<color>";
   inherits: true;
@@ -1221,7 +1223,7 @@ dialog.glass-sheet:not(.tour-dialog)::backdrop {
       top: 0;
       border-bottom: 1px solid transparent;
       animation:
-        site-header-solid linear both,
+        site-header-solid steps(1, end) both,
         site-header-blur steps(1, end) both;
       animation-timeline: scroll(root), scroll(root);
       animation-range:
@@ -1242,7 +1244,8 @@ dialog.glass-sheet:not(.tour-dialog)::backdrop {
   }
 }
 
-/* The blur switches on once, at the end of the 64 px: nothing animates a blurred element. */
+/* The blur switches on with the colours, at the end of the 64 px: nothing animates a blurred
+   element. */
 @keyframes site-header-blur {
   to {
     -webkit-backdrop-filter: blur(16px);
