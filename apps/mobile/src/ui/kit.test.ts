@@ -19,6 +19,7 @@ import {
   LoadingRows,
   Row,
   Section,
+  Segmented,
   StatusChip,
 } from "@/ui/kit";
 import { palettes } from "@/ui/theme";
@@ -96,9 +97,9 @@ describe("role tokens in the kit", () => {
     expect(input.props.cursorColor).toBe(c.focus);
     expect(input.props.selectionHandleColor).toBe(c.focus);
     expect(String(input.props.selectionColor).startsWith(c.focus)).toBe(true);
-    // The box around the input: the field's one View with a 52 dp minimum height.
+    // The box around the input: the field's one View with a 48 dp minimum height.
     const box = (): ReactTestInstance =>
-      root.find((n) => n.type === View && flat(n).minHeight === 52);
+      root.find((n) => n.type === View && flat(n).minHeight === 48);
     expect(flat(box()).borderColor).toBe(c.field);
     act(() => (input.props.onFocus as (e: unknown) => void)({}));
     expect(flat(box()).borderColor).toBe(c.focus);
@@ -248,6 +249,39 @@ describe("button icons", () => {
   });
 });
 
+describe("control heights", () => {
+  it("are 48 dp: buttons, fields and the segmented switch", async () => {
+    let root = await render(createElement(Button, { label: "Sign in", onPress: jest.fn() }));
+    const button = root.find(
+      (n) => n.props.accessibilityLabel === "Sign in" && n.props.style !== undefined,
+    );
+    expect(flat(button).minHeight).toBe(48);
+    act(() => tree?.unmount());
+
+    root = await render(createElement(Field, { label: "Email" }));
+    expect(root.findAll((n) => n.type === View && flat(n).minHeight === 48)).toHaveLength(1);
+    act(() => tree?.unmount());
+
+    root = await render(
+      createElement(Segmented, {
+        label: "Live location",
+        value: "share",
+        onChange: jest.fn(),
+        options: [
+          { value: "share", label: "Share mine" },
+          { value: "follow", label: "Follow someone" },
+        ],
+      }),
+    );
+    const segments = root.findAll(
+      (n) => n.props.accessibilityRole === "tab" && typeof n.props.onPress === "function",
+      { deep: false },
+    );
+    expect(segments).toHaveLength(2);
+    for (const s of segments) expect(flat(s).minHeight).toBe(48);
+  });
+});
+
 describe("button labels at large font sizes", () => {
   it("wrap a long label instead of cutting it off", async () => {
     const label = "Back to Follow someone";
@@ -327,7 +361,7 @@ describe("field errors", () => {
         error: "Enter your full name.",
       }),
     );
-    const box = root.find((n) => n.type === View && flat(n).minHeight === 52);
+    const box = root.find((n) => n.type === View && flat(n).minHeight === 48);
     expect(flat(box).borderColor).toBe(c.danger);
     const message = root.find(
       (n) => n.type === Text && n.props.children === "Enter your full name.",
@@ -360,7 +394,7 @@ describe("field errors", () => {
     const root = await render(
       createElement(Field, { label: "Full name", hint: "As on your ID card." }),
     );
-    const box = root.find((n) => n.type === View && flat(n).minHeight === 52);
+    const box = root.find((n) => n.type === View && flat(n).minHeight === 48);
     expect(flat(box).borderColor).toBe(c.field);
     expect(root.findAllByType(TextInput)[0]!.props.accessibilityHint).toBe("As on your ID card.");
   });

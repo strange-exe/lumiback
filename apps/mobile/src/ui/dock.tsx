@@ -13,7 +13,7 @@ import { Glass, sceneTarget } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
 import { Press } from "@/ui/kit";
 import { useLoop } from "@/ui/motion";
-import { dock, fonts, useColors } from "@/ui/theme";
+import { dock, dockLabel, fonts, useColors } from "@/ui/theme";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
 /** The props a custom tab bar receives, taken from Tabs itself (the type is not exported). */
@@ -28,15 +28,18 @@ const TABS: Record<string, { label: string; icon: IconName; active: IconName }> 
 };
 const STAFF_TABS = ["today", "profile"];
 
-const ITEM = dock.height - 12;
-/** An idle tab is its icon alone, never narrower than a 44 dp touch target. */
-const TAB = 44;
 /** The dock's distance from the screen edges, and the pill's inner padding. */
 const SIDE = 16;
-const PAD = 6;
-/** Scan with its ring, and the gap the tabs leave for it in the middle of the pill. */
+const PAD = 8;
+/** A tab's height: the pill less its padding (48 in 64). */
+const ITEM = dock.height - PAD * 2;
+/** An idle tab is its icon alone, never narrower than a 48 dp touch target. */
+const TAB = 48;
+/** Scan with its ring, and the gap the tabs leave for it: 8 dp clear each side of the ring. */
 export const SCAN_SIZE = dock.scan + dock.ring * 2;
-export const CENTRE_GAP = SCAN_SIZE + 12;
+export const CENTRE_GAP = SCAN_SIZE + 16;
+/** Scan's touch area reaches this far past the button (64 + 2 x 4 = 72 dp). */
+const SCAN_SLOP = 4;
 /** How far Scan's ring rises above the pill's top edge. */
 const RAISE = dock.rise + dock.ring;
 /** Tab names grow with the font size setting up to this much; the dock has no room beyond it. */
@@ -186,7 +189,7 @@ export function Dock({ state, navigation }: DockProps): ReactNode {
             flexDirection: under ? "column" : "row",
             alignItems: "center",
             justifyContent: "center",
-            gap: under ? 1 : 6,
+            gap: under ? 4 : 8,
             backgroundColor: focused ? c.dockActive : "transparent",
           }}
         >
@@ -197,12 +200,7 @@ export function Dock({ state, navigation }: DockProps): ReactNode {
             // A large font setting on a narrow phone shrinks the name to fit, never cuts it.
             adjustsFontSizeToFit
             minimumFontScale={0.8}
-            style={{
-              fontFamily: focused ? fonts.semibold : fonts.medium,
-              fontSize: under ? 12 : 13,
-              lineHeight: under ? 16 : undefined,
-              color,
-            }}
+            style={[dockLabel, { fontFamily: focused ? fonts.semibold : fonts.medium, color }]}
           >
             {tab.label}
           </Text>
@@ -244,7 +242,8 @@ export function Dock({ state, navigation }: DockProps): ReactNode {
   }
 
   const half = (names: string[]): ReactNode => (
-    <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 2 }}>
+    // No gap between a half's two tabs: on a 320 dp phone they fill it at 48 dp each.
+    <View style={{ flex: 1, flexDirection: "row", alignItems: "center" }}>
       {names.map((name) => item(name, "under"))}
     </View>
   );
@@ -319,6 +318,8 @@ function ScanButton(): ReactNode {
           router.push(params.intent ? { pathname: "/scan", params } : "/scan");
         }}
         accessibilityLabel="Scan at the gate"
+        // Scan is the gate path: its touch area stays larger than the button (72 dp).
+        hitSlop={SCAN_SLOP}
         style={{
           width: SCAN_SIZE,
           height: SCAN_SIZE,

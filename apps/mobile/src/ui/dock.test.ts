@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type TextStyle,
   type ViewStyle,
 } from "react-native";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -166,6 +167,26 @@ describe("Dock (students)", () => {
     expect(tabNodes(gap)).toHaveLength(0);
     expect(CENTRE_GAP).toBeGreaterThanOrEqual(dock.scan + dock.ring * 2 + 8);
     expect(SCAN_SIZE).toBe(dock.scan + dock.ring * 2);
+    // On the 8 dp grid: Scan 64 with its ring, 8 dp clear each side of it.
+    expect(SCAN_SIZE).toBe(64);
+    expect(CENTRE_GAP).toBe(SCAN_SIZE + 16);
+    expect(CENTRE_GAP).toBe(80);
+  });
+
+  it("keeps Scan's touch area at 72 dp: the 64 dp button plus a 4 dp slop all round", async () => {
+    const root = (await render()).root;
+    const slop = one(scans(root)).props.hitSlop as number;
+    expect(slop).toBe(4);
+    expect(SCAN_SIZE + slop * 2).toBe(72);
+    // The slop fits in the room the gap leaves beside the ring, so it never covers a tab.
+    expect((CENTRE_GAP - SCAN_SIZE) / 2).toBeGreaterThanOrEqual(slop);
+  });
+
+  it("keeps the pill 64 tall: 48 dp tabs in 8 dp of padding", async () => {
+    const root = (await render()).root;
+    const list = tablist(root);
+    expect(flat(list)).toMatchObject({ height: dock.height, paddingHorizontal: 8 });
+    for (const tab of tabNodes(root)) expect(flat(tab).height).toBe(dock.height - 16);
   });
 
   it("makes Scan a button outside the tab list, labelled for screen readers", async () => {
@@ -339,13 +360,29 @@ describe("Dock (students)", () => {
     }
   });
 
-  it("keeps every tab at least 44 x 44", async () => {
+  it("keeps every tab at least 48 x 48", async () => {
     const root = (await render({ width: 360 })).root;
     const all = tabNodes(root);
     expect(all).toHaveLength(4);
     for (const tab of all) {
-      expect(flat(tab).minWidth).toBeGreaterThanOrEqual(44);
-      expect(flat(tab).height).toBeGreaterThanOrEqual(44);
+      expect(flat(tab).minWidth).toBeGreaterThanOrEqual(48);
+      expect(flat(tab).height).toBeGreaterThanOrEqual(48);
+    }
+  });
+
+  it("fits two 48 dp tabs each side of Scan on a 320 dp phone", () => {
+    // The pill spans the width less 16 dp each side, less its 8 dp padding and Scan's gap.
+    const half = (320 - 16 * 2 - 8 * 2 - CENTRE_GAP) / 2;
+    expect(half).toBeGreaterThanOrEqual(48 * 2);
+  });
+
+  it("names tabs in the caption size, 13", async () => {
+    for (const role of ["student", "warden"] as const) {
+      const root = (await render({ role })).root;
+      for (const label of root.findAllByType(Text)) {
+        expect(StyleSheet.flatten(label.props.style as TextStyle).fontSize).toBe(13);
+      }
+      act(() => tree?.unmount());
     }
   });
 

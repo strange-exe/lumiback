@@ -479,16 +479,28 @@ export const type = {
 } satisfies Record<string, TextStyle>;
 
 export const radius = { control: 14, card: 20, board: 22, sheet: 24, pill: 999 } as const;
+/**
+ * The spacing step: 4 dp. Spacing sits on an 8 dp grid, so n is one of 0, 2, 4, 6, 8, 10, 12, 16,
+ * 20, 24 or 32. The 4 dp half step (n = 1) is only for gaps inside one control, label and value
+ * stacks, the vertical padding of pills and the gap between a field and its hint.
+ */
 export const space = (n: number): number => n * 4;
-/** Screen edge padding and the gap between sections. */
-export const layout = { gutter: 20, section: 28 } as const;
+/** Screen edge padding (Material's compact margin) and the gap between sections. */
+export const layout = { gutter: 16, section: 32 } as const;
 
 /**
  * The floating dock: its height, how far it floats above the system navigation, and the Scan
  * button in its middle: the accent circle's size, the page-coloured ring around it, and how far
- * the circle's top rises above the dock's top edge.
+ * the circle's top rises above the dock's top edge. Scan with its ring is 64 dp, its touch area
+ * 72 dp (dock.tsx).
  */
-export const dock = { height: 64, lift: 10, scan: 60, ring: 4, rise: 22 } as const;
+export const dock = { height: 64, lift: 8, scan: 56, ring: 4, rise: 24 } as const;
+
+/**
+ * A dock tab's name: the caption size on a tight one-line height, so the icon and its name fit
+ * the 48 dp tab up to the dock's 1.3x font size cap (22 + 4 + 16 x 1.3 = 47 dp).
+ */
+export const dockLabel = { fontSize: type.caption.fontSize, lineHeight: 16 } as const;
 
 /**
  * Room a scrolling page keeps clear at the bottom so its end can scroll above the dock and the

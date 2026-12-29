@@ -32,6 +32,9 @@ import {
   type Colors,
 } from "@/ui/theme";
 
+/** Every control's height (buttons, fields, segments): Material's 48 dp touch target. */
+const CONTROL = 48;
+
 /**
  * Scale-down on press: a physical "push" that springs back with a slight overshoot (native
  * driver; off with reduced motion).
@@ -328,7 +331,7 @@ export function Button({
       accessibilityState={{ busy, disabled }}
       style={[
         {
-          minHeight: 52,
+          minHeight: CONTROL,
           borderRadius: radius.control,
           borderCurve: "continuous",
           borderWidth: 1,
@@ -403,7 +406,7 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
         style={{
           flexDirection: "row",
           alignItems: "center",
-          minHeight: 52,
+          minHeight: CONTROL,
           borderRadius: radius.control,
           borderCurve: "continuous",
           borderWidth: thick ? 2 : 1,
@@ -434,8 +437,9 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
           style={[
             {
               flex: 1,
-              minHeight: 50,
-              paddingVertical: space(3),
+              // Inside the box's 1 or 2 dp border, so the box stays 48 when the border thickens.
+              minHeight: CONTROL - 4,
+              paddingVertical: space(2),
               fontFamily: fonts.regular,
               fontSize: 16,
               color: c.ink,
@@ -709,11 +713,11 @@ export function Segmented<V extends string>({
             onPress={() => !selected && onChange(o.value)}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
-            // 44 tall in the track's 4 dp padding: the touch area takes that padding, 52 dp.
+            // 48 tall in the track's 4 dp padding: the touch area takes that padding, 56 dp.
             hitSlop={{ top: 4, bottom: 4 }}
             style={{
               flex: 1,
-              minHeight: 44,
+              minHeight: CONTROL,
               borderRadius: radius.control - 4,
               borderCurve: "continuous",
               alignItems: "center",

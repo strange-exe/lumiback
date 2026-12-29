@@ -8,8 +8,11 @@ import { setPrefs } from "@/lib/prefs";
 import {
   appearanceSummary,
   DEFAULT_THEME,
+  dock,
   fonts,
+  layout,
   palettes,
+  space,
   themes,
   type,
   useColors,
@@ -339,6 +342,17 @@ describe("the type scale", () => {
     // The eyebrow is the caption at 600: no 12 dp step.
     expect(type.eyebrow).toEqual({ ...type.caption, fontFamily: fonts.semibold });
     expect(type.label).toEqual({ ...type.small, fontFamily: fonts.semibold });
+  });
+});
+
+describe("the 8 dp grid", () => {
+  it("keeps space(n) = 4n and uses the Material compact margin and a 32 dp section gap", () => {
+    expect(space(2)).toBe(8);
+    expect(layout).toEqual({ gutter: 16, section: 32 });
+  });
+
+  it("puts the dock on the grid: a 64 dp pill, 8 dp up, Scan 56 in a 4 dp ring rising 24", () => {
+    expect(dock).toEqual({ height: 64, lift: 8, scan: 56, ring: 4, rise: 24 });
   });
 });
 
