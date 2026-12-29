@@ -88,6 +88,7 @@ import {
   Button,
   Card,
   Clock,
+  ErrorPane,
   Field,
   FormError,
   LoadFailed,
@@ -103,16 +104,6 @@ import { fonts, radius, space, type, useColors } from "@/ui/theme";
 
 function message(e: unknown): string {
   return e instanceof ApiError ? e.detail : "Something went wrong. Try again.";
-}
-
-/** An error on Today's lit page: red words sit on a pane, never on the ambient light. */
-function ErrorPane({ message }: { message: string | null }): ReactNode {
-  if (!message) return null;
-  return (
-    <Card flat style={{ padding: space(4) }}>
-      <FormError message={message} />
-    </Card>
-  );
 }
 
 /** Today's rules: loaded, not set up by the hostel office (campus has none), or not loaded. */

@@ -613,8 +613,22 @@ export function Card({
         style,
       ]}
     >
-      {children}
+      {/* What's inside sits on this card, not on the ambient light. */}
+      <OnAmbient.Provider value={false}>{children}</OnAmbient.Provider>
     </View>
+  );
+}
+
+/**
+ * A form error on its own, on a page with ambient light: red words sit on a pane, never on the
+ * light itself (spec 2.4). Nothing when there's no message.
+ */
+export function ErrorPane({ message }: { message: string | null }): ReactNode {
+  if (!message) return null;
+  return (
+    <Card flat style={{ padding: space(4) }}>
+      <FormError message={message} />
+    </Card>
   );
 }
 
@@ -805,6 +819,8 @@ export function Section({
   radiogroup?: boolean;
 }): ReactNode {
   const c = useColors();
+  // An L1 pane on ambient light (inside a Card it is the plain surface: never glass on glass).
+  const surface = useCardSurface({ flat: true });
   const rows = (Array.isArray(children) ? children : [children]).filter(Boolean);
   return (
     <View style={{ gap: space(2) }}>
@@ -814,14 +830,10 @@ export function Section({
       <View
         accessibilityRole={radiogroup ? "radiogroup" : undefined}
         accessibilityLabel={radiogroup ? title : undefined}
-        style={{
-          backgroundColor: c.surface,
-          borderRadius: radius.card,
-          borderCurve: "continuous",
-          borderWidth: 1,
-          borderColor: c.line,
-          overflow: "hidden",
-        }}
+        style={[
+          surface,
+          { borderRadius: radius.card, borderCurve: "continuous", overflow: "hidden" },
+        ]}
       >
         {rows.map((row, i) => (
           <View key={i} style={i > 0 ? { borderTopWidth: 1, borderTopColor: c.line } : undefined}>
