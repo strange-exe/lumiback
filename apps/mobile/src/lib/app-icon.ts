@@ -32,6 +32,9 @@ export function iconVariant(
  * session with prefs loaded: a switch removes the app's task (screen state is lost), so it must
  * never happen mid sign-in or onboarding, when students leave to read an email code. Asking again
  * for the same variant does nothing natively; this asks only when the variant changes.
+ *
+ * Out of such a session (signed out, or onboarding again), a switch asked for earlier in this
+ * process would still be waiting natively: asking for the icon the phone has now drops it.
  */
 export function useAppIconFollowsTheme(prefsLoaded: boolean, signedIn: boolean): void {
   const { theme, onboarded } = usePrefs();
@@ -39,6 +42,18 @@ export function useAppIconFollowsTheme(prefsLoaded: boolean, signedIn: boolean):
   const variant = iconVariant(theme, scheme);
   const active = launcherIconActive && prefsLoaded && signedIn && onboarded;
   useEffect(() => {
-    if (active) void LauncherIcon.setIcon(variant);
+    if (active) {
+      void LauncherIcon.setIcon(variant);
+      return;
+    }
+    if (!launcherIconActive) return;
+    // An answer that lands after the session came back must not undo the wish made since.
+    let stale = false;
+    void LauncherIcon.getIcon().then((current) => {
+      if (!stale && current) void LauncherIcon.setIcon(current);
+    });
+    return () => {
+      stale = true;
+    };
   }, [active, variant]);
 }

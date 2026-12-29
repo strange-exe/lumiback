@@ -19,9 +19,10 @@ jest.mock("expo-secure-store", () => ({
 // The hook's view of the module: active, with a recorded setIcon. The real module (with expo
 // mocked as above) is still reachable through jest.requireActual.
 const mockSetIcon = jest.fn(async (_variant: string) => true);
+const mockGetIcon = jest.fn(async (): Promise<string | null> => null);
 jest.mock("../../modules/launcher-icon", () => ({
   ...jest.requireActual("../../modules/launcher-icon"),
-  LauncherIcon: { setIcon: (v: string) => mockSetIcon(v), getIcon: async () => null },
+  LauncherIcon: { setIcon: (v: string) => mockSetIcon(v), getIcon: () => mockGetIcon() },
   launcherIconActive: true,
 }));
 
@@ -129,6 +130,7 @@ describe("useAppIconFollowsTheme", () => {
 
   beforeEach(async () => {
     mockSetIcon.mockClear();
+    mockGetIcon.mockReset().mockResolvedValue(null);
     jest.spyOn(RN, "useColorScheme").mockReturnValue("dark");
     await act(async () => setPrefs({ theme: "led", onboarded: false }));
   });
@@ -185,5 +187,25 @@ describe("useAppIconFollowsTheme", () => {
     // The same variant again: the native side sees it is already pending or current.
     await render({ prefsLoaded: true, signedIn: true });
     expect(mockSetIcon.mock.calls).toEqual([["led-dark"], ["led-dark"]]);
+  });
+
+  it("drops a switch still waiting natively when the session ends, by asking for the current icon", async () => {
+    // Picked Dusk, then signed out without leaving the app: the queued switch must not fire
+    // while they are away reading a sign-in code (it would remove the task mid sign-in).
+    mockGetIcon.mockResolvedValue("gate-light");
+    await act(async () => setPrefs({ onboarded: true }));
+    await render({ prefsLoaded: true, signedIn: true });
+    await render({ prefsLoaded: true, signedIn: false });
+    expect(mockSetIcon.mock.calls).toEqual([["led-dark"], ["gate-light"]]);
+  });
+
+  it("never lets a late answer from that check undo a wish made after signing back in", async () => {
+    let answer: (v: string | null) => void = () => undefined;
+    mockGetIcon.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await act(async () => setPrefs({ onboarded: true }));
+    await render({ prefsLoaded: true, signedIn: false });
+    await render({ prefsLoaded: true, signedIn: true });
+    await act(async () => answer("gate-light"));
+    expect(mockSetIcon.mock.calls).toEqual([["led-dark"]]);
   });
 });
