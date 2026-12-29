@@ -396,11 +396,35 @@
   /* Instrument Sans ships 400/500/600 only: "bold" means 600, so nothing is faux-bolded. */
   --font-weight-bold: 600;
 
-  /* 1.25 type scale from 16px */
-  --text-hero: 3.0625rem;
-  --text-hero--line-height: 1;
+  /* The type scale (redesign.md 2.2): Major Third (1.25) from 16 px, rounded to whole px, plus
+     small (14), the one off-ratio step. Every line height is a multiple of 4 apart from the
+     fluid hero (39 px at 429 px wide and below, 61 px from 1057 px). Tailwind's own sizes
+     (text-sm, text-xl...) still generate until Phase 2 has moved every file; then
+     `--text-*: initial` goes here. Until then type-scale.test.ts guards the moved files. */
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.25rem;
+  --text-caption--letter-spacing: 0.01em;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.25rem;
+  --text-small--letter-spacing: 0;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-body--letter-spacing: 0;
+  --text-headline: 1.25rem;
+  --text-headline--line-height: 1.75rem;
+  --text-headline--letter-spacing: -0.01em;
+  --text-subtitle: 1.5625rem;
+  --text-subtitle--line-height: 2rem;
+  --text-subtitle--letter-spacing: -0.015em;
   --text-title: 1.9375rem;
-  --text-title--line-height: 1.15;
+  --text-title--line-height: 2.25rem;
+  --text-title--letter-spacing: -0.02em;
+  --text-display: 2.4375rem;
+  --text-display--line-height: 2.75rem;
+  --text-display--letter-spacing: -0.02em;
+  --text-hero: clamp(2.4375rem, 1.5rem + 3.5vw, 3.8125rem);
+  --text-hero--line-height: 1.05;
+  --text-hero--letter-spacing: -0.022em;
 
   --radius-control: 14px;
   --radius-card: 20px;
@@ -441,10 +465,13 @@ textarea {
   background-color: color-mix(in srgb, var(--focus) 24%, transparent);
 }
 
-/* Display type: semibold and slightly tight, so headings read crisp rather than loud. */
-.font-display {
-  font-weight: 600;
-  letter-spacing: -0.022em;
+/* Display type: semibold and slightly tight, so headings read crisp rather than loud. In the base
+   layer, so a type step's own tracking (text-title, text-headline...) wins over this default. */
+@layer base {
+  .font-display {
+    font-weight: 600;
+    letter-spacing: -0.022em;
+  }
 }
 
 :focus-visible {

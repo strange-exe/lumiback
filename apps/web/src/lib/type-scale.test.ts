@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { classTokens, TOUCHED, utility } from "./class-scan.ts";
+
+/**
+ * The type scale (.claude/specs/redesign.md 2.2, section 6 new test 3): text sizes come from the
+ * eight steps (caption, small, body, headline, subtitle, title, display, hero), each with its own
+ * line height, so touched files use no Tailwind default size, no arbitrary numeric size and no
+ * `leading-*` override. LED figures size from `clamp()` and are exempt by shape.
+ */
+const STEPS = ["caption", "small", "body", "headline", "subtitle", "title", "display", "hero"];
+
+/** Why a class is off the type scale, or null. */
+export function offScale(token: string): string | null {
+  const name = utility(token);
+  if (/^text-(xs|sm|base|lg|xl|[2-9]xl)(\/\S+)?$/.test(name)) {
+    return `${token}: a Tailwind default size, not a step`;
+  }
+  if (/^text-\[\d/.test(name)) return `${token}: an arbitrary size, not a step`;
+  if (/^leading-/.test(name)) return `${token}: steps carry their own line height`;
+  return null;
+}
+
+const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+
+test("globals.css defines each step with its line height and tracking", () => {
+  const want: Record<string, [string, string, string]> = {
+    caption: ["0.8125rem", "1.25rem", "0.01em"],
+    small: ["0.875rem", "1.25rem", "0"],
+    body: ["1rem", "1.5rem", "0"],
+    headline: ["1.25rem", "1.75rem", "-0.01em"],
+    subtitle: ["1.5625rem", "2rem", "-0.015em"],
+    title: ["1.9375rem", "2.25rem", "-0.02em"],
+    display: ["2.4375rem", "2.75rem", "-0.02em"],
+    hero: ["clamp(2.4375rem, 1.5rem + 3.5vw, 3.8125rem)", "1.05", "-0.022em"],
+  };
+  for (const step of STEPS) {
+    const [size, lineHeight, tracking] = want[step];
+    const read = (suffix: string) =>
+      new RegExp(`--text-${step}${suffix}:\\s*([^;]+);`).exec(CSS)?.[1].trim();
+    assert.equal(read(""), size, `${step} size`);
+    assert.equal(read("--line-height"), lineHeight, `${step} line height`);
+    assert.equal(read("--letter-spacing"), tracking, `${step} tracking`);
+  }
+});
+
+test("the checker catches sizes off the scale", () => {
+  for (const token of ["text-sm", "md:text-2xl", "text-[2.6rem]", "leading-relaxed", "text-lg/7"]) {
+    assert.ok(offScale(token), token);
+  }
+  for (const token of [
+    "text-small",
+    "md:text-display",
+    "text-[clamp(4rem,22vw,6rem)]",
+    "text-ink",
+  ]) {
+    assert.equal(offScale(token), null, token);
+  }
+});
+
+test("touched files use the type scale only", () => {
+  const failures = TOUCHED.flatMap((file) => {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    return classTokens(source).flatMap((token) => {
+      const why = offScale(token);
+      return why ? [`${file}: ${why}`] : [];
+    });
+  });
+  assert.deepEqual(failures, []);
+});
