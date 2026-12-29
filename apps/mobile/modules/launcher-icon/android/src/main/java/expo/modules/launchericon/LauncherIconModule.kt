@@ -1,6 +1,7 @@
 package expo.modules.launchericon
 
 import android.app.ActivityManager
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -21,9 +22,10 @@ import java.util.concurrent.Executors
  * Disabling the alias that started our task removes that task from Recents and finishes the
  * activity, so a switch is never made while Lumiback is on screen. setIcon only records the wish;
  * it is applied once the student has left the app (onUserLeaveHint, then still stopped after
- * LEAVE_DELAY_MS), and only while our own activity is on top of our task and none of our
- * foreground services (live location sharing) runs. Every write uses DONT_KILL_APP, or the
- * system would kill the process on the package-changed broadcast.
+ * LEAVE_DELAY_MS), and only while our own activity is on top of our task, none of our
+ * foreground services (live location sharing) runs, and none of our notifications is in the
+ * tray (a tap on one drawn before the switch would name a disabled alias). Every write uses
+ * DONT_KILL_APP, or the system would kill the process on the package-changed broadcast.
  * https://developer.android.com/reference/android/content/pm/PackageManager#DONT_KILL_APP
  *
  * Nothing is persisted: the JS side asks again on every launch.
@@ -41,7 +43,9 @@ class LauncherIconModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("LauncherIcon")
 
-    Function("getIcon") { currentVariant() }
+    // Up to 12 PackageManager binder calls: an AsyncFunction runs them off the JS thread.
+    // https://docs.expo.dev/modules/module-api/#asyncfunction
+    AsyncFunction("getIcon") { currentVariant() }
 
     AsyncFunction("setIcon") { variant: String ->
       if (variant !in ALIASES) return@AsyncFunction false
@@ -73,8 +77,13 @@ class LauncherIconModule : Module() {
 
   private fun context(): Context? = appContext.reactContext
 
+  /**
+   * The package part is the applicationId (ctx.packageName); the class name is the manifest's
+   * relative ".AppIconX", which resolves against the namespace, not the applicationId. They are
+   * the same today, but an applicationIdSuffix or flavor would split them.
+   */
   private fun component(ctx: Context, variant: String): ComponentName =
-    ComponentName(ctx.packageName, "${ctx.packageName}.${ALIASES.getValue(variant)}")
+    ComponentName(ctx.packageName, "$NAMESPACE.${ALIASES.getValue(variant)}")
 
   /** Main thread: the activity has stayed out of sight since the leave, so try the switch. */
   private fun applyIfLeft() {
@@ -98,6 +107,7 @@ class LauncherIconModule : Module() {
       val am = ctx.getSystemService(ActivityManager::class.java) ?: return
       if (ownForegroundServiceRunning(ctx, am)) return // keep pending: live sharing (spec 7.2)
       if (!ownActivityOnTop(ctx, am, task)) return // keep pending: another app in our task
+      if (trayHasOurNotifications(ctx)) return // keep pending: their taps name the old alias
       val pm = ctx.packageManager
       if (currentVariant() == v) {
         clearPending(v)
@@ -179,6 +189,20 @@ class LauncherIconModule : Module() {
     return false
   }
 
+  /**
+   * A push that arrives while Lumiback is in the background or closed is drawn by Firebase, which
+   * builds its tap intent from getLaunchIntentForPackage() at that moment: an explicit intent for
+   * the alias enabled then. Once that alias is disabled the system will not start it, so the tap
+   * does nothing. Wait until the tray holds none of our notifications (any of them, to keep it
+   * simple); the next leave tries again.
+   * https://firebase.google.com/docs/cloud-messaging/android/receive-messages
+   * https://developer.android.com/reference/android/app/NotificationManager#getActiveNotifications()
+   */
+  private fun trayHasOurNotifications(ctx: Context): Boolean {
+    val nm = ctx.getSystemService(NotificationManager::class.java) ?: return true
+    return nm.activeNotifications.isNotEmpty() // only the calling app's own notifications
+  }
+
   private fun isOn(pm: PackageManager, cn: ComponentName): Boolean =
     when (pm.getComponentEnabledSetting(cn)) {
       PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
@@ -209,6 +233,12 @@ class LauncherIconModule : Module() {
 
     /** After a leave, how long the activity must stay stopped before the switch (spec Q12). */
     private const val LEAVE_DELAY_MS = 6_000L
+
+    /**
+     * The manifest namespace that the aliases' relative names resolve against: app.json
+     * android.package, which Expo prebuild writes as the namespace (native-config.test.ts checks).
+     */
+    private const val NAMESPACE = "codes.abhinesh.lumiback"
 
     /** Variant id to alias class name: the same six as plugins/with-app-icon.js, permanent. */
     private val ALIASES =

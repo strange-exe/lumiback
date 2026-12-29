@@ -18,7 +18,7 @@ type Plugin = string | [string, Record<string, unknown>];
 const expo = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo as {
   backgroundColor: string;
   icon: string;
-  android: { adaptiveIcon: Record<string, string> };
+  android: { package: string; adaptiveIcon: Record<string, string> };
   plugins: Plugin[];
 };
 const plugin = (name: string): Plugin | undefined =>
@@ -230,6 +230,46 @@ describe("launcher icons", () => {
     for (const v of VARIANTS) expect(kt).toContain(`"${v.id}" to "${v.alias.slice(1)}"`);
     expect(kt).toContain("DONT_KILL_APP");
     expect(kt).toContain("appTasks");
+  });
+
+  describe("LauncherIconModule.kt", () => {
+    const kt = readFileSync(
+      join(
+        root,
+        "modules/launcher-icon/android/src/main/java/expo/modules/launchericon/LauncherIconModule.kt",
+      ),
+      "utf8",
+    );
+    /** The body of a Kotlin function, up to the next member at the same indent. */
+    const body = (name: string): string => {
+      const start = kt.indexOf(`private fun ${name}(`);
+      expect(start).toBeGreaterThan(-1);
+      const end = kt.indexOf("\n  private fun ", start + 1);
+      return kt.slice(start, end === -1 ? undefined : end);
+    };
+
+    it("keeps the switch pending while our notifications are in the tray", () => {
+      // Firebase draws a backgrounded push with an explicit intent for the alias enabled then;
+      // after a switch that alias is disabled and the tap does nothing.
+      expect(body("trayHasOurNotifications")).toContain("activeNotifications.isNotEmpty()");
+      const apply = body("apply");
+      const guard = apply.indexOf("if (trayHasOurNotifications(ctx)) return");
+      expect(guard).toBeGreaterThan(-1);
+      // Before any write, and the early return leaves `pending` alone.
+      expect(guard).toBeLessThan(apply.indexOf("setComponentEnabledSetting"));
+      expect(guard).toBeLessThan(apply.indexOf("clearPending"));
+    });
+
+    it("names the aliases by the manifest namespace, which is app.json's package", () => {
+      // Relative ".AppIconX" names resolve against the namespace, not the applicationId.
+      expect(kt).toContain(`private const val NAMESPACE = "${expo.android.package}"`);
+      expect(body("component")).toContain('"$NAMESPACE.${ALIASES.getValue(variant)}"');
+    });
+
+    it("reads the current icon off the JS thread", () => {
+      expect(kt).toContain('AsyncFunction("getIcon")');
+      expect(kt).not.toMatch(/^\s*Function\("getIcon"\)/m);
+    });
   });
 
   it("puts the natively shipped art, and only that, in the runtime fingerprint", () => {

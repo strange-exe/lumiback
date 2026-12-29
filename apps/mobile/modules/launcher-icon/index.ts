@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 /** What the Kotlin module (LauncherIconModule.kt) exposes. */
 export interface NativeLauncherIcon {
   setIcon(variant: string): Promise<boolean>;
-  getIcon(): string | null;
+  getIcon(): Promise<string | null>;
 }
 
 export interface LauncherIconApi {
@@ -13,14 +13,17 @@ export interface LauncherIconApi {
    * unknown variant, or no native module (web, jest, a binary older than build 7). Never rejects.
    */
   setIcon(variant: string): Promise<boolean>;
-  /** The variant whose launcher entry is enabled now, or null (no module, or not exactly one). */
-  getIcon(): string | null;
+  /**
+   * The variant whose launcher entry is enabled now, or null (no module, or not exactly one).
+   * Asynchronous because it reads PackageManager over binder, off the JS thread. Never rejects.
+   */
+  getIcon(): Promise<string | null>;
 }
 
 /** The stand-in without a native module: asks for nothing, knows nothing. */
 export const plainLauncherIcon: LauncherIconApi = {
   setIcon: () => Promise.resolve(false),
-  getIcon: () => null,
+  getIcon: () => Promise.resolve(null),
 };
 
 /**
@@ -38,9 +41,9 @@ export function pickLauncherIcon(os: string, native: NativeLauncherIcon | null):
         return false;
       }
     },
-    getIcon: () => {
+    getIcon: async () => {
       try {
-        const icon = native.getIcon();
+        const icon = await native.getIcon();
         return typeof icon === "string" ? icon : null;
       } catch {
         return null;
