@@ -6,7 +6,14 @@ import { join } from "path";
  * new tests 2 and 3). During the rollout these run over the files already moved to the grid;
  * once every screen is, they run over all of src.
  */
-const TOUCHED = ["ui/backdrop.tsx", "ui/dock.tsx", "ui/glass.tsx", "ui/surfaces.ts"];
+const TOUCHED = [
+  "app/(auth)/sign-in.tsx",
+  "screens/sign-in-hero.tsx",
+  "ui/backdrop.tsx",
+  "ui/dock.tsx",
+  "ui/glass.tsx",
+  "ui/surfaces.ts",
+];
 
 /** space(n) steps on the grid: 0 to 128 dp. n = 1 (4 dp) is the half step for small gaps. */
 const STEPS = new Set([0, 1, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32]);

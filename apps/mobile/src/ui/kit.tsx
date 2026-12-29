@@ -104,6 +104,7 @@ export function Screen({
   scan = false,
   ambient = false,
   onViewport,
+  onScrollY,
 }: {
   children: ReactNode;
   edges?: ("top" | "bottom")[];
@@ -118,6 +119,8 @@ export function Screen({
   /** What part of the page is in view (scroll offset and visible height), as it changes:
    * for content that counts as read once it's on screen (the hostel board card). */
   onViewport?: (view: Viewport) => void;
+  /** The scroll offset, every frame it changes (sign-in's status bar over its hero band). */
+  onScrollY?: (y: number) => void;
 }): ReactNode {
   const c = useColors();
   const clearance = useDockClearance();
@@ -153,14 +156,15 @@ export function Screen({
               : undefined
           }
           onScroll={
-            onViewport
+            onViewport || onScrollY
               ? (e) => {
                   view.current.scrollY = e.nativeEvent.contentOffset.y;
-                  onViewport({ ...view.current });
+                  onViewport?.({ ...view.current });
+                  onScrollY?.(view.current.scrollY);
                 }
               : undefined
           }
-          scrollEventThrottle={onViewport ? 100 : undefined}
+          scrollEventThrottle={onScrollY ? 16 : onViewport ? 100 : undefined}
         >
           <OnAmbient.Provider value={ambient}>{children}</OnAmbient.Provider>
         </ScrollView>
