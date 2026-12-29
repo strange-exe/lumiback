@@ -1321,19 +1321,28 @@ dialog.glass-sheet:not(.tour-dialog)::backdrop {
   }
 }
 
-/* With less transparency, Solid surfaces or forced colours, no fade: a solid 2px rule marks
-   each end that hides tabs instead (min() turns the fade's 0 or 2rem into 0 or 2px). */
+/* With less transparency, more contrast, Solid surfaces or forced colours, no fade: a solid 2px
+   rule marks each end that hides tabs instead (min() turns the fade's 0 or 2rem into 0 or 2px).
+   It is --field, the control-edge colour (at least 3:1 on --page in every theme; --line is a
+   divider at about 1.2:1 and would not read as a cue). */
 @media (width < 40rem) and (prefers-reduced-transparency: reduce) {
   .tab-strip {
     mask-image: none;
-    border-inline: solid var(--line);
+    border-inline: solid var(--field);
+    border-inline-width: min(var(--fade-start), 2px) min(var(--fade-end), 2px);
+  }
+}
+@media (width < 40rem) and (prefers-contrast: more) {
+  .tab-strip {
+    mask-image: none;
+    border-inline: solid var(--field);
     border-inline-width: min(var(--fade-start), 2px) min(var(--fade-end), 2px);
   }
 }
 @media (width < 40rem) {
   [data-solid] .tab-strip {
     mask-image: none;
-    border-inline: solid var(--line);
+    border-inline: solid var(--field);
     border-inline-width: min(var(--fade-start), 2px) min(var(--fade-end), 2px);
   }
 }

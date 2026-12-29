@@ -205,22 +205,32 @@ test("the office's phone tab row shows it scrolls, with or without transparency"
   assert.match(base.body, /scroll-snap-type:\s*x proximity/);
   const [snap] = find(".tab-strip > li", "width < 40rem");
   assert.match(snap?.body ?? "", /scroll-snap-align:\s*center/);
-  // No fade where the system asks for less transparency, under Solid surfaces or forced
-  // colours: a solid rule at each end that hides tabs takes its place.
+  // No fade where the system asks for less transparency or more contrast, under Solid surfaces
+  // or forced colours: a solid rule at each end that hides tabs takes its place, in a colour
+  // that reads as a cue (--field, 3:1 on --page: theme-css.test.ts), not the --line divider.
   const plain = [
     ...find(".tab-strip", "prefers-reduced-transparency: reduce"),
-    ...find(".tab-strip", "forced-colors: active"),
+    ...find(".tab-strip", "prefers-contrast: more"),
     ...ALL.filter((r) => r.selectors.includes("[data-solid] .tab-strip")),
   ];
+  const forced = find(".tab-strip", "forced-colors: active");
   assert.equal(plain.length, 3);
-  for (const r of plain) {
+  assert.equal(forced.length, 1);
+  for (const r of [...plain, ...forced]) {
     assert.match(r.body, /mask-image:\s*none/, r.at.join() || r.selectors.join());
     assert.match(
       r.body,
       /border-inline-width:\s*min\(var\(--fade-start\), 2px\) min\(var\(--fade-end\), 2px\)/,
     );
   }
-  assert.match(plain[1]!.body, /border-inline:\s*solid CanvasText/);
+  for (const r of plain) {
+    assert.match(
+      r.body,
+      /border-inline:\s*solid var\(--field\)/,
+      r.at.join() || r.selectors.join(),
+    );
+  }
+  assert.match(forced[0]!.body, /border-inline:\s*solid CanvasText/);
 });
 
 test("the office's section tabs are 48 px targets and use the tab row's fade", () => {
@@ -232,6 +242,12 @@ test("the office's section tabs are 48 px targets and use the tab row's fade", (
   assert.match(nav, /const FADE = "32px";/);
   assert.match(nav, /className=\{`flex min-h-12 items-center gap-1\.5 whitespace-nowrap/);
   assert.doesNotMatch(nav, /min-h-11/);
+  // A keyboard reveal centres the tab, a snap point: in Chromium a reveal that stopped just
+  // 48 px clear snapped back and left a tab under the far fade (static copy, 2026-12-29).
+  assert.match(
+    nav,
+    /ul\.scrollLeft = Math\.max\(0, link\.offsetLeft - \(ul\.clientWidth - link\.offsetWidth\) \/ 2\)/,
+  );
 });
 
 test("fallbacks come before the print block, which stays last", () => {

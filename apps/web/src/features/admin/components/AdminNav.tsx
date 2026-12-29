@@ -128,8 +128,12 @@ export function AdminNav({
     const reveal = (): void => {
       const start = link.offsetLeft - room;
       const end = link.offsetLeft + link.offsetWidth + room;
-      if (start < ul.scrollLeft) ul.scrollLeft = Math.max(0, start);
-      else if (end > ul.scrollLeft + ul.clientWidth) ul.scrollLeft = end - ul.clientWidth;
+      // Centred, not just clear by `room`: the row snaps tabs centred (globals.css), and in
+      // Chromium a scroll that stops between snap points snaps back, which could leave the tab
+      // under the far fade again.
+      if (start < ul.scrollLeft || end > ul.scrollLeft + ul.clientWidth) {
+        ul.scrollLeft = Math.max(0, link.offsetLeft - (ul.clientWidth - link.offsetWidth) / 2);
+      }
       // At once, not on the scroll event a frame later: until then the old fade would still
       // cover the end the row just moved to, dimming the ring (seen on CI, 2026-11-26).
       setFades(ul);

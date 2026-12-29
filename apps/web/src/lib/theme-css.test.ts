@@ -108,6 +108,8 @@ const PAIRS: [string, string, number][] = [
   ["--danger", "--surface", 4.5],
   ["--good", "--surface", 4.5],
   ["--field", "--surface", 3],
+  // The office tab row's end rule without its fade (globals.css .tab-strip).
+  ["--field", "--page", 3],
   ["--focus", "--page", 3],
   ["--focus", "--surface", 3],
   ["--on-hero", "--hero", 4.5],
