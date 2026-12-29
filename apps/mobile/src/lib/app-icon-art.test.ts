@@ -32,8 +32,8 @@ describe("icon files", () => {
   });
 
   it("match the generator byte for byte (edit build.js, then run it)", () => {
+    // Includes the website's favicon, apps/web/src/app/icon.svg.
     for (const [rel, text] of Object.entries(svgSources())) {
-      if (rel.startsWith("apps/web/")) continue; // the favicon ships with the website
       expect([rel, readFileSync(join(ROOT, rel), "utf8")]).toEqual([rel, text]);
     }
   });
