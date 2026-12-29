@@ -9,7 +9,13 @@
    secondary or quiet buttons (text-accent resolves to it); --out-text / --out-soft mean "out" and
    nothing else; --focus is the focus ring, caret, selection and focused input border; --board is
    the LED board (light by day), --hero a dark panel; --accent-glow, --clay-shadow and --tint are
-   for illustrations and shadows only. Decorative glows show only in LED night (see below). */
+   for illustrations and shadows only.
+   Redesign (.claude/specs/redesign.md, 2026-12-29): static ambient light now shows in every theme
+   (--ambient-a, --ambient-b, and --hero-ambient on the hero), and surfaces come in glass layers
+   (--glass-pane L1, --glass-bar L2 and L3, --glass-edge their top highlight). The hero's links,
+   focus and hover use --hero-focus, --hero-hover and --hero-edge. Each is precomputed hex: its
+   source token plus an alpha byte, which theme-css.test.ts pins. LED night keeps its animated
+   extras (the breathing stage glow, the scan band, the main button's glow) to itself. */
 :root,
 [data-theme="gate"] {
   --page: #f3f0e8;
@@ -53,6 +59,15 @@
   --accent-glow: #5fe0cf;
   --clay-shadow: #d8d2c5;
   --tint: 20, 28, 34;
+  --ambient-a: #5fe0cf29;
+  --ambient-b: #c8f1f329;
+  --hero-ambient: #5fe0cf3d;
+  --hero-focus: #5fe0cf;
+  --hero-hover: #edf3f11f;
+  --hero-edge: #edf3f18c;
+  --glass-pane: #fbfaf6b8;
+  --glass-bar: #fbfaf6e6;
+  --glass-edge: #ffffff8c;
   color-scheme: light;
 }
 
@@ -98,6 +113,15 @@
   --accent-glow: #ffb08a;
   --clay-shadow: #c6c6cc;
   --tint: 17, 17, 19;
+  --ambient-a: #ffb08a29;
+  --ambient-b: #fde6db29;
+  --hero-ambient: #ff6a2b3d;
+  --hero-focus: #ff6a2b;
+  --hero-hover: #f2f2f31f;
+  --hero-edge: #f2f2f38c;
+  --glass-pane: #ffffffb8;
+  --glass-bar: #ffffffe6;
+  --glass-edge: #ffffff8c;
   color-scheme: light;
 }
 
@@ -143,6 +167,15 @@
   --accent-glow: #ca94d6;
   --clay-shadow: #dbd5c9;
   --tint: 27, 27, 37;
+  --ambient-a: #ca94d629;
+  --ambient-b: #dee1ee29;
+  --hero-ambient: #ca94d63d;
+  --hero-focus: #ca94d6;
+  --hero-hover: #efeef51f;
+  --hero-edge: #efeef58c;
+  --glass-pane: #fcfbf8b8;
+  --glass-bar: #fcfbf8e6;
+  --glass-edge: #ffffff8c;
   color-scheme: light;
 }
 
@@ -192,6 +225,15 @@
     --accent-glow: #4fe3cf;
     --clay-shadow: #090e10;
     --tint: 0, 0, 0;
+    --ambient-a: #4fe3cf24;
+    --ambient-b: #4fe3cf14;
+    --hero-ambient: #4fe3cf3d;
+    --hero-focus: #4fe3cf;
+    --hero-hover: #e6f1ee1f;
+    --hero-edge: #e6f1ee8c;
+    --glass-pane: #10171ab8;
+    --glass-bar: #10171af5;
+    --glass-edge: #ffffff14;
     color-scheme: dark;
   }
 
@@ -237,6 +279,15 @@
     --accent-glow: #ff9a6b;
     --clay-shadow: #050506;
     --tint: 0, 0, 0;
+    --ambient-a: #ff9a6b24;
+    --ambient-b: #ff6a2b14;
+    --hero-ambient: #ff6a2b3d;
+    --hero-focus: #ff6a2b;
+    --hero-hover: #f2f2f31f;
+    --hero-edge: #f2f2f38c;
+    --glass-pane: #141518b8;
+    --glass-bar: #141518f5;
+    --glass-edge: #ffffff14;
     color-scheme: dark;
   }
 
@@ -282,6 +333,15 @@
     --accent-glow: #ca94d6;
     --clay-shadow: #0e0f16;
     --tint: 0, 0, 0;
+    --ambient-a: #ca94d624;
+    --ambient-b: #a9b5ff14;
+    --hero-ambient: #ca94d63d;
+    --hero-focus: #ca94d6;
+    --hero-hover: #efeef51f;
+    --hero-edge: #efeef58c;
+    --glass-pane: #171822b8;
+    --glass-bar: #171822f5;
+    --glass-edge: #ffffff14;
     color-scheme: dark;
   }
 }
@@ -424,8 +484,9 @@ h1[tabindex="-1"]:focus {
     var(--shadow);
 }
 
-/* Decorative glows are LED night's alone (owner's pick, 2026-11-25): the other themes keep their
-   boards calm. Everything functional (the colon's blink, the light-up, the ticker) stays. */
+/* Accent glows on the board are LED night's alone (owner's pick, 2026-11-25; ambient light behind
+   content is in every theme since 2026-12-29): the other themes keep their boards calm.
+   Everything functional (the colon's blink, the light-up, the ticker) stays. */
 [data-theme="led"] .led-board {
   box-shadow:
     inset 0 0 0 1px var(--board-line),
