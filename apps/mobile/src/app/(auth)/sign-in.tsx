@@ -1,4 +1,4 @@
-import { Link, router, useLocalSearchParams } from "expo-router";
+import { Link, router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, type TextInput, View } from "react-native";
@@ -27,6 +27,9 @@ export default function SignIn(): ReactNode {
   const passwordRef = useRef<TextInput>(null);
   // The status bar's icons: light while the hero band is under them, then the mode's own.
   const dark = useIsDark();
+  // Sign-in stays mounted under the screens pushed over it, and React Native keeps the latest
+  // mounted bar's style: set it only while sign-in is the screen on show.
+  const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const [bandHeight, setBandHeight] = useState(0);
   const [pastBand, setPastBand] = useState(false);
@@ -66,7 +69,7 @@ export default function SignIn(): ReactNode {
   return (
     <Screen edges={["bottom"]} ambient onScrollY={onScrollY}>
       {/* Light icons over the hero band; the mode's own once the band has scrolled away. */}
-      <StatusBar style={pastBand ? (dark ? "light" : "dark") : "light"} />
+      {focused ? <StatusBar style={pastBand ? (dark ? "light" : "dark") : "light"} /> : null}
       <SignInHero onLayout={(e) => setBandHeight(e.nativeEvent.layout.height)} />
       <View style={{ flex: 1, gap: space(4) }}>
         <T tone="muted">Sign in with your university email.</T>

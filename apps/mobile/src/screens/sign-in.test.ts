@@ -22,12 +22,14 @@ jest.mock("expo-secure-store", () => ({
   setItemAsync: jest.fn(async () => undefined),
 }));
 let mockParams: Record<string, string | string[]> = {};
+let mockFocused = true;
 jest.mock("expo-router", () => {
   const { createElement: h } = jest.requireActual("react");
   const { Text: RNText } = jest.requireActual("react-native");
   return {
     router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
     useLocalSearchParams: () => mockParams,
+    useIsFocused: () => mockFocused,
     // With asChild the child is the touch target, so it renders as itself.
     Link: ({ children, asChild }: { children: ReactNode; asChild?: boolean }) =>
       asChild ? children : h(RNText, null, children),
@@ -307,6 +309,18 @@ describe("the sign-in hero band", () => {
     expect(bar()).toBe("dark");
     act(() => scroll(10));
     expect(bar()).toBe("light");
+  });
+
+  it("sets no status bar while a screen is pushed over it, so that screen's icons stay readable", async () => {
+    // React Native keeps the latest mounted bar's style, and sign-in stays mounted under
+    // Forgot password, Register and Verify, which set none of their own.
+    mockFocused = false;
+    try {
+      const tree = await render();
+      expect(tree.root.findAllByType(StatusBar)).toHaveLength(0);
+    } finally {
+      mockFocused = true;
+    }
   });
 });
 
