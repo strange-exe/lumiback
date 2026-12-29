@@ -52,6 +52,14 @@ jest.mock("expo-blur", () => {
   };
 });
 
+// The phone's memory, in bytes (expo-device reads it once at start).
+let mockTotalMemory: number | null = 8 * 2 ** 30;
+jest.mock("expo-device", () => ({
+  get totalMemory() {
+    return mockTotalMemory;
+  },
+}));
+
 const ROUTES = ["today", "live", "history", "profile"].map((name) => ({
   key: `${name}-key`,
   name,
@@ -74,6 +82,7 @@ async function render({
   width = 412,
   fontScale = 1,
   reduceTransparency = false,
+  highContrast = false,
   routes = ROUTES,
 }: {
   index?: number;
@@ -81,12 +90,14 @@ async function render({
   width?: number;
   fontScale?: number;
   reduceTransparency?: boolean;
+  highContrast?: boolean;
   routes?: typeof ROUTES;
 } = {}): Promise<ReactTestRenderer> {
   (useAuth as jest.Mock).mockReturnValue({ user: { role } });
   jest
     .spyOn(AccessibilityInfo, "isReduceTransparencyEnabled")
     .mockResolvedValue(reduceTransparency);
+  jest.spyOn(AccessibilityInfo, "isHighTextContrastEnabled").mockResolvedValue(highContrast);
   const window = { width, height: 915, scale: 2.625, fontScale };
   Dimensions.set({ window, screen: window });
   await act(async () => {
@@ -453,6 +464,64 @@ describe("Dock glass", () => {
   it("is glass for staff too", async () => {
     const root = (await render({ role: "warden" })).root;
     expect(blurs(root)).toHaveLength(1);
+  });
+
+  /** The pill's own fills (not Scan's line, drawn in the same ink as the dock). */
+  const pillFills = (root: ReactTestInstance, colour: string): ReactTestInstance[] => {
+    const inScan = new Set(scans(root).flatMap((s) => s.findAll(() => true)));
+    return root.findAll(
+      (n) => n.type === View && !inScan.has(n) && flat(n).backgroundColor === colour,
+    );
+  };
+
+  it("is the opaque dock colour, with no blur, under Android's High contrast text", async () => {
+    const root = (await render({ highContrast: true })).root;
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const c = colours();
+    expect(blurs(root)).toHaveLength(0);
+    expect(pillFills(root, c.dock)).toHaveLength(1);
+    expect(pillFills(root, c.dockGlass)).toHaveLength(0);
+  });
+
+  it("is the same with the Solid surfaces switch on", async () => {
+    await act(async () => setPrefs({ solidSurfaces: true }));
+    try {
+      const root = (await render()).root;
+      const c = colours();
+      expect(blurs(root)).toHaveLength(0);
+      expect(pillFills(root, c.dock)).toHaveLength(1);
+    } finally {
+      await act(async () => setPrefs({ solidSurfaces: false }));
+    }
+  });
+
+  it("skips the blur on phones under 3 GB, keeping the 90% glass fill", async () => {
+    mockTotalMemory = 2 * 2 ** 30;
+    try {
+      const root = (await render()).root;
+      const c = colours();
+      expect(blurs(root)).toHaveLength(0);
+      expect(pillFills(root, c.dockGlass)).toHaveLength(1);
+    } finally {
+      mockTotalMemory = 8 * 2 ** 30;
+    }
+  });
+
+  it("is the app's only blur: no other source file draws a BlurView", () => {
+    const { readdirSync, readFileSync, statSync } = jest.requireActual<typeof import("fs")>("fs");
+    const { join } = jest.requireActual<typeof import("path")>("path");
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) return walk(path);
+        return /\.tsx$/.test(name) ? [path] : [];
+      });
+    const users = walk(join(__dirname, ".."))
+      .filter((path) => /<BlurView\b/.test(readFileSync(path, "utf8")))
+      .map((path) => path.slice(path.lastIndexOf("src")));
+    expect(users).toEqual(["src/ui/glass.tsx"]);
   });
 });
 
