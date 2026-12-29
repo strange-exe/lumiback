@@ -217,6 +217,9 @@ describe("launcher icons", () => {
       const png = pngHeader(join(root, "assets", f));
       expect([f, png.width, png.height]).toEqual([f, 1024, 1024]);
     }
+    // Expo makes the API 24-25 ic_launcher from icon.png as it is: it keeps an alpha channel for
+    // the rounded corners the aliases' legacy icons have (render.js).
+    expect(pngHeader(join(root, "assets/icon.png")).colourType).toBe(RGBA);
   });
 
   it("switches natively with the same aliases, without killing the app", () => {

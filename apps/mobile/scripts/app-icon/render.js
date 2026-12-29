@@ -63,7 +63,9 @@ function jobs() {
     job(path.join(expo, "foreground.png"), `${def}/foreground.svg`, FULL, 1024, "square", true),
     job(path.join(expo, "background.png"), `${def}/background.svg`, FULL, 1024, "square", false),
     job(path.join(expo, "monochrome.png"), "monochrome.svg", FULL, 1024, "square", true),
-    job(path.join(assets, "icon.png"), `${def}.svg`, SHOWN, 1024, "square", false),
+    // Expo makes the API 24-25 ic_launcher (also App info's icon there) from this, as is: the
+    // same 10% corners as the aliases' legacy icons, so both look alike.
+    job(path.join(assets, "icon.png"), `${def}.svg`, SHOWN, 1024, "10%", true),
     job(
       path.join(assets, "splash-icon.png"),
       "gate-light/foreground.svg",
