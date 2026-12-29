@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { AmbientRegion } from "@/components/ui/AmbientRegion";
 import { SignOutButton } from "@/features/auth/components/SignOutButton";
 import { ViewAsBanner } from "@/features/developer/components/ViewAsBanner";
 import { StudentNavLink } from "@/features/nav/components/StudentNavLink";
@@ -26,51 +27,53 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
   return (
     <>
       {viewingAs ? <ViewAsBanner role={viewingAs} /> : null}
-      <div className="mx-auto flex min-h-dvh max-w-xl flex-col px-5">
-        {/* Wraps: a staff account's fourth link (its office) doesn't fit beside the name at 320 px. */}
-        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-4">
-          <Link href="/home" className="font-display text-xl text-accent">
-            Lumiback
-          </Link>
-          <nav aria-label="Main" className="flex flex-wrap items-center text-sm">
-            {[
-              ...NAV,
-              ...(user.role !== "student"
-                ? [{ href: "/admin", label: ROLE_LABEL[user.role] }]
-                : []),
-            ].map((item) => (
-              <StudentNavLink
-                key={item.href}
-                href={item.href}
-                tour={item.tour}
-                className="flex min-h-11 items-center rounded-control px-3 font-bold text-ink hover:bg-accent-soft"
-              >
-                {item.label}
-              </StudentNavLink>
-            ))}
-          </nav>
-        </header>
-        <main className="flex-1 pb-12 pt-2">{children}</main>
-        <footer className="flex flex-col gap-1 border-t border-line py-4 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
-          <span className="min-w-0 truncate">Signed in as {user.name}</span>
-          <div className="-mx-3 flex items-center">
-            {[
-              { href: "/account", label: "Account", tour: "nav-account" },
-              { href: "/privacy", label: "Privacy" },
-            ].map((item) => (
-              <StudentNavLink
-                key={item.href}
-                href={item.href}
-                tour={item.tour}
-                className="flex min-h-11 items-center rounded-control px-3 font-bold text-accent hover:bg-accent-soft"
-              >
-                {item.label}
-              </StudentNavLink>
-            ))}
-            <SignOutButton className="min-h-11 rounded-control px-3 font-bold text-accent hover:bg-accent-soft" />
-          </div>
-        </footer>
-      </div>
+      <AmbientRegion>
+        <div className="mx-auto flex min-h-dvh max-w-xl flex-col px-5">
+          {/* Wraps: a staff account's fourth link (its office) doesn't fit beside the name at 320 px. */}
+          <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-4">
+            <Link href="/home" className="font-display text-xl text-accent">
+              Lumiback
+            </Link>
+            <nav aria-label="Main" className="flex flex-wrap items-center text-sm">
+              {[
+                ...NAV,
+                ...(user.role !== "student"
+                  ? [{ href: "/admin", label: ROLE_LABEL[user.role] }]
+                  : []),
+              ].map((item) => (
+                <StudentNavLink
+                  key={item.href}
+                  href={item.href}
+                  tour={item.tour}
+                  className="flex min-h-11 items-center rounded-control px-3 font-bold text-ink hover:bg-accent-soft"
+                >
+                  {item.label}
+                </StudentNavLink>
+              ))}
+            </nav>
+          </header>
+          <main className="flex-1 pb-12 pt-2">{children}</main>
+          <footer className="flex flex-col gap-1 border-t border-line py-4 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
+            <span className="min-w-0 truncate">Signed in as {user.name}</span>
+            <div className="-mx-3 flex items-center">
+              {[
+                { href: "/account", label: "Account", tour: "nav-account" },
+                { href: "/privacy", label: "Privacy" },
+              ].map((item) => (
+                <StudentNavLink
+                  key={item.href}
+                  href={item.href}
+                  tour={item.tour}
+                  className="flex min-h-11 items-center rounded-control px-3 font-bold text-accent hover:bg-accent-soft"
+                >
+                  {item.label}
+                </StudentNavLink>
+              ))}
+              <SignOutButton className="min-h-11 rounded-control px-3 font-bold text-accent hover:bg-accent-soft" />
+            </div>
+          </footer>
+        </div>
+      </AmbientRegion>
       {/* The student tour; the hostel office has its own in /admin (and none while viewing as). */}
       <Tour
         userId={user.id}

@@ -51,8 +51,8 @@ export default async function Landing(): Promise<ReactNode> {
     <div className="flex min-h-dvh flex-col">
       {/* Over the hero, transparent with on-hero text; it scrolls away with the hero, or sticks
           and turns into the page's bar where scroll timelines run (globals.css .site-header). */}
-      <header className="site-header relative z-20">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+      <header className="site-header relative z-20 h-16">
+        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <span className="font-display text-headline">Lumiback</span>
           <nav aria-label="Account" className="flex items-center gap-1 text-small">
             <Link

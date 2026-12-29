@@ -1332,6 +1332,10 @@ dialog.glass-sheet:not(.tour-dialog)::backdrop {
   .ambient::before {
     content: none;
   }
+  .site-header {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
   .glass-pane,
   .glass-bar,
   .glass-sheet {
