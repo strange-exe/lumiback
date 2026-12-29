@@ -1048,6 +1048,300 @@ body:has(input[data-bulk]:checked) main {
   }
 }
 
+/* ---------- Ambient light and layered glass (redesign.md 2.4 to 2.6, 2026-12-29) ----------
+   Ambient light: two soft, static fields in the theme's accent light, painted on the wrapper's
+   ::before, over the page's dot grid and under content. Only ink, muted, link, accent-text and
+   out-text text and the focus ring sit on it directly (L0); form controls and good, warn or
+   danger text sit on an L1 pane or an opaque surface (e2e/glass.spec.ts checks). Never in the
+   office, the kiosk, the scan screen, dialogs, over a map or on paper. */
+.ambient {
+  position: relative;
+  isolation: isolate;
+}
+
+.ambient::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: min(100%, 45rem);
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 50% at 15% 0%, var(--ambient-a), transparent 70%),
+    radial-gradient(50% 40% at 90% 30%, var(--ambient-b), transparent 70%);
+}
+
+/* The landing hero: the dark --hero field (in every mode) with two hero-accent fields over a dot
+   grid in --hero-line. No photo (owner, 2026-12-29). Its focus ring is --hero-focus: the page's
+   --focus is a dark ink in light themes and would vanish here. */
+.hero-field {
+  background-color: var(--hero);
+  background-image:
+    radial-gradient(55% 60% at 20% 10%, var(--hero-ambient), transparent 70%),
+    radial-gradient(50% 55% at 85% 70%, var(--hero-ambient), transparent 70%),
+    radial-gradient(circle, var(--hero-line) 1.2px, transparent 1.6px);
+  background-size:
+    auto,
+    auto,
+    9px 9px;
+  color: var(--on-hero);
+}
+
+.hero-field :focus-visible {
+  outline-color: var(--hero-focus);
+}
+
+/* The hero's main button: hero-accent with a --hero label (Q13: the theme accent nearly vanishes
+   on the dark hero in Gate and Dusk light). Its secondary is transparent with a --hero-edge
+   border; links are on-hero and always underlined. */
+.hero-field .hero-primary {
+  background-color: var(--hero-accent);
+  color: var(--hero);
+}
+
+.hero-secondary {
+  border: 1px solid var(--hero-edge);
+  color: var(--on-hero);
+}
+
+.hero-secondary:hover,
+.hero-link:hover {
+  background-color: var(--hero-hover);
+}
+
+.hero-link {
+  color: var(--on-hero);
+  text-decoration-line: underline;
+  text-underline-offset: 4px;
+}
+
+/* L1 pane: cards on ambient (student and auth surfaces only). No blur: what is behind is a
+   smooth, known gradient. */
+.glass-pane {
+  background-color: var(--glass-pane);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge),
+    var(--shadow);
+}
+
+/* L2 bar: a sticky or overlapping bar. At most two blurred elements are painted at once (one
+   bar and one dialog backdrop). */
+.glass-bar {
+  background-color: var(--glass-bar);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--line);
+}
+
+/* L3 sheet: dialogs on student and auth surfaces (the office keeps opaque dialogs). The Tour is
+   left out: its spotlight needs a clear backdrop (.tour-dialog::backdrop above). */
+.glass-sheet {
+  background-color: var(--glass-bar);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge),
+    var(--shadow);
+}
+
+dialog.glass-sheet:not(.tour-dialog)::backdrop {
+  background: rgba(var(--tint), 0.55);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+/* The landing header (page.tsx): by default it is not sticky, transparent with on-hero text, and
+   scrolls away with the hero, so its text is always on --hero. Where scroll timelines run and
+   motion is allowed, it sticks and, over the first 64 px, turns into the L2 bar with page
+   colours, all together (registered colours animate; no script, for the CSP). The reduced-motion
+   kill switch below never meets a sticky, see-through header. */
+@property --hdr-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --hdr-fg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --hdr-link {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --hdr-focus {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --hdr-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+.site-header {
+  --hdr-bg: transparent;
+  --hdr-fg: var(--on-hero);
+  --hdr-link: var(--on-hero);
+  --hdr-focus: var(--hero-focus);
+  --hdr-hover: var(--hero-hover);
+  /* What it turns into once stuck: the L2 bar, or --surface when surfaces are solid. */
+  --hdr-solid: var(--glass-bar);
+  background-color: var(--hdr-bg);
+  color: var(--hdr-fg);
+}
+
+.site-header a {
+  color: var(--hdr-link);
+}
+
+.site-header a:hover {
+  background-color: var(--hdr-hover);
+}
+
+.site-header :focus-visible {
+  outline-color: var(--hdr-focus);
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    html:has(.site-header) {
+      scroll-padding-top: 4rem;
+    }
+
+    .site-header {
+      position: sticky;
+      top: 0;
+      border-bottom: 1px solid transparent;
+      animation:
+        site-header-solid linear both,
+        site-header-blur steps(1, end) both;
+      animation-timeline: scroll(root), scroll(root);
+      animation-range:
+        0 4rem,
+        0 4rem;
+    }
+  }
+}
+
+@keyframes site-header-solid {
+  to {
+    --hdr-bg: var(--hdr-solid);
+    --hdr-fg: var(--ink);
+    --hdr-link: var(--link);
+    --hdr-focus: var(--focus);
+    --hdr-hover: var(--accent-soft);
+    border-bottom-color: var(--line);
+  }
+}
+
+/* The blur switches on once, at the end of the 64 px: nothing animates a blurred element. */
+@keyframes site-header-blur {
+  to {
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
+}
+
+/* No backdrop-filter: bars and sheets are opaque (their fill alone would be see-through). */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-bar,
+  .glass-sheet {
+    background-color: var(--surface);
+  }
+  .site-header {
+    --hdr-solid: var(--surface);
+  }
+}
+
+/* Less transparency, asked for by the system or by Solid surfaces on Account (<html data-solid>,
+   from a cookie): every layer is solid. Ambient light stays; it is light, not a see-through
+   layer. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass-pane,
+  .glass-bar,
+  .glass-sheet {
+    background-color: var(--surface);
+  }
+  .glass-bar,
+  dialog.glass-sheet:not(.tour-dialog)::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  /* !important: the stuck header's blur comes from an animation, which beats normal rules. */
+  .site-header {
+    --hdr-solid: var(--surface);
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+[data-solid] .site-header {
+  --hdr-solid: var(--surface);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+[data-solid] .glass-pane,
+[data-solid] .glass-bar,
+[data-solid] .glass-sheet {
+  background-color: var(--surface);
+}
+
+[data-solid] .glass-bar,
+[data-solid] dialog.glass-sheet:not(.tour-dialog)::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* More contrast: no ambient light, solid layers with a --field border, no blur. */
+@media (prefers-contrast: more) {
+  .ambient::before {
+    content: none;
+  }
+  .hero-field {
+    background-image: none;
+  }
+  .site-header {
+    --hdr-solid: var(--surface);
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .glass-pane,
+  .glass-bar,
+  .glass-sheet {
+    background-color: var(--surface);
+    border-color: var(--field);
+  }
+  .glass-bar,
+  dialog.glass-sheet:not(.tour-dialog)::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Forced colours: shadows are forced off, so every edge is a real border. */
+@media (forced-colors: active) {
+  .ambient::before {
+    content: none;
+  }
+  .glass-pane,
+  .glass-bar,
+  .glass-sheet {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  dialog.glass-sheet:not(.tour-dialog)::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 /* ---------- Print (2026-12-07) ----------
    The register, a student's record and Reports go to meetings on paper: dark ink on white
    whatever the theme or mode, no navigation, filters, forms or buttons, the LED board as plain
@@ -1087,8 +1381,17 @@ body:has(input[data-bulk]:checked) main {
   button,
   dialog,
   .people-bulk-bar,
-  .tour-hole {
+  .tour-hole,
+  .ambient::before {
     display: none !important;
+  }
+
+  /* Glass is a screen effect: paper gets plain white surfaces. */
+  .glass-pane,
+  .glass-bar,
+  .glass-sheet {
+    background-color: var(--surface);
+    box-shadow: none;
   }
 
   .led-board {
