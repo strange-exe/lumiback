@@ -25,7 +25,16 @@ from app.services import admin as admin_svc
 from app.services import outings as outings_svc
 from app.services.rules import IST, ist_date
 from app.services.safe_return import PER_STUDENT, reserve
-from tests.helpers import GATE, PASSWORD, create_gate, kiosk_qr, make_admin, set_rules, signup
+from tests.helpers import (
+    GATE,
+    JUST_DUE_TODAY_SQL,
+    PASSWORD,
+    create_gate,
+    kiosk_qr,
+    make_admin,
+    set_rules,
+    signup,
+)
 from tests.test_wardens import register_token, run_sweep, set_role, student, user_id
 
 CONTACTS = {
@@ -1543,11 +1552,12 @@ def test_register_lists_leave_only_while_late_and_not_back(
     assert listed("all") == [("Bina", None)]
     assert listed("overdue") == []
     assert counts() == (1, 0, 1)
-    # Late and not back: in the Register again, with the Home leave mark.
+    # Late and not back: in the Register again, with the Home leave mark. Just due, and on today's
+    # IST date even when the suite runs across midnight (Late today counts from midnight IST).
     db.execute(
         text(
             "UPDATE outings SET left_at = now() - interval '2 days', "
-            "expected_return_at = now() - interval '5 minutes' WHERE home_leave_id IS NOT NULL"
+            f"expected_return_at = {JUST_DUE_TODAY_SQL} WHERE home_leave_id IS NOT NULL"
         )
     )
     db.commit()
