@@ -65,7 +65,9 @@ jobs:
     # Pinned to an image that already ships Chrome's system libraries, so the browser install
     # below needs no apt (on 2026-11-11 apt could not resolve the Ubuntu mirrors on 26.04 or 24.04).
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The suite takes about 13-19 minutes (477 tests on one worker, runs from 2026-12-18 to
+    # 12-29); 20 minutes cancelled a run on its last test.
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17

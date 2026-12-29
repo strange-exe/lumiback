@@ -16,8 +16,9 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # The suite takes about 13-15 minutes on a hosted runner (1,500+ tests on one Postgres).
-    timeout-minutes: 25
+    # The suite takes about 17-24 minutes on a hosted runner (1,900+ tests on one Postgres, runs
+    # from 2026-12-18 to 12-29); 25 minutes cancelled a passing run that had reached 100%.
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: backend
