@@ -8,9 +8,10 @@ import {
   DEVELOPER_STATE,
   HEAD_WARDEN_STATE,
   STUDENT_STATE,
+  STUDENT_TWO_STATE,
   WARDEN_STATE,
 } from "../playwright.config";
-import { ADMIN, DEVELOPER, HEAD_WARDEN, signIn, WARDEN } from "./helpers";
+import { ADMIN, DEVELOPER, HEAD_WARDEN, signIn, STUDENT_TWO, WARDEN } from "./helpers";
 
 /**
  * Saves the session for every test of the run to reuse. The access cookie is kept for each
@@ -30,6 +31,11 @@ async function keep(page: Page, path: string): Promise<void> {
 setup("sign in once as the seeded student", async ({ page }) => {
   await signIn(page);
   await keep(page, STUDENT_STATE);
+});
+
+setup("sign in once as the second seeded student", async ({ page }) => {
+  await signIn(page, STUDENT_TWO);
+  await keep(page, STUDENT_TWO_STATE);
 });
 
 setup("sign in once as the seeded admin", async ({ page }) => {

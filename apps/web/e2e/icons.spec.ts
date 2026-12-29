@@ -6,12 +6,19 @@ import { expect, test, type APIResponse } from "./fixtures";
  */
 test.use({ storageState: { cookies: [], origins: [] } });
 
-/** The email logo (backend/app/email_templates.py): the lantern install icon (owner, 2026-12-01). */
+/**
+ * The email logo (backend/app/email_templates.py): the lantern (owner, 2026-12-01). It was the
+ * install icon until Seam (2026-12-29) and stays for the emails.
+ */
 const EMAIL_LOGO = "/icons/lantern-192.png";
-/** Gate glass tokens the lantern mark is drawn in: paper tile, ink lantern, lit window. */
+/** Gate glass page colour (a light tab or page the favicon sits on). */
 const PAPER = "#f3f0e8";
-const INK = "#141c22";
-const LIT = "#5fe0cf";
+/**
+ * Gate glass tokens the Seam mark is drawn in (apps/mobile/scripts/app-icon/build.js): the light
+ * variant's lower half (scan) and the dark variant's tile (hero).
+ */
+const SCAN = "#0a6f73";
+const HERO = "#08171a";
 /** Light and dark browser tabs and pages the favicon has to hold on. */
 const LIGHT_GROUNDS = ["#ffffff", PAPER];
 const DARK_GROUNDS = ["#000000", "#202124"];
@@ -48,10 +55,7 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-test("the favicon is the lantern and holds on light and dark tabs at 16 px", async ({
-  page,
-  request,
-}) => {
+test("the favicon is Seam and holds on light and dark tabs at 16 px", async ({ page, request }) => {
   await page.goto("/");
   const href = await page.locator('head link[rel="icon"]').first().getAttribute("href");
   expect(href, "no <link rel=icon>").toBeTruthy();
@@ -61,48 +65,55 @@ test("the favicon is the lantern and holds on light and dark tabs at 16 px", asy
   const svg = (await response.body()).toString("latin1");
   expect(svg.startsWith("<svg"), "not an SVG").toBe(true);
   expect(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(svg), "non-ASCII bytes in the favicon").toBe(true);
-  expect(svg).toContain('viewBox="0 0 32 32"');
-  for (const token of [PAPER, INK, LIT]) expect(svg, `favicon lacks ${token}`).toContain(token);
+  expect(svg).toContain('viewBox="18 18 72 72"');
+  expect(svg).toContain("@media (prefers-color-scheme: dark)");
+  for (const token of [SCAN, HERO]) expect(svg, `favicon lacks ${token}`).toContain(token);
 
-  // Draw it at 16 px, as a tab does, and read the pixels. One mark serves both schemes (Safari
-  // ignores prefers-color-scheme in favicons), so its outer edge must hold on light grounds and
-  // its tile on dark ones.
-  const pixels = await page.evaluate(async (url) => {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 16;
-    const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(img, 0, 0, 16, 16);
-    const hex = (x: number, y: number) => {
-      const [r, g, b, a] = ctx.getImageData(x, y, 1, 1).data;
-      return {
-        hex: "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join(""),
-        alpha: a,
-      };
-    };
-    return { edge: hex(0, 8), tile: hex(2, 8), centre: hex(8, 9) };
-  }, href!);
-  expect(pixels.edge.alpha, "the tile's edge pixel is see-through").toBe(255);
-  expect(pixels.tile.alpha).toBe(255);
+  // Draw it at 16 px, as a tab does, and read the pixels. The tile is Gate light or Gate dark
+  // with the browser's scheme, so on a tab of the same brightness the tile blends in and the mark
+  // must carry it: enough of its pixels at 3:1 against the tab. Safari ignores
+  // prefers-color-scheme in favicons and shows the light tile on dark tabs too, so that tile
+  // must hold on dark grounds.
+  const draw = (scheme: "light" | "dark") =>
+    page.emulateMedia({ colorScheme: scheme }).then(() =>
+      page.evaluate(async (url) => {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 16;
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(img, 0, 0, 16, 16);
+        const data = ctx.getImageData(0, 0, 16, 16).data;
+        const out: { hex: string; alpha: number }[] = [];
+        for (let i = 0; i < data.length; i += 4) {
+          const rgb = [data[i]!, data[i + 1]!, data[i + 2]!];
+          out.push({
+            hex: "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join(""),
+            alpha: data[i + 3]!,
+          });
+        }
+        return out;
+      }, href!),
+    );
+  /** Opaque pixels at 3:1 or more against the ground: about 30 of 256 on the light tile. */
+  const holding = (pixels: { hex: string; alpha: number }[], ground: string) =>
+    pixels.filter((p) => p.alpha === 255 && contrast(p.hex, ground) >= 3).length;
+  const MARK = 20;
+
+  const light = await draw("light");
+  const at = (x: number, y: number) => light[y * 16 + x]!;
+  expect(at(0, 8).alpha, "the tile's edge pixel is see-through").toBe(255);
   for (const ground of LIGHT_GROUNDS) {
-    expect(
-      contrast(pixels.edge.hex, ground),
-      `edge ${pixels.edge.hex} on ${ground}`,
-    ).toBeGreaterThanOrEqual(3);
+    expect(holding(light, ground), `light mark on ${ground}`).toBeGreaterThanOrEqual(MARK);
   }
   for (const ground of DARK_GROUNDS) {
-    expect(
-      contrast(pixels.tile.hex, ground),
-      `tile ${pixels.tile.hex} on ${ground}`,
-    ).toBeGreaterThanOrEqual(3);
+    expect(contrast(at(2, 8).hex, ground), `light tile on ${ground}`).toBeGreaterThanOrEqual(3);
   }
-  // The lit window sits in the middle of the mark.
-  expect(
-    contrast(pixels.centre.hex, LIT),
-    `centre ${pixels.centre.hex} is not the lit window`,
-  ).toBeLessThan(1.3);
+  const dark = await draw("dark");
+  for (const ground of DARK_GROUNDS) {
+    expect(holding(dark, ground), `dark mark on ${ground}`).toBeGreaterThanOrEqual(MARK);
+  }
 });
 
 test("the apple-touch icon is an opaque 180 px square", async ({ page, request }) => {

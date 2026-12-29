@@ -8,6 +8,7 @@ import { formatMinutes, formatTime } from "@/lib/time";
 import type { Outing } from "@/lib/types";
 import { viaLabel } from "@/lib/words";
 import { Press, StatusChip, T } from "@/ui/kit";
+import { useCardSurface } from "@/ui/surfaces";
 import { radius, space, useColors } from "@/ui/theme";
 
 /** The time column's width at the default font size: "12:52 PM" in the label face. */
@@ -45,6 +46,8 @@ export function OutingRow({
   onFix?: () => void;
 }): ReactNode {
   const c = useColors();
+  // The L1 pane's fill on Today's ambient light; the opaque surface on History.
+  const fill = useCardSurface({ flat: true }).backgroundColor;
   const { stacked, timeWidth } = outingRowLayout(useWindowDimensions().fontScale);
   const late = outing.late_minutes > 0;
   const cancelled = isCancelled(outing);
@@ -69,7 +72,7 @@ export function OutingRow({
   return (
     <View
       style={{
-        backgroundColor: c.surface,
+        backgroundColor: fill,
         borderColor: c.line,
         borderWidth: 1,
         borderTopWidth: first ? 1 : 0,

@@ -54,7 +54,7 @@ export function ThemePicker({ current }: { current: ThemeName }): ReactNode {
               >
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="font-bold text-ink">{theme.name}</span>
-                  <span className="text-sm text-muted">{theme.line}</span>
+                  <span className="text-small text-muted">{theme.line}</span>
                 </span>
                 <span
                   data-theme={theme.id}

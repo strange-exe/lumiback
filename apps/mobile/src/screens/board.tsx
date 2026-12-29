@@ -15,6 +15,7 @@ import { useViewAs } from "@/lib/view-as";
 import { BOARD_ROUTE } from "@/notify/plan";
 import { haptic } from "@/ui/haptics";
 import { Press, StatusChip, T, type Viewport } from "@/ui/kit";
+import { useCardSurface } from "@/ui/surfaces";
 import { fonts, radius, space, useColors } from "@/ui/theme";
 
 /** How many posts the Today card shows. */
@@ -142,6 +143,8 @@ export function BoardCard({
   onLayout: (e: LayoutChangeEvent) => void;
 }): ReactNode {
   const c = useColors();
+  // An L1 pane on Today's ambient light.
+  const surface = useCardSurface({ flat: true });
   const shown = posts.slice(0, CARD_POSTS);
   const more =
     posts.length > CARD_POSTS ? `See all ${posts.length} posts` : "Open the hostel board";
@@ -155,14 +158,10 @@ export function BoardCard({
         Hostel board
       </T>
       <View
-        style={{
-          backgroundColor: c.surface,
-          borderColor: c.line,
-          borderWidth: 1,
-          borderRadius: radius.card,
-          borderCurve: "continuous",
-          overflow: "hidden",
-        }}
+        style={[
+          surface,
+          { borderRadius: radius.card, borderCurve: "continuous", overflow: "hidden" },
+        ]}
       >
         {shown.length === 0 ? (
           <T tone="muted" style={{ padding: space(4) }}>

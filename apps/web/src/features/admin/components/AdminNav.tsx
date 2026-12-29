@@ -48,8 +48,9 @@ const SECTIONS: readonly Section[] = [
   { href: "/admin/errors", label: "Errors", for: ["developer"] },
 ];
 
-/** How far an edge of the phone row fades out where more tabs are hidden past it. */
-const FADE = "16px";
+/** How far an edge of the phone row fades out where more tabs are hidden past it: 2rem, as
+ * globals.css .tab-strip starts it (16 px read as a soft edge, not as "more this way"). */
+const FADE = "32px";
 
 /** Sets the fade at each end of the row from where it is scrolled: only an end that hides tabs
  * fades (CSS custom properties the list's mask reads; nothing re-renders). */
@@ -123,12 +124,16 @@ export function AdminNav({
       return;
     }
     // The row's side padding plus the fade, so neither covers the link or its ring.
-    const room = 24;
+    const room = 48;
     const reveal = (): void => {
       const start = link.offsetLeft - room;
       const end = link.offsetLeft + link.offsetWidth + room;
-      if (start < ul.scrollLeft) ul.scrollLeft = Math.max(0, start);
-      else if (end > ul.scrollLeft + ul.clientWidth) ul.scrollLeft = end - ul.clientWidth;
+      // Centred, not just clear by `room`: the row snaps tabs centred (globals.css), and in
+      // Chromium a scroll that stops between snap points snaps back, which could leave the tab
+      // under the far fade again.
+      if (start < ul.scrollLeft || end > ul.scrollLeft + ul.clientWidth) {
+        ul.scrollLeft = Math.max(0, link.offsetLeft - (ul.clientWidth - link.offsetWidth) / 2);
+      }
       // At once, not on the scroll event a frame later: until then the old fade would still
       // cover the end the row just moved to, dimming the ring (seen on CI, 2026-11-26).
       setFades(ul);
@@ -157,7 +162,7 @@ export function AdminNav({
         ref={list}
         tabIndex={-1}
         onFocus={showFocused}
-        className={`relative flex gap-1 overflow-x-auto py-1.5 [scrollbar-width:none] max-sm:[mask-image:linear-gradient(to_right,transparent,#000_var(--fade-start),#000_calc(100%_-_var(--fade-end)),transparent)] ${phoneWidth} sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:p-0`}
+        className={`tab-strip relative flex gap-1 overflow-x-auto py-1.5 [scrollbar-width:none] ${phoneWidth} sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:p-0`}
       >
         {sections.map((section) => {
           const current =
@@ -175,7 +180,7 @@ export function AdminNav({
                 // Named in full, as "Escalations, 2 waiting": the flex layout would otherwise
                 // put a stray space before the comma in the name read out.
                 aria-label={waiting ? `${section.label}, ${waiting} waiting` : undefined}
-                className={`flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-bold transition sm:px-3.5 ${
+                className={`flex min-h-12 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-bold transition sm:px-3.5 ${
                   current ? "bg-ink text-page" : "text-muted hover:bg-accent-soft hover:text-ink"
                 }`}
               >

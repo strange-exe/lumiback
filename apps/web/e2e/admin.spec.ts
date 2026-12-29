@@ -731,7 +731,9 @@ test.describe("as an admin", () => {
       await expect(list).toHaveAttribute("data-scrolled", "true");
       const box = (await list.boundingBox())!;
       const current = (await nav.locator('[aria-current="page"]').boundingBox())!;
-      expect(box.height).toBeLessThan(60);
+      // One row: the 48 px tabs (plus the list's padding) never stack into a second row.
+      expect(current.height).toBeGreaterThanOrEqual(48);
+      expect(box.height).toBeLessThan(current.height * 2);
       // The list scrolls itself; the page never does.
       expect(await list.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
       expect(
@@ -853,14 +855,14 @@ test.describe("as an admin", () => {
     const list = page.getByRole("navigation", { name: "Hostel office" }).getByRole("list");
     await expect(list).toHaveAttribute("data-scrolled", "true");
     // Register is current: nothing hidden before it, tabs hidden after.
-    expect(await fade(list)).toMatchObject({ start: "0px", end: "16px" });
+    expect(await fade(list)).toMatchObject({ start: "0px", end: "32px" });
     expect((await fade(list)).mask).toContain("linear-gradient");
 
     await list.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
-    await expect.poll(() => fade(list).then((f) => [f.start, f.end])).toEqual(["16px", "0px"]);
+    await expect.poll(() => fade(list).then((f) => [f.start, f.end])).toEqual(["32px", "0px"]);
 
     await list.evaluate((el) => el.scrollTo({ left: 200 }));
-    await expect.poll(() => fade(list).then((f) => [f.start, f.end])).toEqual(["16px", "16px"]);
+    await expect.poll(() => fade(list).then((f) => [f.start, f.end])).toEqual(["32px", "32px"]);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect.poll(() => fade(list).then((f) => f.mask)).toBe("none");

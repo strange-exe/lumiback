@@ -9,7 +9,13 @@
    secondary or quiet buttons (text-accent resolves to it); --out-text / --out-soft mean "out" and
    nothing else; --focus is the focus ring, caret, selection and focused input border; --board is
    the LED board (light by day), --hero a dark panel; --accent-glow, --clay-shadow and --tint are
-   for illustrations and shadows only. Decorative glows show only in LED night (see below). */
+   for illustrations and shadows only.
+   Redesign (.claude/specs/redesign.md, 2026-12-29): static ambient light now shows in every theme
+   (--ambient-a, --ambient-b, and --hero-ambient on the hero), and surfaces come in glass layers
+   (--glass-pane L1, --glass-bar L2 and L3, --glass-edge their top highlight). The hero's links,
+   focus and hover use --hero-focus, --hero-hover and --hero-edge. Each is precomputed hex: its
+   source token plus an alpha byte, which theme-css.test.ts pins. LED night keeps its animated
+   extras (the breathing stage glow, the scan band, the main button's glow) to itself. */
 :root,
 [data-theme="gate"] {
   --page: #f3f0e8;
@@ -53,6 +59,15 @@
   --accent-glow: #5fe0cf;
   --clay-shadow: #d8d2c5;
   --tint: 20, 28, 34;
+  --ambient-a: #5fe0cf29;
+  --ambient-b: #c8f1f329;
+  --hero-ambient: #5fe0cf3d;
+  --hero-focus: #5fe0cf;
+  --hero-hover: #edf3f11f;
+  --hero-edge: #edf3f18c;
+  --glass-pane: #fbfaf6b8;
+  --glass-bar: #fbfaf6eb;
+  --glass-edge: #ffffff8c;
   color-scheme: light;
 }
 
@@ -98,6 +113,15 @@
   --accent-glow: #ffb08a;
   --clay-shadow: #c6c6cc;
   --tint: 17, 17, 19;
+  --ambient-a: #ffb08a29;
+  --ambient-b: #fde6db29;
+  --hero-ambient: #ff6a2b3d;
+  --hero-focus: #ff6a2b;
+  --hero-hover: #f2f2f31f;
+  --hero-edge: #f2f2f38c;
+  --glass-pane: #ffffffb8;
+  --glass-bar: #ffffffeb;
+  --glass-edge: #ffffff8c;
   color-scheme: light;
 }
 
@@ -143,6 +167,15 @@
   --accent-glow: #ca94d6;
   --clay-shadow: #dbd5c9;
   --tint: 27, 27, 37;
+  --ambient-a: #ca94d629;
+  --ambient-b: #dee1ee29;
+  --hero-ambient: #ca94d63d;
+  --hero-focus: #ca94d6;
+  --hero-hover: #efeef51f;
+  --hero-edge: #efeef58c;
+  --glass-pane: #fcfbf8b8;
+  --glass-bar: #fcfbf8eb;
+  --glass-edge: #ffffff8c;
   color-scheme: light;
 }
 
@@ -192,6 +225,15 @@
     --accent-glow: #4fe3cf;
     --clay-shadow: #090e10;
     --tint: 0, 0, 0;
+    --ambient-a: #4fe3cf24;
+    --ambient-b: #4fe3cf14;
+    --hero-ambient: #4fe3cf3d;
+    --hero-focus: #4fe3cf;
+    --hero-hover: #e6f1ee1f;
+    --hero-edge: #e6f1ee8c;
+    --glass-pane: #10171ab8;
+    --glass-bar: #10171af5;
+    --glass-edge: #ffffff14;
     color-scheme: dark;
   }
 
@@ -237,6 +279,15 @@
     --accent-glow: #ff9a6b;
     --clay-shadow: #050506;
     --tint: 0, 0, 0;
+    --ambient-a: #ff9a6b24;
+    --ambient-b: #ff6a2b14;
+    --hero-ambient: #ff6a2b3d;
+    --hero-focus: #ff6a2b;
+    --hero-hover: #f2f2f31f;
+    --hero-edge: #f2f2f38c;
+    --glass-pane: #141518b8;
+    --glass-bar: #141518f5;
+    --glass-edge: #ffffff14;
     color-scheme: dark;
   }
 
@@ -282,6 +333,15 @@
     --accent-glow: #ca94d6;
     --clay-shadow: #0e0f16;
     --tint: 0, 0, 0;
+    --ambient-a: #ca94d624;
+    --ambient-b: #a9b5ff14;
+    --hero-ambient: #ca94d63d;
+    --hero-focus: #ca94d6;
+    --hero-hover: #efeef51f;
+    --hero-edge: #efeef58c;
+    --glass-pane: #171822b8;
+    --glass-bar: #171822f5;
+    --glass-edge: #ffffff14;
     color-scheme: dark;
   }
 }
@@ -313,7 +373,8 @@
   --color-led: var(--led);
   --color-led-good: var(--led-good);
   --color-led-danger: var(--led-danger);
-  --color-hero: var(--hero);
+  /* No --color-hero: `text-hero` is the hero type step, and a colour of the same name would win
+     it (Tailwind made `text-hero` a colour). --hero is used from CSS (.hero-field). */
   --color-on-hero: var(--on-hero);
   --color-hero-muted: var(--hero-muted);
   --color-hero-line: var(--hero-line);
@@ -336,11 +397,35 @@
   /* Instrument Sans ships 400/500/600 only: "bold" means 600, so nothing is faux-bolded. */
   --font-weight-bold: 600;
 
-  /* 1.25 type scale from 16px */
-  --text-hero: 3.0625rem;
-  --text-hero--line-height: 1;
+  /* The type scale (redesign.md 2.2): Major Third (1.25) from 16 px, rounded to whole px, plus
+     small (14), the one off-ratio step. Every line height is a multiple of 4 apart from the
+     fluid hero (39 px at 429 px wide and below, 61 px from 1057 px). Tailwind's own sizes
+     (text-sm, text-xl...) still generate until Phase 2 has moved every file; then
+     `--text-*: initial` goes here. Until then type-scale.test.ts guards the moved files. */
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.25rem;
+  --text-caption--letter-spacing: 0.01em;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.25rem;
+  --text-small--letter-spacing: 0;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-body--letter-spacing: 0;
+  --text-headline: 1.25rem;
+  --text-headline--line-height: 1.75rem;
+  --text-headline--letter-spacing: -0.01em;
+  --text-subtitle: 1.5625rem;
+  --text-subtitle--line-height: 2rem;
+  --text-subtitle--letter-spacing: -0.015em;
   --text-title: 1.9375rem;
-  --text-title--line-height: 1.15;
+  --text-title--line-height: 2.25rem;
+  --text-title--letter-spacing: -0.02em;
+  --text-display: 2.4375rem;
+  --text-display--line-height: 2.75rem;
+  --text-display--letter-spacing: -0.02em;
+  --text-hero: clamp(2.4375rem, 1.5rem + 3.5vw, 3.8125rem);
+  --text-hero--line-height: 1.05;
+  --text-hero--letter-spacing: -0.022em;
 
   --radius-control: 14px;
   --radius-card: 20px;
@@ -381,10 +466,13 @@ textarea {
   background-color: color-mix(in srgb, var(--focus) 24%, transparent);
 }
 
-/* Display type: semibold and slightly tight, so headings read crisp rather than loud. */
-.font-display {
-  font-weight: 600;
-  letter-spacing: -0.022em;
+/* Display type: semibold and slightly tight, so headings read crisp rather than loud. In the base
+   layer, so a type step's own tracking (text-title, text-headline...) wins over this default. */
+@layer base {
+  .font-display {
+    font-weight: 600;
+    letter-spacing: -0.022em;
+  }
 }
 
 :focus-visible {
@@ -424,8 +512,9 @@ h1[tabindex="-1"]:focus {
     var(--shadow);
 }
 
-/* Decorative glows are LED night's alone (owner's pick, 2026-11-25): the other themes keep their
-   boards calm. Everything functional (the colon's blink, the light-up, the ticker) stays. */
+/* Accent glows on the board are LED night's alone (owner's pick, 2026-11-25; ambient light behind
+   content is in every theme since 2026-12-29): the other themes keep their boards calm.
+   Everything functional (the colon's blink, the light-up, the ticker) stays. */
 [data-theme="led"] .led-board {
   box-shadow:
     inset 0 0 0 1px var(--board-line),
@@ -960,6 +1049,366 @@ body:has(input[data-bulk]:checked) main {
   }
 }
 
+/* ---------- Ambient light and layered glass (redesign.md 2.4 to 2.6, 2026-12-29) ----------
+   Ambient light: two soft, static fields in the theme's accent light, painted on the wrapper's
+   ::before, over the page's dot grid and under content. Only ink, muted, link, accent-text and
+   out-text text and the focus ring sit on it directly (L0); form controls and good, warn or
+   danger text sit on an L1 pane or an opaque surface (e2e/glass.spec.ts checks). Never in the
+   office, the kiosk, the scan screen, dialogs, over a map or on paper. */
+.ambient {
+  position: relative;
+  isolation: isolate;
+  /* The LED stage's glow reaches 20 px past its board; with 16 px page gutters (2.1) that would
+     scroll the page sideways at 320 to 390 px. Clip, not hidden: nothing inside stops sticking. */
+  overflow-x: clip;
+}
+
+.ambient::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: min(100%, 45rem);
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 50% at 15% 0%, var(--ambient-a), transparent 70%),
+    radial-gradient(50% 40% at 90% 30%, var(--ambient-b), transparent 70%);
+}
+
+/* The landing hero: the dark --hero field (in every mode) with two hero-accent fields over a dot
+   grid in --hero-line. No photo (owner, 2026-12-29). Its focus ring is --hero-focus: the page's
+   --focus is a dark ink in light themes and would vanish here. */
+.hero-field {
+  background-color: var(--hero);
+  background-image:
+    radial-gradient(55% 60% at 20% 10%, var(--hero-ambient), transparent 70%),
+    radial-gradient(50% 55% at 85% 70%, var(--hero-ambient), transparent 70%),
+    radial-gradient(circle, var(--hero-line) 1.2px, transparent 1.6px);
+  background-size:
+    auto,
+    auto,
+    9px 9px;
+  color: var(--on-hero);
+}
+
+.hero-field :focus-visible {
+  outline-color: var(--hero-focus);
+}
+
+/* The hero's main button: hero-accent with a --hero label (Q13: the theme accent nearly vanishes
+   on the dark hero in Gate and Dusk light). Its secondary is transparent with a --hero-edge
+   border; links are on-hero and always underlined. */
+.hero-field .hero-primary {
+  background-color: var(--hero-accent);
+  color: var(--hero);
+}
+
+.hero-secondary {
+  border: 1px solid var(--hero-edge);
+  color: var(--on-hero);
+}
+
+.hero-secondary:hover,
+.hero-link:hover {
+  background-color: var(--hero-hover);
+}
+
+.hero-link {
+  color: var(--on-hero);
+  text-decoration-line: underline;
+  text-underline-offset: 4px;
+}
+
+/* L1 pane: cards on ambient (student and auth surfaces only). No blur: what is behind is a
+   smooth, known gradient. */
+.glass-pane {
+  background-color: var(--glass-pane);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge),
+    var(--shadow);
+}
+
+/* L2 bar: a sticky or overlapping bar. At most two blurred elements are painted at once (one
+   bar and one dialog backdrop). */
+.glass-bar {
+  background-color: var(--glass-bar);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--line);
+}
+
+/* L3 sheet: dialogs on student and auth surfaces (the office keeps opaque dialogs). The Tour is
+   left out: its spotlight needs a clear backdrop (.tour-dialog::backdrop above). */
+.glass-sheet {
+  background-color: var(--glass-bar);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge),
+    var(--shadow);
+}
+
+dialog.glass-sheet:not(.tour-dialog)::backdrop {
+  background: rgba(var(--tint), 0.55);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+/* The landing header (page.tsx): by default it is not sticky, transparent with on-hero text, and
+   scrolls away with the hero, so its text is always on --hero. Where scroll timelines run and
+   motion is allowed, it sticks and, at the end of the first 64 px, turns into the L2 bar with
+   page colours, all at once (registered colours; no script, for the CSP). It switches in one
+   step: a linear fade would pass through mid-grey text on a mid-grey bar (about 1:1 at 32 px in
+   the light palettes). The reduced-motion kill switch below never meets a sticky, see-through
+   header. */
+@property --hdr-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --hdr-fg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --hdr-link {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --hdr-focus {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --hdr-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+.site-header {
+  --hdr-bg: transparent;
+  --hdr-fg: var(--on-hero);
+  --hdr-link: var(--on-hero);
+  --hdr-focus: var(--hero-focus);
+  --hdr-hover: var(--hero-hover);
+  /* What it turns into once stuck: the L2 bar, or --surface when surfaces are solid. */
+  --hdr-solid: var(--glass-bar);
+  background-color: var(--hdr-bg);
+  color: var(--hdr-fg);
+}
+
+.site-header a {
+  color: var(--hdr-link);
+}
+
+.site-header a:hover {
+  background-color: var(--hdr-hover);
+}
+
+.site-header :focus-visible {
+  outline-color: var(--hdr-focus);
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    html:has(.site-header) {
+      scroll-padding-top: 4rem;
+    }
+
+    .site-header {
+      position: sticky;
+      top: 0;
+      border-bottom: 1px solid transparent;
+      animation:
+        site-header-solid steps(1, end) both,
+        site-header-blur steps(1, end) both;
+      animation-timeline: scroll(root), scroll(root);
+      animation-range:
+        0 4rem,
+        0 4rem;
+    }
+  }
+}
+
+@keyframes site-header-solid {
+  to {
+    --hdr-bg: var(--hdr-solid);
+    --hdr-fg: var(--ink);
+    --hdr-link: var(--link);
+    --hdr-focus: var(--focus);
+    --hdr-hover: var(--accent-soft);
+    border-bottom-color: var(--line);
+  }
+}
+
+/* The blur switches on with the colours, at the end of the 64 px: nothing animates a blurred
+   element. */
+@keyframes site-header-blur {
+  to {
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
+}
+
+/* No backdrop-filter: bars and sheets are opaque (their fill alone would be see-through). */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-bar,
+  .glass-sheet {
+    background-color: var(--surface);
+  }
+  .site-header {
+    --hdr-solid: var(--surface);
+  }
+}
+
+/* Less transparency, asked for by the system or by Solid surfaces on Account (<html data-solid>,
+   from a cookie): every layer is solid. Ambient light stays; it is light, not a see-through
+   layer. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass-pane,
+  .glass-bar,
+  .glass-sheet {
+    background-color: var(--surface);
+  }
+  .glass-bar,
+  dialog.glass-sheet:not(.tour-dialog)::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  /* !important: the stuck header's blur comes from an animation, which beats normal rules. */
+  .site-header {
+    --hdr-solid: var(--surface);
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+[data-solid] .site-header {
+  --hdr-solid: var(--surface);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+[data-solid] .glass-pane,
+[data-solid] .glass-bar,
+[data-solid] .glass-sheet {
+  background-color: var(--surface);
+}
+
+/* The office's section tabs on a phone (features/admin/components/AdminNav.tsx): one row that
+   scrolls sideways. An end that hides tabs fades out over 2rem, so a cut-off tab reads as "more
+   this way". The end fade is on before any script runs (the row starts at its left end); the
+   script then sets both ends from where the row is scrolled. Tabs snap centred, where the script
+   scrolls the current one, so a swipe never leaves a tab cut in half under a fade. */
+@media (width < 40rem) {
+  .tab-strip {
+    --fade-start: 0px;
+    --fade-end: 2rem;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-start),
+      #000 calc(100% - var(--fade-end)),
+      transparent
+    );
+    scroll-snap-type: x proximity;
+  }
+  .tab-strip > li {
+    scroll-snap-align: center;
+  }
+}
+
+/* With less transparency, more contrast, Solid surfaces or forced colours, no fade: a solid 2px
+   rule marks each end that hides tabs instead (min() turns the fade's 0 or 2rem into 0 or 2px).
+   It is --field, the control-edge colour (at least 3:1 on --page in every theme; --line is a
+   divider at about 1.2:1 and would not read as a cue). */
+@media (width < 40rem) and (prefers-reduced-transparency: reduce) {
+  .tab-strip {
+    mask-image: none;
+    border-inline: solid var(--field);
+    border-inline-width: min(var(--fade-start), 2px) min(var(--fade-end), 2px);
+  }
+}
+@media (width < 40rem) and (prefers-contrast: more) {
+  .tab-strip {
+    mask-image: none;
+    border-inline: solid var(--field);
+    border-inline-width: min(var(--fade-start), 2px) min(var(--fade-end), 2px);
+  }
+}
+@media (width < 40rem) {
+  [data-solid] .tab-strip {
+    mask-image: none;
+    border-inline: solid var(--field);
+    border-inline-width: min(var(--fade-start), 2px) min(var(--fade-end), 2px);
+  }
+}
+@media (width < 40rem) and (forced-colors: active) {
+  .tab-strip {
+    mask-image: none;
+    border-inline: solid CanvasText;
+    border-inline-width: min(var(--fade-start), 2px) min(var(--fade-end), 2px);
+  }
+}
+
+[data-solid] .glass-bar,
+[data-solid] dialog.glass-sheet:not(.tour-dialog)::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* More contrast: no ambient light, solid layers with a --field border, no blur. */
+@media (prefers-contrast: more) {
+  .ambient::before {
+    content: none;
+  }
+  .hero-field {
+    background-image: none;
+  }
+  .site-header {
+    --hdr-solid: var(--surface);
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .glass-pane,
+  .glass-bar,
+  .glass-sheet {
+    background-color: var(--surface);
+    border-color: var(--field);
+  }
+  .glass-bar,
+  dialog.glass-sheet:not(.tour-dialog)::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Forced colours: shadows are forced off, so every edge is a real border. */
+@media (forced-colors: active) {
+  .ambient::before {
+    content: none;
+  }
+  .site-header {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .glass-pane,
+  .glass-bar,
+  .glass-sheet {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  dialog.glass-sheet:not(.tour-dialog)::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 /* ---------- Print (2026-12-07) ----------
    The register, a student's record and Reports go to meetings on paper: dark ink on white
    whatever the theme or mode, no navigation, filters, forms or buttons, the LED board as plain
@@ -999,8 +1448,17 @@ body:has(input[data-bulk]:checked) main {
   button,
   dialog,
   .people-bulk-bar,
-  .tour-hole {
+  .tour-hole,
+  .ambient::before {
     display: none !important;
+  }
+
+  /* Glass is a screen effect: paper gets plain white surfaces. */
+  .glass-pane,
+  .glass-bar,
+  .glass-sheet {
+    background-color: var(--surface);
+    box-shadow: none;
   }
 
   .led-board {

@@ -6,9 +6,17 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from "rea
 import Appearance from "@/app/(app)/profile/appearance";
 import { setPrefs, usePrefs } from "@/lib/prefs";
 import { haptic } from "@/ui/haptics";
+import { useSolidSurfaces } from "@/ui/surfaces";
 import { palettes, useColors, type Colors } from "@/ui/theme";
 
 jest.mock("@expo/vector-icons/Ionicons", () => () => null);
+// Whether this build can change its launcher icon: read when the screen renders.
+let mockIconActive = false;
+jest.mock("../../modules/launcher-icon", () => ({
+  get launcherIconActive() {
+    return mockIconActive;
+  },
+}));
 jest.mock("@/ui/haptics", () => ({ haptic: { tap: jest.fn() } }));
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(async () => null),
@@ -26,13 +34,15 @@ jest.mock("@/ui/kit", () => {
 });
 
 let tree: ReactTestRenderer | undefined;
-type Seen = { colors: Colors; theme: string };
+type Seen = { colors: Colors; theme: string; solid: boolean };
 /** Told, on each render, what the rest of the app sees while the screen is open. */
 const report = jest.fn<void, [Seen]>();
 const seen = (): Seen => report.mock.calls.at(-1)![0];
+const solid = (): boolean => seen().solid;
 
 function Probe({ onRender }: { onRender: (s: Seen) => void }): null {
-  onRender({ colors: useColors(), theme: usePrefs().theme });
+  const prefs = usePrefs();
+  onRender({ colors: useColors(), theme: prefs.theme, solid: useSolidSurfaces() });
   return null;
 }
 
@@ -147,6 +157,62 @@ describe("Profile > Appearance", () => {
       expect(texts).toContain(line);
     }
     expect(texts.join(" ")).not.toMatch(/warm paper/i);
+  });
+
+  describe("the launcher icon line under the colour themes", () => {
+    const iconLines = (root: ReactTestInstance): string[] =>
+      root
+        .findAllByType(Text)
+        .map((n) => n.props.children)
+        .filter((t): t is string => typeof t === "string" && /app icon/i.test(t));
+
+    afterEach(() => {
+      mockIconActive = false;
+    });
+
+    it("is not shown where the icon cannot change (web, or build 6 on a newer update)", async () => {
+      mockIconActive = false;
+      expect(iconLines(await render())).toEqual([]);
+    });
+
+    it("is shown, once, in calm copy, where the icon follows the theme", async () => {
+      mockIconActive = true;
+      const lines = iconLines(await render());
+      expect(lines).toHaveLength(1);
+      const [line] = lines as [string];
+      expect(line).toMatch(/^The app icon follows your colour theme and light or dark choice\./);
+      // It waits for a leave with no live share and no notification in the tray.
+      expect(line).toMatch(/leave Lumiback/);
+      expect(line).toMatch(/sharing your location/);
+      expect(line).toMatch(/notifications/);
+      // PRODUCT.md: no em dashes in product copy.
+      expect(line).not.toContain("\u2014");
+    });
+  });
+
+  it("offers a Solid surfaces switch, off at first, that turns glass and ambient light off", async () => {
+    const root = await render();
+    // The pressable that reaches Android's accessibility tree, not the Row around it.
+    const switches = (): ReactTestInstance[] =>
+      root.findAll(
+        (n) =>
+          n.props.accessibilityRole === "switch" &&
+          n.props.accessibilityState !== undefined &&
+          typeof n.props.onPress === "function",
+        { deep: false },
+      );
+    expect(switches()).toHaveLength(1);
+    const row = switches()[0]!;
+    expect(row.props.accessibilityLabel).toBe(
+      "Solid surfaces, Plain cards and no background light, for easier reading",
+    );
+    expect(row.props.accessibilityState).toEqual({ checked: false });
+    const taps = (haptic.tap as jest.Mock).mock.calls.length;
+    await act(async () => (row.props.onPress as () => void)());
+    expect(haptic.tap).toHaveBeenCalledTimes(taps + 1);
+    expect(solid()).toBe(true);
+    expect(switches()[0]!.props.accessibilityState).toEqual({ checked: true });
+    await act(async () => setPrefs({ solidSurfaces: false }));
   });
 
   for (const mode of ["light", "dark"] as const) {

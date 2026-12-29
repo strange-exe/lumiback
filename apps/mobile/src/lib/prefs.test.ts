@@ -57,6 +57,15 @@ test("stored values override defaults; unknown or wrongly typed values are ignor
   expect(parsePrefs(JSON.stringify({ appearance: "purple" })).appearance).toBe("system");
 });
 
+test("the solid surfaces switch: off by default, kept when on, wrongly typed values ignored", () => {
+  expect(DEFAULT_PREFS.solidSurfaces).toBe(false);
+  // Prefs saved before the switch existed have no such key: surfaces stay glass.
+  expect(parsePrefs(JSON.stringify({ theme: "led" })).solidSurfaces).toBe(false);
+  expect(parsePrefs(JSON.stringify({ solidSurfaces: "yes" })).solidSurfaces).toBe(false);
+  const on = { ...DEFAULT_PREFS, solidSurfaces: true };
+  expect(parsePrefs(JSON.stringify(on))).toEqual(on);
+});
+
 test("the hostel board switch: on by default, kept when off, and survives a round trip", () => {
   expect(DEFAULT_PREFS.hostelBoard).toBe(true);
   // Prefs saved before the hostel board existed have no such key: it loads as on.

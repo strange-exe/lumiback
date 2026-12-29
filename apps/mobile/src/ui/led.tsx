@@ -254,6 +254,12 @@ function Ticker({ text }: { text: string }): ReactNode {
 }
 
 /**
+ * The board's padding, the gap between its parts, and the gap under its label row. Today's
+ * loading outline uses the same, so nothing moves when the board arrives.
+ */
+export const BOARD_SPACE = { padding: space(6), gap: space(5), head: space(2) } as const;
+
+/**
  * The status board: a label row (state on the left, a time on the right), the LED figure, then
  * whatever the screen puts under it (title, actions). `glow` adds the breathing light behind it.
  */
@@ -294,13 +300,13 @@ export function LedBoard({
           borderCurve: "continuous",
           borderWidth: 1,
           borderColor: c.boardLine,
-          padding: space(6),
-          gap: space(5),
+          padding: BOARD_SPACE.padding,
+          gap: BOARD_SPACE.gap,
           overflow: "hidden",
           boxShadow: c.shadow,
         }}
       >
-        <View style={{ gap: space(2) }}>
+        <View style={{ gap: BOARD_SPACE.head }}>
           <View
             style={{
               flexDirection: "row",

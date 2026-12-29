@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Locator } from "./fixtures";
 
 import { ADMIN_STATE, STUDENT_STATE } from "../playwright.config";
-import { allowLocation, API, checkOut, ensureIn, watchForErrors } from "./helpers";
+import { allowLocation, API, AS_STUDENT_TWO, checkOut, ensureIn, watchForErrors } from "./helpers";
 
 // Wave 2 alerts on the website: the follow-up timings in Settings, a student who is out
 // reaching the hostel office and sending Help, and the office handling the help request.
@@ -82,6 +82,9 @@ test.describe("as an admin", () => {
 });
 
 test.describe("as a student who is out", () => {
+  // Two check-outs: the second seeded student, so the first stays under its hourly limit.
+  test.use(AS_STUDENT_TWO);
+
   test("can reach the office, and Help asks first, then sends", async ({ page, request }) => {
     const errors = watchForErrors(page);
     await allowLocation(page.context()); // one fix, at once, instead of a prompt

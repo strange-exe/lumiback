@@ -2,12 +2,22 @@ import { readFileSync } from "node:fs";
 
 import { expect, test, type Browser, type Page } from "./fixtures";
 
-import { ADMIN_STATE, DEVELOPER_STATE, STUDENT_STATE, WARDEN_STATE } from "../playwright.config";
+import {
+  ADMIN_STATE,
+  DEVELOPER_STATE,
+  STUDENT_STATE,
+  STUDENT_TWO_STATE,
+  WARDEN_STATE,
+} from "../playwright.config";
 import { API, checkOut, designMatrix, ensureIn, watchForErrors } from "./helpers";
 
 // Wave 4 on the website: the office's Reports page (counts per hostel, never names) and the
 // developers' Errors page (scrubbed reports from the website and the app). The numbers, the
 // scoping and the scrubbing are covered by the backend's tests; here: the pages. Lean on purpose.
+
+/** The seeded students' first names (scripts/e2e_server.py), both in Hostel 3. The report test
+ * gives each a finished trip first, so a report that leaked names would show either. */
+const SEEDED_NAMES = ["Riya", "Ishaan"];
 
 /** An access token from a session the setup project saved. */
 function tokenFrom(file: string): string {
@@ -27,13 +37,16 @@ async function open(browser: Browser, state: string): Promise<Page> {
 }
 
 test("the office reads a report for the last 30 days and downloads it", async ({ browser }) => {
-  // One finished trip today, so the report has something in it whatever ran before.
-  const student = await open(browser, STUDENT_STATE);
-  try {
-    await checkOut(student, "Rajpur Road");
-    await ensureIn(student);
-  } finally {
-    await student.context().close();
+  // A finished trip today for each seeded student, so the report counts both whatever ran
+  // before, and the name check below has names it could leak.
+  for (const state of [STUDENT_STATE, STUDENT_TWO_STATE]) {
+    const student = await open(browser, state);
+    try {
+      await checkOut(student, "Rajpur Road");
+      await ensureIn(student);
+    } finally {
+      await student.context().close();
+    }
   }
 
   const page = await open(browser, ADMIN_STATE);
@@ -52,8 +65,8 @@ test("the office reads a report for the last 30 days and downloads it", async ({
     await expect(page.getByRole("region", { name: "Week by week" })).toContainText(
       /\d+ trips?, \d+ late/,
     );
-    // Counts only: the seeded student's name appears nowhere.
-    await expect(page.locator("main")).not.toContainText("Riya");
+    // Counts only: neither seeded student's name appears anywhere.
+    for (const name of SEEDED_NAMES) await expect(page.locator("main")).not.toContainText(name);
 
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download CSV" }).click();
@@ -65,7 +78,7 @@ test("the office reads a report for the last 30 days and downloads it", async ({
     expect(text.codePointAt(0)).toBe(0xfeff);
     expect(text.split("\n")[0]).toContain("Hostel,Outings,Left through a gate");
     expect(text).toContain("All hostels");
-    expect(text).not.toContain("Riya");
+    for (const name of SEEDED_NAMES) expect(text).not.toContain(name);
 
     await designMatrix(page, "reports");
     expect(errors).toEqual([]);

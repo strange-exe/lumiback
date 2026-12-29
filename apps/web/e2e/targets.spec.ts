@@ -1,0 +1,48 @@
+import type { Locator } from "@playwright/test";
+
+import { ADMIN_STATE } from "../playwright.config";
+
+import { expect, test } from "./fixtures";
+
+/**
+ * Standalone controls on the Phase 1 exemplar screens are 48 px tall targets on a phone
+ * (.claude/specs/redesign.md 2.1 and 5; 40 px is only for office controls inside table rows at
+ * md and up).
+ */
+const PHONE = { width: 390, height: 844 };
+const SIGNED_OUT = { cookies: [], origins: [] };
+
+async function expectTall(target: Locator, label: string): Promise<void> {
+  const box = (await target.boundingBox())!;
+  expect(box.height, `${label}: ${JSON.stringify(box)}`).toBeGreaterThanOrEqual(48);
+}
+
+test.describe("signed out", () => {
+  test.use({ storageState: SIGNED_OUT, viewport: PHONE });
+
+  test("sign-in: Forgot password? is a 48 px target", async ({ page }) => {
+    await page.goto("/sign-in");
+    await expectTall(page.getByRole("link", { name: "Forgot password?" }), "Forgot password?");
+  });
+
+  test("landing: the follow section's join link is a 48 px target", async ({ page }) => {
+    await page.goto("/");
+    const link = page
+      .locator("section", { has: page.locator("#follow-heading") })
+      .getByRole("link", { name: "Have a join code?" });
+    await expectTall(link, "Have a join code?");
+  });
+});
+
+test.describe("office", () => {
+  test.use({ storageState: ADMIN_STATE, viewport: PHONE });
+
+  test("the Register's filter pills are 48 px targets", async ({ page }) => {
+    await page.goto("/admin");
+    const pills = page.getByRole("navigation", { name: "Filter" }).getByRole("link");
+    await expect(pills.first()).toBeVisible();
+    for (const pill of await pills.all()) {
+      await expectTall(pill, `filter ${await pill.textContent()}`);
+    }
+  });
+});

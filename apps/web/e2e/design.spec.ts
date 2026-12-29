@@ -6,6 +6,7 @@ import { THEME_COOKIE } from "../src/lib/theme";
 
 import {
   allowLocation,
+  AS_STUDENT_TWO,
   checkOut,
   ensureIn,
   KIOSK_TOKEN,
@@ -352,40 +353,99 @@ for (const scheme of SCHEMES) {
   });
 }
 
-test("reduced motion: the LED board's colon, glow and scan stop", async ({ page, context }) => {
-  // The glow and the scan band are LED night's alone (e2e/theme.spec.ts checks the others).
-  await context.addCookies([{ name: THEME_COOKIE, value: "led", url: "http://localhost:3000" }]);
-  await checkOut(page, "Library");
-  // The colon shows only an hour or more from the return time (it failed when the suite ran
-  // within an hour of curfew). Move this page's clock three hours further from it, back while
-  // time is left, on while late, and reload so the board starts on that clock.
-  const figure = page.getByRole("img", { name: / (left|late)$/ });
-  await expect(figure).toBeVisible();
-  const late = (await page.getByRole("img", { name: / late$/ }).count()) > 0;
-  const before = (await figure.getAttribute("aria-label")) ?? "";
-  await page.clock.setFixedTime(Date.now() + (late ? 3 : -3) * 3_600_000);
-  await page.reload();
-  // The server renders the real time first; wait for the board on the page's clock. React
-  // redraws the digits then (9 h to 12 h moves the colon), and a style read in between met a
-  // detached colon ("none").
-  await expect(figure).not.toHaveAccessibleName(before);
-  await expect(figure).toHaveAccessibleName(/hour/);
-  const colon = page.locator(".led-lit .led-colon").first();
-  const fx = page.locator(".led-stage-fx").first();
-  const names = async (): Promise<string[]> => [
-    await colon.evaluate((el) => getComputedStyle(el).animationName),
-    await fx.evaluate((el) => getComputedStyle(el, "::before").animationName),
-    await fx.evaluate((el) => getComputedStyle(el, "::after").animationName),
-  ];
-  // With motion allowed they run (so the check below can't pass vacuously)...
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  const moving = await names();
-  expect(moving[0]).toContain("led-blink");
-  expect(moving[1]).toBe("led-breathe");
-  expect(moving[2]).toBe("led-scan");
-  // ...and with reduced motion every one stops.
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  expect(await names()).toEqual(["none", "none", "none"]);
-  await page.screenshot({ path: `${SHOTS}/home-out-reduced-motion.png` });
-  await ensureIn(page);
+// As the second seeded student, to keep the first under its hourly check-out limit.
+test.describe("as the second student", () => {
+  test.use(AS_STUDENT_TWO);
+
+  test("reduced motion: the LED board's colon, glow and scan stop", async ({ page, context }) => {
+    // The glow and the scan band are LED night's alone (e2e/theme.spec.ts checks the others).
+    await context.addCookies([{ name: THEME_COOKIE, value: "led", url: "http://localhost:3000" }]);
+    await checkOut(page, "Library");
+    // The colon shows only an hour or more from the return time (it failed when the suite ran
+    // within an hour of curfew). Move this page's clock three hours further from it, back while
+    // time is left, on while late, and reload so the board starts on that clock.
+    const figure = page.getByRole("img", { name: / (left|late)$/ });
+    await expect(figure).toBeVisible();
+    const late = (await page.getByRole("img", { name: / late$/ }).count()) > 0;
+    const before = (await figure.getAttribute("aria-label")) ?? "";
+    await page.clock.setFixedTime(Date.now() + (late ? 3 : -3) * 3_600_000);
+    await page.reload();
+    // The server renders the real time first; wait for the board on the page's clock. React
+    // redraws the digits then (9 h to 12 h moves the colon), and a style read in between met a
+    // detached colon ("none").
+    await expect(figure).not.toHaveAccessibleName(before);
+    await expect(figure).toHaveAccessibleName(/hour/);
+    const colon = page.locator(".led-lit .led-colon").first();
+    const fx = page.locator(".led-stage-fx").first();
+    const names = async (): Promise<string[]> => [
+      await colon.evaluate((el) => getComputedStyle(el).animationName),
+      await fx.evaluate((el) => getComputedStyle(el, "::before").animationName),
+      await fx.evaluate((el) => getComputedStyle(el, "::after").animationName),
+    ];
+    // With motion allowed they run (so the check below can't pass vacuously)...
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const moving = await names();
+    expect(moving[0]).toContain("led-blink");
+    expect(moving[1]).toBe("led-breathe");
+    expect(moving[2]).toBe("led-scan");
+    // ...and with reduced motion every one stops.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await names()).toEqual(["none", "none", "none"]);
+    await page.screenshot({ path: `${SHOTS}/home-out-reduced-motion.png` });
+    await ensureIn(page);
+  });
 });
+
+/**
+ * The redesign's Phase 1 exemplar screens in every theme and mode, at both sizes, plus one run
+ * under more contrast (.claude/specs/redesign.md section 7), for the owner's review. Capture with
+ * SHOTS=before on the old build and SHOTS=after on the new one.
+ */
+const EXEMPLARS = SCREENS.filter((s) =>
+  ["landing", "sign-in", "home-in", "admin-register"].includes(s.name),
+);
+
+for (const theme of ["gate", "led", "dusk"] as const) {
+  for (const scheme of SCHEMES) {
+    for (const screen of EXEMPLARS) {
+      test(`exemplar ${screen.name} · ${theme} · ${scheme}`, async ({
+        page: studentPage,
+        browser,
+      }) => {
+        const context =
+          screen.auth === "admin" ? await browser.newContext({ storageState: ADMIN_STATE }) : null;
+        const page = context ? await context.newPage() : studentPage;
+        if (!screen.auth) await page.context().clearCookies();
+        await page
+          .context()
+          .addCookies([{ name: THEME_COOKIE, value: theme, url: "http://localhost:3000" }]);
+        await page.emulateMedia({ colorScheme: scheme });
+        const errors = watchForErrors(page);
+        for (const viewport of VIEWPORTS) {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          await screen.prepare(page);
+          await page.waitForLoadState("networkidle");
+          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+          await expect(screen.primary(page)).toBeInViewport();
+          const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+          expect(axe.violations.map((v) => v.id)).toEqual([]);
+          await page.screenshot({
+            path: `${SHOTS}/exemplar-${screen.name}-${theme}-${scheme}-${viewport.name}.png`,
+            fullPage: true,
+          });
+        }
+        if (theme === "gate" && scheme === "light") {
+          await page.emulateMedia({ colorScheme: scheme, contrast: "more" });
+          await screen.prepare(page);
+          await page.waitForLoadState("networkidle");
+          await page.screenshot({
+            path: `${SHOTS}/exemplar-${screen.name}-more-contrast.png`,
+            fullPage: true,
+          });
+        }
+        await context?.close();
+        expect(errors).toEqual([]);
+      });
+    }
+  }
+}

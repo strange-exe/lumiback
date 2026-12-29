@@ -1,12 +1,22 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 
+import { STUDENT_TWO_STATE } from "../playwright.config";
+
 /**
  * Seeded by backend/scripts/e2e_server.py into the local *_test database only. Every seeded
  * account shares this password; keep it equal to E2E_PASSWORD there.
  */
 export const E2E_PASSWORD = "lantern@123";
 export const STUDENT = { email: "e2e@geu.ac.in", password: E2E_PASSWORD };
+/**
+ * A second seeded student (Ishaan Rana, Hostel 3) for tests that check out and come back. The
+ * backend allows 20 check-outs an hour per student (CHECK_OUTS in backend/app/api/outings.py)
+ * and a full run used 19 on STUDENT, so the check-out-heavy tests use this one instead.
+ */
+export const STUDENT_TWO = { email: "e2e-two@geu.ac.in", password: E2E_PASSWORD };
+/** In a describe block, `test.use(AS_STUDENT_TWO)` runs its tests signed in as STUDENT_TWO. */
+export const AS_STUDENT_TWO = { storageState: STUDENT_TWO_STATE };
 export const ADMIN = { email: "e2e-admin@geu.ac.in", password: E2E_PASSWORD };
 /** Warden of the seeded "Hostel 3". */
 export const WARDEN = { email: "e2e-warden@geu.ac.in", password: E2E_PASSWORD };
@@ -191,4 +201,59 @@ export async function newJoinCode(page: Page): Promise<string> {
   const code = page.getByText(/^[0-9A-Z]{5}-[0-9A-Z]{5}$/);
   await expect(code).toBeVisible();
   return (await code.textContent()) ?? "";
+}
+
+/**
+ * What breaks the L0 rule (redesign.md 2.4) on the page as it is now: form controls, and good,
+ * warn or danger text, inside an ambient region but on no L1 pane or opaque surface.
+ */
+export async function l0Problems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement);
+    const token = (name: string) => root.getPropertyValue(name).trim().toLowerCase();
+    const probe = document.createElement("span");
+    document.body.append(probe);
+    const rgb = (value: string): string => {
+      probe.style.color = value;
+      return getComputedStyle(probe).color;
+    };
+    const tones = new Set(["--good", "--warn", "--danger"].map((t) => rgb(token(t))));
+    const pane = rgb(token("--glass-pane"));
+    probe.remove();
+    const opaque = (el: Element): boolean => {
+      const bg = getComputedStyle(el).backgroundColor;
+      if (bg === pane) return true;
+      const m = /rgba?\(([^)]+)\)/.exec(bg);
+      if (!m) return false;
+      const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+      return parts.length < 4 || Number(parts[3]) === 1;
+    };
+    const covered = (el: Element, self: boolean): boolean => {
+      for (let n: Element | null = self ? el : el.parentElement; n; n = n.parentElement) {
+        if (n === document.body) return false;
+        if (opaque(n)) return true;
+      }
+      return false;
+    };
+    const visible = (el: Element) => (el as HTMLElement).offsetParent !== null;
+    const out: string[] = [];
+    for (const region of document.querySelectorAll(".ambient")) {
+      const controls = region.querySelectorAll(
+        "input:not([type=hidden]), select, textarea, [role=switch]",
+      );
+      for (const el of controls) {
+        if (visible(el) && !covered(el, false)) out.push(`control ${el.outerHTML.slice(0, 80)}`);
+      }
+      for (const el of region.querySelectorAll("*")) {
+        if (!visible(el) || !el.childNodes.length) continue;
+        const ownText = [...el.childNodes].some(
+          (c) => c.nodeType === Node.TEXT_NODE && c.textContent!.trim(),
+        );
+        if (ownText && tones.has(getComputedStyle(el).color) && !covered(el, true)) {
+          out.push(`tone ${el.outerHTML.slice(0, 80)}`);
+        }
+      }
+    }
+    return out;
+  });
 }

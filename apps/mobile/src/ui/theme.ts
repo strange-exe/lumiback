@@ -63,8 +63,11 @@ const gateLight = {
   heroDanger: "#ff7d72",
   shadow: "0 1px 2px rgba(20, 28, 34, 0.06), 0 8px 24px rgba(20, 28, 34, 0.08)",
   dock: "#15232a",
-  /** The dock's glass fill: the dock colour at 85%, laid over the blur (or alone where there is none). */
-  dockGlass: "#15232ad9",
+  /**
+   * The dock's glass fill: the dock colour at 90%, laid over the blur (or alone where there is
+   * none). 90% is the least that keeps dockMuted at 4.5:1 over a white scene.
+   */
+  dockGlass: "#15232ae6",
   /** The glass edge: a 1 px light hairline. */
   glassLine: "#ffffff1f",
   onDock: "#f1eee6",
@@ -83,6 +86,21 @@ const gateLight = {
   outSoft: "#c8f1f3",
   /** Scan's lift off the page: a soft shadow, per theme. */
   scanShadow: "0 10px 24px rgba(21, 35, 42, 0.30)",
+  /**
+   * Ambient light (every theme): two still, soft fields behind a page. Field A is the theme's
+   * accent glow (the website's --accent-glow) at 0.16 light / 0.14 dark; field B is outSoft at
+   * 0.16 in light and led at 0.08 in dark. Each is its source's hex plus an alpha byte.
+   */
+  ambientA: "#5fe0cf29",
+  ambientB: "#c8f1f329",
+  /** The light on the sign-in band: heroAccent at 0.24 over hero. */
+  heroAmbient: "#5fe0cf3d",
+  /** L1 pane: a card on ambient light. Surface at 0.72; text on it is tested over the lit dots. */
+  glassPane: "#fbfaf6b8",
+  /** L2 bar and L3 sheet: surface at 0.92 light, 0.96 dark, which pass over black and white. */
+  glassBar: "#fbfaf6eb",
+  /** The 1 px top highlight of a pane. */
+  glassEdge: "#ffffff8c",
 };
 
 export type Colors = typeof gateLight;
@@ -122,7 +140,7 @@ const gateDark: Colors = {
   heroDanger: "#f75e54",
   shadow: "0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 24px rgba(0, 0, 0, 0.35)",
   dock: "#18232a",
-  dockGlass: "#18232ad9",
+  dockGlass: "#18232ae6",
   glassLine: "#ffffff1f",
   onDock: "#ebf0ee",
   dockMuted: "#97a4a4",
@@ -135,6 +153,12 @@ const gateDark: Colors = {
   outText: "#6fd8cd",
   outSoft: "#05323a",
   scanShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+  ambientA: "#4fe3cf24",
+  ambientB: "#4fe3cf14",
+  heroAmbient: "#4fe3cf3d",
+  glassPane: "#10171ab8",
+  glassBar: "#10171af5",
+  glassEdge: "#ffffff14",
 };
 
 /**
@@ -176,7 +200,7 @@ const ledLight: Colors = {
   heroDanger: "#ff5a4e",
   shadow: "0 1px 2px rgba(17, 17, 19, 0.05), 0 8px 24px rgba(17, 17, 19, 0.08)",
   dock: "#111113",
-  dockGlass: "#111113d9",
+  dockGlass: "#111113e6",
   glassLine: "#ffffff1f",
   onDock: "#f2f2f3",
   dockMuted: "#9a9aa3",
@@ -189,6 +213,14 @@ const ledLight: Colors = {
   outText: "#b33a0c",
   outSoft: "#fde6db",
   scanShadow: "0 10px 24px rgba(232, 80, 26, 0.38)",
+  // LED light's link is the tightest text on ambient light (4.91): never raise ambientA above
+  // 29 or tint field B from a darker token.
+  ambientA: "#ffb08a29",
+  ambientB: "#fde6db29",
+  heroAmbient: "#ff6a2b3d",
+  glassPane: "#ffffffb8",
+  glassBar: "#ffffffeb",
+  glassEdge: "#ffffff8c",
 };
 
 const ledDark: Colors = {
@@ -226,7 +258,7 @@ const ledDark: Colors = {
   heroDanger: "#ff5a4e",
   shadow: "0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35)",
   dock: "#1b1c20",
-  dockGlass: "#1b1c20d9",
+  dockGlass: "#1b1c20e6",
   glassLine: "#ffffff1f",
   onDock: "#f2f2f3",
   dockMuted: "#9a9aa3",
@@ -240,6 +272,12 @@ const ledDark: Colors = {
   outText: "#ff7f45",
   outSoft: "#2a140b",
   scanShadow: "0 10px 24px rgba(232, 80, 26, 0.38)",
+  ambientA: "#ff9a6b24",
+  ambientB: "#ff6a2b14",
+  heroAmbient: "#ff6a2b3d",
+  glassPane: "#141518b8",
+  glassBar: "#141518f5",
+  glassEdge: "#ffffff14",
 };
 
 /**
@@ -281,7 +319,7 @@ const duskLight: Colors = {
   heroDanger: "#ff8378",
   shadow: "0 1px 2px rgba(27, 27, 37, 0.05), 0 8px 24px rgba(27, 27, 37, 0.07)",
   dock: "#191a24",
-  dockGlass: "#191a24d9",
+  dockGlass: "#191a24e6",
   glassLine: "#ffffff1f",
   onDock: "#efeef5",
   dockMuted: "#a6a5b8",
@@ -294,6 +332,12 @@ const duskLight: Colors = {
   outText: "#333881",
   outSoft: "#dee1ee",
   scanShadow: "0 10px 24px rgba(148, 83, 154, 0.34)",
+  ambientA: "#ca94d629",
+  ambientB: "#dee1ee29",
+  heroAmbient: "#ca94d63d",
+  glassPane: "#fcfbf8b8",
+  glassBar: "#fcfbf8eb",
+  glassEdge: "#ffffff8c",
 };
 
 const duskDark: Colors = {
@@ -331,7 +375,7 @@ const duskDark: Colors = {
   heroDanger: "#ff8378",
   shadow: "0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.32)",
   dock: "#20212e",
-  dockGlass: "#20212ed9",
+  dockGlass: "#20212ee6",
   glassLine: "#ffffff1a",
   onDock: "#efeef5",
   dockMuted: "#a6a5b8",
@@ -345,12 +389,21 @@ const duskDark: Colors = {
   outText: "#a9b5ff",
   outSoft: "#252a4e",
   scanShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+  ambientA: "#ca94d624",
+  ambientB: "#a9b5ff14",
+  heroAmbient: "#ca94d63d",
+  glassPane: "#171822b8",
+  glassBar: "#171822f5",
+  glassEdge: "#ffffff14",
 };
 
 export interface Theme {
   /** What Profile > Appearance calls it. */
   name: string;
-  /** Decorative glow (the board's breathing light, the scan band): LED night only. */
+  /**
+   * LED night's animated extras (the board's breathing light, the scan band): LED night only.
+   * Still ambient light is not this: every theme has it (ambientA and ambientB).
+   */
   glow: boolean;
   light: Colors;
   dark: Colors;
@@ -401,29 +454,53 @@ export const fonts = {
   semibold: "InstrumentSans_600SemiBold",
 } as const;
 
-/** One type scale for the whole app (see .claude/design.md). No weight above 600. */
+/**
+ * One type scale for the app and the website: a Major Third (1.25) from 16, in whole dp, with
+ * small (14) the one step off the ratio. Every line height is on the 4 dp grid. No weight above
+ * 600. RN sizes scale with Android's font size setting, like sp.
+ */
 export const type = {
-  display: { fontFamily: fonts.semibold, fontSize: 40, lineHeight: 44, letterSpacing: -0.8 },
-  title: { fontFamily: fonts.semibold, fontSize: 28, lineHeight: 34, letterSpacing: -0.4 },
-  headline: { fontFamily: fonts.semibold, fontSize: 20, lineHeight: 26, letterSpacing: -0.2 },
+  /** Big numbers and the sign-in headline (callers add tabular figures for numbers). */
+  display: { fontFamily: fonts.semibold, fontSize: 39, lineHeight: 44, letterSpacing: -0.8 },
+  /** A screen's one title (h1). */
+  title: { fontFamily: fonts.semibold, fontSize: 31, lineHeight: 36, letterSpacing: -0.6 },
+  /** Section heads (h2). */
+  subtitle: { fontFamily: fonts.semibold, fontSize: 25, lineHeight: 32, letterSpacing: -0.4 },
+  /** Card titles (h3). */
+  headline: { fontFamily: fonts.semibold, fontSize: 20, lineHeight: 28, letterSpacing: -0.2 },
   body: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 24 },
+  /** Dense body: secondary lines in rows and cards. */
+  small: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
+  /** Small at 600: field labels, board labels. */
   label: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 20 },
-  caption: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
-  /** A small sentence-case line above a title (callers colour it muted). */
-  eyebrow: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16 },
+  caption: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 20, letterSpacing: 0.13 },
+  /** The caption at 600: a small sentence-case line above a title (callers colour it muted). */
+  eyebrow: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 20, letterSpacing: 0.13 },
 } satisfies Record<string, TextStyle>;
 
 export const radius = { control: 14, card: 20, board: 22, sheet: 24, pill: 999 } as const;
+/**
+ * The spacing step: 4 dp. Spacing sits on an 8 dp grid, so n is one of 0, 2, 4, 6, 8, 10, 12, 16,
+ * 20, 24 or 32. The 4 dp half step (n = 1) is only for gaps inside one control, label and value
+ * stacks, the vertical padding of pills and the gap between a field and its hint.
+ */
 export const space = (n: number): number => n * 4;
-/** Screen edge padding and the gap between sections. */
-export const layout = { gutter: 20, section: 28 } as const;
+/** Screen edge padding (Material's compact margin) and the gap between sections. */
+export const layout = { gutter: 16, section: 32 } as const;
 
 /**
  * The floating dock: its height, how far it floats above the system navigation, and the Scan
  * button in its middle: the accent circle's size, the page-coloured ring around it, and how far
- * the circle's top rises above the dock's top edge.
+ * the circle's top rises above the dock's top edge. Scan with its ring is 64 dp, its touch area
+ * 72 dp (dock.tsx).
  */
-export const dock = { height: 64, lift: 10, scan: 60, ring: 4, rise: 22 } as const;
+export const dock = { height: 64, lift: 8, scan: 56, ring: 4, rise: 24 } as const;
+
+/**
+ * A dock tab's name: the caption size on a tight one-line height, so the icon and its name fit
+ * the 48 dp tab up to the dock's 1.3x font size cap (22 + 4 + 16 x 1.3 = 47 dp).
+ */
+export const dockLabel = { fontSize: type.caption.fontSize, lineHeight: 16 } as const;
 
 /**
  * Room a scrolling page keeps clear at the bottom so its end can scroll above the dock and the

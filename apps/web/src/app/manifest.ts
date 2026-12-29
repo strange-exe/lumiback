@@ -20,13 +20,13 @@ export default function manifest(): MetadataRoute.Manifest {
     background_color: PAGE,
     theme_color: PAGE,
     categories: ["lifestyle", "utilities"],
-    // The lantern (picked 2026-11-26). lantern-192.png is also the email logo
-    // (backend/app/email_templates.py).
+    // Seam (picked 2026-12-29). lantern-192.png stays: it is still the email logo
+    // (backend/app/email_templates.py). Rendered by apps/mobile/scripts/app-icon/render.js.
     icons: [
-      { src: "/icons/lantern-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/icons/lantern-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/icons/seam-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icons/seam-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       {
-        src: "/icons/lantern-maskable-512.png",
+        src: "/icons/seam-maskable-512.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",

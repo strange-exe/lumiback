@@ -9,7 +9,7 @@ import { fontVariables } from "@/lib/fonts";
 import { accessToken } from "@/lib/session";
 import { OPEN_GRAPH_BASE } from "@/lib/site";
 import { themeColor } from "@/lib/theme";
-import { currentTheme } from "@/lib/theme-server";
+import { currentSolid, currentTheme } from "@/lib/theme-server";
 
 import "./globals.css";
 
@@ -48,10 +48,16 @@ export default async function RootLayout({
 }: {
   children: ReactNode;
 }): Promise<ReactNode> {
-  const [token, theme] = await Promise.all([accessToken(), currentTheme()]);
+  const [token, theme, solid] = await Promise.all([accessToken(), currentTheme(), currentSolid()]);
   const liveShare = token ? await shareApi.activeTabShare(token).catch(() => null) : null;
   return (
-    <html lang="en-IN" data-theme={theme} className={fontVariables}>
+    // data-solid: Solid surfaces is on (Account), so glass layers are opaque (globals.css).
+    <html
+      lang="en-IN"
+      data-theme={theme}
+      data-solid={solid ? "" : undefined}
+      className={fontVariables}
+    >
       <body className="min-h-dvh">
         <ShareProvider initial={liveShare}>
           <LiveBar />

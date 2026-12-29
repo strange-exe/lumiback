@@ -1,6 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { Switch, View } from "react-native";
+
+import { launcherIconActive } from "../../../../modules/launcher-icon";
 
 import { setPrefs, THEME_NAMES, usePrefs, type Prefs, type ThemeName } from "@/lib/prefs";
 import { haptic } from "@/ui/haptics";
@@ -13,6 +15,14 @@ const THEME_LINES: Record<ThemeName, string> = {
   led: "Graphite and signal orange, like a station's LED board",
   dusk: "Soft paper with orchid and indigo",
 };
+
+/**
+ * Shown only where it is true: a build that can change its launcher icon (build 7 on, Android).
+ * The switch waits for a leave with no live share and no Lumiback notification in the tray
+ * (modules/launcher-icon), so the copy says so rather than "right after you leave".
+ */
+const ICON_FOOTER =
+  "The app icon follows your colour theme and light or dark choice. It changes after you leave Lumiback, while you are not sharing your location and no Lumiback notifications are showing.";
 
 const OPTIONS: { value: Prefs["appearance"]; title: string; detail?: string }[] = [
   { value: "system", title: "Match phone", detail: "Follows Android's dark theme setting" },
@@ -64,11 +74,20 @@ function Radio({ selected }: { selected: boolean }): ReactNode {
 }
 
 export default function Appearance(): ReactNode {
+  const c = useColors();
   const dark = useIsDark();
-  const { appearance, theme } = usePrefs();
+  const { appearance, theme, solidSurfaces } = usePrefs();
+  const toggleSolid = (on: boolean): void => {
+    haptic.tap();
+    void setPrefs({ solidSurfaces: on });
+  };
   return (
     <Screen edges={["bottom"]}>
-      <Section title="Colour theme" radiogroup>
+      <Section
+        title="Colour theme"
+        radiogroup
+        footer={launcherIconActive ? ICON_FOOTER : undefined}
+      >
         {THEME_NAMES.map((name) => {
           const selected = name === theme;
           const { name: title } = themes[name];
@@ -107,6 +126,24 @@ export default function Appearance(): ReactNode {
             />
           );
         })}
+      </Section>
+      <Section title="Surfaces" footer="Android's High contrast text turns this on as well.">
+        <Row
+          title="Solid surfaces"
+          detail="Plain cards and no background light, for easier reading"
+          // One focus stop that reads "title, detail, switch, on/off" (the Switch is hidden).
+          accessibilityRole="switch"
+          selected={solidSurfaces}
+          onPress={() => toggleSolid(!solidSurfaces)}
+          trailing={
+            <Switch
+              value={solidSurfaces}
+              onValueChange={toggleSolid}
+              trackColor={{ true: c.accent, false: c.line }}
+              thumbColor={c.surface}
+            />
+          }
+        />
       </Section>
     </Screen>
   );

@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 
-import { THEME_COOKIE, THEME_NAMES, themeCookieOptions } from "@/lib/theme";
+import { SOLID_COOKIE, SOLID_ON, THEME_COOKIE, THEME_NAMES, themeCookieOptions } from "@/lib/theme";
 import type { FormState } from "@/lib/types";
 
 /**
@@ -17,4 +17,18 @@ export async function saveTheme(_: FormState, form: FormData): Promise<FormState
   }
   (await cookies()).set(THEME_COOKIE, value, themeCookieOptions(process.env.NODE_ENV));
   return { error: null, notice: "Saved. This browser uses it from now on." };
+}
+
+/**
+ * Turns Solid surfaces on or off for this browser (a cookie, like the theme). The switch posts
+ * `solid=on` when ticked and nothing when not, so off is the absence of the field.
+ */
+export async function saveSolid(_: FormState, form: FormData): Promise<FormState> {
+  const jar = await cookies();
+  if (form.get("solid") === SOLID_ON) {
+    jar.set(SOLID_COOKIE, SOLID_ON, themeCookieOptions(process.env.NODE_ENV));
+    return { error: null, notice: "Saved. Surfaces are solid on this browser." };
+  }
+  jar.delete(SOLID_COOKIE);
+  return { error: null, notice: "Saved. Surfaces are see-through again on this browser." };
 }
