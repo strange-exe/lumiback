@@ -3,7 +3,10 @@ import { test } from "node:test";
 
 import {
   DEFAULT_THEME,
+  parseSolid,
   parseTheme,
+  SOLID_COOKIE,
+  SOLID_ON,
   THEME_COOKIE,
   THEME_MAX_AGE,
   themeColor,
@@ -54,6 +57,15 @@ test("the theme cookie lasts a year and is httpOnly, Lax, Secure in production",
     maxAge: THEME_MAX_AGE,
   });
   assert.equal(themeCookieOptions("development").secure, false);
+});
+
+test("Solid surfaces is off unless this browser turned it on (redesign.md 2.5, Q5)", () => {
+  assert.equal(SOLID_COOKIE, "lumiback_solid");
+  assert.equal(SOLID_ON, "on");
+  assert.equal(parseSolid("on"), true);
+  for (const other of [undefined, null, "", "off", "1", "true", "ON", " on"]) {
+    assert.equal(parseSolid(other), false, `${String(other)} -> off`);
+  }
 });
 
 test("the browser bar takes the theme's page colour, light and dark", () => {

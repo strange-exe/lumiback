@@ -32,11 +32,19 @@ function Notice({
   return (
     <p
       role="status"
-      className={`rounded-control px-4 py-3 text-ink ${tone === "danger" ? "bg-danger-soft" : "bg-accent-soft"}`}
+      className={`rounded-control p-4 text-ink ${tone === "danger" ? "bg-danger-soft" : "bg-accent-soft"}`}
     >
       {children}
     </p>
   );
+}
+
+/**
+ * An L1 glass pane (redesign.md 2.5): Today has ambient light, so forms and status-tone text sit
+ * on one of these, never on the page itself.
+ */
+function Pane({ children }: { children: ReactNode }): ReactNode {
+  return <div className="glass-pane rounded-sheet p-4 sm:p-6">{children}</div>;
 }
 
 /** Whether the emergency contact is following this outing (see SafeReturnNote). */
@@ -120,7 +128,9 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
     body = (
       <>
         <Notice tone="danger">Couldn&apos;t load today&apos;s rules. Reload to try again.</Notice>
-        <CheckOutForm profile={profile} />
+        <Pane>
+          <CheckOutForm profile={profile} />
+        </Pane>
       </>
     );
   } else if (!rules) {
@@ -141,7 +151,9 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
           </Notice>
         ) : null}
         {formNeeded && request !== undefined ? (
-          <RequestPanel rules={rules} request={request} profile={profile} now={now.getTime()} />
+          <Pane>
+            <RequestPanel rules={rules} request={request} profile={profile} now={now.getTime()} />
+          </Pane>
         ) : null}
         {/* On form days, checking out needs the approval first: the panel above comes first. */}
         {closed === "before" && (!formNeeded || approved) ? (
@@ -150,7 +162,11 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
             Reload this page then.
           </Notice>
         ) : null}
-        {closed === null && (!formNeeded || approved) ? <CheckOutForm profile={profile} /> : null}
+        {closed === null && (!formNeeded || approved) ? (
+          <Pane>
+            <CheckOutForm profile={profile} />
+          </Pane>
+        ) : null}
       </>
     );
   }
@@ -159,21 +175,21 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
     <div className="flex flex-col gap-10">
       <section aria-labelledby="checkout-heading" className="flex flex-col gap-6">
         <div>
-          <p className="font-display text-lg text-muted">Hi {user.name.split(" ")[0]},</p>
+          <p className="font-display text-headline text-muted">Hi {user.name.split(" ")[0]},</p>
           <h1 id="checkout-heading" className="font-display text-title text-ink">
             Heading out?
           </h1>
         </div>
         <LedStage tour="status">
           <LedBoard>
-            <p className="text-sm text-board-muted">Your status</p>
+            <p className="text-small text-board-muted">Your status</p>
             <LedFigure
               text="IN"
               state="in"
               label="In: you're not checked out"
               className="py-1 text-[clamp(4.25rem,22vw,6.5rem)]"
             />
-            <p className="border-t border-board-line pt-3 text-sm text-board-muted">
+            <p className="border-t border-board-line pt-4 text-small text-board-muted">
               Check out before you leave, and tap in when you&apos;re back.
             </p>
           </LedBoard>

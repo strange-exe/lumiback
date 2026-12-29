@@ -1,12 +1,20 @@
 import AxeBuilder from "@axe-core/playwright";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Page, Route } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
 import { ADMIN_STATE } from "../playwright.config";
-import { THEME_COOKIE, THEME_MAX_AGE, themeColor, type ThemeName } from "../src/lib/theme";
+import {
+  SOLID_COOKIE,
+  THEME_COOKIE,
+  THEME_MAX_AGE,
+  THEME_NAMES,
+  themeColor,
+  type ThemeName,
+} from "../src/lib/theme";
+import { FAULT_HEADER } from "../src/lib/test-faults";
 
-import { checkOut, ensureIn, watchForErrors } from "./helpers";
+import { checkOut, ensureIn, l0Problems, watchForErrors } from "./helpers";
 
 /**
  * Colour themes on the web (owner's pick, 2026-11-25): Gate glass by default, LED night and Dusk
@@ -79,7 +87,7 @@ for (const [width, stacked] of [
       // boundingBox() doesn't wait: read mid-render it gives null (1 run in 30 here). Wait first.
       const swatchEl = row.locator("[data-theme]");
       const nameEl = row.locator("span.font-bold");
-      const line = row.locator("span.text-sm");
+      const line = row.locator("span.text-small");
       await expect(swatchEl).toBeVisible();
       await expect(nameEl).toBeVisible();
       await expect(line).toBeVisible();
@@ -87,7 +95,7 @@ for (const [width, stacked] of [
       const name = (await nameEl.boundingBox())!;
       if (stacked) {
         expect(swatch.y).toBeGreaterThanOrEqual(name.y + name.height);
-        // Two lines at most (20 px line height at text-sm).
+        // Two lines at most (20 px line height at text-small).
         expect((await line.boundingBox())!.height).toBeLessThanOrEqual(41);
       } else {
         expect(swatch.x + swatch.width).toBeLessThanOrEqual(name.x);
@@ -100,6 +108,32 @@ for (const [width, stacked] of [
     ).toBe(false);
   });
 }
+
+test("a student turns Solid surfaces on and off on Account", async ({ page, context }) => {
+  const errors = watchForErrors(page);
+  await page.goto("/account");
+  await expect(page.locator("html")).not.toHaveAttribute("data-solid", /.*/);
+  const toggle = page.getByRole("switch", { name: "Use solid surfaces" });
+  await expect(toggle).not.toBeChecked();
+
+  await toggle.check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved. Surfaces are solid on this browser.")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-solid", "");
+  const cookie = (await context.cookies()).find((c) => c.name === SOLID_COOKIE);
+  expect(cookie).toMatchObject({ value: "on", httpOnly: true, path: "/" });
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-solid", "");
+  await expect(toggle).toBeChecked();
+
+  await toggle.uncheck();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved. Surfaces are see-through again")).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-solid", /.*/);
+  expect((await context.cookies()).some((c) => c.name === SOLID_COOKIE)).toBe(false);
+  expect(errors).toEqual([]);
+});
 
 test("an unknown stored theme falls back to Gate glass", async ({ page, context }) => {
   await useTheme(context, "neon");
@@ -128,7 +162,12 @@ test("hostel office staff reach the picker from My app", async ({ browser }) => 
   await context.close();
 });
 
-test("the decorative glow behind the board shows in LED night only", async ({ page, context }) => {
+// One check-out for both checks: the e2e student may check out 20 times an hour, and the suite
+// is close to that.
+test("while out: the board's glow is LED night's only, and forms sit on L1 in every palette", async ({
+  page,
+  context,
+}) => {
   await checkOut(page, "Library");
   const fx = page.locator(".led-stage-fx").first();
   const glow = () => fx.evaluate((el) => getComputedStyle(el, "::before").content);
@@ -137,6 +176,28 @@ test("the decorative glow behind the board shows in LED night only", async ({ pa
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "led");
   expect(await glow()).not.toBe("none");
+
+  // The L0 rule (redesign.md 2.4, glass.spec.ts) on the out view, with "I'm back" failing so its
+  // error is on screen.
+  const fail = (route: Route): Promise<void> =>
+    route.continue({
+      headers: { ...route.request().headers(), [FAULT_HEADER]: "/outings/current/return" },
+    });
+  const site = (url: URL): boolean => url.origin === "http://localhost:3000";
+  await page.route(site, fail);
+  for (const theme of THEME_NAMES) {
+    for (const scheme of ["light", "dark"] as const) {
+      await context.addCookies([
+        { name: THEME_COOKIE, value: theme, url: "http://localhost:3000" },
+      ]);
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.reload();
+      await page.getByRole("button", { name: "I'm back" }).click();
+      await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toBeVisible();
+      expect(await l0Problems(page), `out view in ${theme}/${scheme}`).toEqual([]);
+    }
+  }
+  await page.unroute(site, fail);
   await ensureIn(page);
 });
 

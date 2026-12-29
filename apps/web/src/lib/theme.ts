@@ -36,6 +36,18 @@ export function parseTheme(value: string | null | undefined): ThemeName {
     : DEFAULT_THEME;
 }
 
+/**
+ * Solid surfaces (redesign.md 2.5, Q5): glass layers turn opaque, as when the system asks for
+ * less transparency. Android has no setting that asks for it, so this browser can. A cookie set
+ * like the theme's, read by the root layout into <html data-solid>; no script.
+ */
+export const SOLID_COOKIE = "lumiback_solid";
+export const SOLID_ON = "on";
+
+export function parseSolid(value: string | null | undefined): boolean {
+  return value === SOLID_ON;
+}
+
 /** httpOnly: the server reads it to set <html data-theme>, so no page script needs it. */
 export function themeCookieOptions(nodeEnv: string | undefined) {
   return { ...cookieBase(nodeEnv), maxAge: THEME_MAX_AGE };

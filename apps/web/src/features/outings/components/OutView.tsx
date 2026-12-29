@@ -87,34 +87,37 @@ export function OutView({
         </p>
       )}
 
-      {overdue ? (
-        outing.late_reply ? (
-          <p role="status" className="rounded-control bg-accent-soft px-4 py-3 text-ink">
-            Thanks. You said you&apos;re {outing.late_reply === "safe" ? "safe" : "on your way"};
-            the hostel office can see your answer.
+      {/* Today has ambient light: its forms, errors and notices sit on an L1 pane (2.4 rule). */}
+      <div className="glass-pane flex flex-col gap-6 rounded-sheet p-4 sm:p-6">
+        {overdue ? (
+          outing.late_reply ? (
+            <p role="status" className="rounded-control bg-accent-soft px-4 py-3 text-ink">
+              Thanks. You said you&apos;re {outing.late_reply === "safe" ? "safe" : "on your way"};
+              the hostel office can see your answer.
+            </p>
+          ) : (
+            <LateReply />
+          )
+        ) : null}
+        {lateOptions.length > 0 ? (
+          <RunningLate dueAt={outing.expected_return_at} choices={lateOptions} />
+        ) : null}
+        <SafeReturnNote sessionId={outing.safe_return_session_id ?? null} state={safeReturn} />
+        {leave ? null : <ReturnButton />}
+        {outing.correction?.status === "pending" ? (
+          <p className="text-center text-sm text-muted">
+            You asked the hostel office to correct this outing. Waiting for their answer.
           </p>
         ) : (
-          <LateReply />
-        )
-      ) : null}
-      {lateOptions.length > 0 ? (
-        <RunningLate dueAt={outing.expected_return_at} choices={lateOptions} />
-      ) : null}
-      <SafeReturnNote sessionId={outing.safe_return_session_id ?? null} state={safeReturn} />
-      {leave ? null : <ReturnButton />}
-      {outing.correction?.status === "pending" ? (
-        <p className="text-center text-sm text-muted">
-          You asked the hostel office to correct this outing. Waiting for their answer.
-        </p>
-      ) : (
-        <Link
-          href={`/history?fix=${encodeURIComponent(outing.id)}#outing-${encodeURIComponent(outing.id)}`}
-          className="flex min-h-11 items-center justify-center self-center px-2 text-sm font-bold text-accent underline-offset-4 hover:underline"
-        >
-          Forgot to tap in?
-        </Link>
-      )}
-      <OfficeHelp office={outing.office} />
+          <Link
+            href={`/history?fix=${encodeURIComponent(outing.id)}#outing-${encodeURIComponent(outing.id)}`}
+            className="flex min-h-11 items-center justify-center self-center px-2 text-sm font-bold text-accent underline-offset-4 hover:underline"
+          >
+            Forgot to tap in?
+          </Link>
+        )}
+        <OfficeHelp office={outing.office} />
+      </div>
     </section>
   );
 }

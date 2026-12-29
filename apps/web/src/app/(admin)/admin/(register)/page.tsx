@@ -86,13 +86,13 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
 
   return (
     <div className="flex flex-col gap-10">
-      <section aria-labelledby="register-heading" className="flex flex-col gap-5">
+      <section aria-labelledby="register-heading" className="flex flex-col gap-6">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
           <h1 id="register-heading" className="font-display text-title text-ink">
             Register
           </h1>
           {/* Switched on, not proven working: a silent tablet is named below (admins). */}
-          <p className="text-sm text-muted">
+          <p className="text-small text-muted">
             Updates every minute · {overview.active_gates}{" "}
             {overview.active_gates === 1 ? "gate" : "gates"} switched on
           </p>
@@ -107,11 +107,11 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
         />
         <dl
           data-tour="register-board"
-          className="led-board grid grid-cols-2 gap-x-6 gap-y-5 p-5 sm:grid-cols-4 sm:p-6"
+          className="led-board grid grid-cols-2 gap-6 p-4 sm:grid-cols-4 sm:p-6"
         >
           {stats.map((stat) => (
             <div key={stat.label} className="flex min-w-0 flex-col-reverse gap-2">
-              <dt className="text-sm text-board-muted">{stat.label}</dt>
+              <dt className="text-small text-board-muted">{stat.label}</dt>
               <dd>
                 <LedFigure
                   text={String(stat.value)}
@@ -126,13 +126,13 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
       </section>
 
       <section aria-labelledby="out-heading" className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="out-heading" className="font-display text-xl text-ink">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h2 id="out-heading" className="font-display text-subtitle text-ink">
             Who&apos;s out
           </h2>
           <nav
             aria-label="Filter"
-            className="flex flex-wrap gap-1 rounded-control bg-accent-soft p-1"
+            className="flex flex-wrap gap-1 rounded-control bg-accent-soft p-2"
           >
             {STATES.map((s) => (
               // A plain link (no prefetch): following it remembers the choice.
@@ -144,7 +144,7 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
                   { q },
                 )}
                 aria-current={state === s.value ? "page" : undefined}
-                className={`flex min-h-10 items-center rounded-[10px] px-3 text-sm font-bold ${
+                className={`flex min-h-12 items-center rounded-control px-4 text-small font-bold ${
                   state === s.value ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
                 }`}
               >
@@ -155,7 +155,7 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
         </div>
         <RegisterSearch state={state} hostel={hostel?.id} q={q} typed={typed} />
         {leaveOn ? (
-          <p className="text-sm text-muted">
+          <p className="text-small text-muted">
             Students away on home leave are on the{" "}
             <Link
               href="/admin/leave?view=away"
@@ -179,7 +179,7 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
                       { q },
                     )}
                     aria-current={hostel?.id === h?.id ? "page" : undefined}
-                    className={`flex min-h-11 items-center rounded-control px-3 text-sm font-bold ${
+                    className={`flex min-h-12 items-center rounded-control px-4 text-small font-bold ${
                       hostel?.id === h?.id
                         ? "bg-accent-soft text-ink ring-1 ring-accent"
                         : "text-muted ring-1 ring-line hover:text-ink"
@@ -193,7 +193,7 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
           </nav>
         )}
         {outings.length === 0 ? (
-          <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">
+          <p className="rounded-sheet border border-dashed border-line px-6 py-10 text-center text-muted">
             {narrowed
               ? `Nobody ${where} is ${state === "overdue" ? "late" : "out"} right now.`
               : state === "overdue"
@@ -202,7 +202,7 @@ export default async function RegisterPage({ searchParams }: PageProps): Promise
           </p>
         ) : (
           <>
-            <p className="text-sm text-muted">{listCount(outings.length, outingsCut)}</p>
+            <p className="text-small text-muted">{listCount(outings.length, outingsCut)}</p>
             <OutingsTable outings={outings} nowIso={nowIso} />
           </>
         )}
@@ -254,7 +254,7 @@ function RunningLateNote({ outing }: { outing: AdminOuting }): ReactNode {
   const note = officeLateNote(outing, formatWhen);
   if (!note) return null;
   return (
-    <span className="mt-0.5 flex flex-col text-sm font-normal text-muted">
+    <span className="mt-1 flex flex-col text-small font-normal text-muted">
       <span>{note.moved}</span>
       {note.reason ? <span className="break-words">Reason: {note.reason}</span> : null}
     </span>
@@ -274,11 +274,11 @@ function RegisterSearch({
   typed: string;
 }): ReactNode {
   return (
-    <form method="get" role="search" className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-end gap-3">
+    <form method="get" role="search" className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-end gap-4">
         {state !== "all" && <input type="hidden" name="state" value={state} />}
         {hostel && <input type="hidden" name="hostel" value={hostel} />}
-        <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm font-bold text-ink">
+        <label className="flex min-w-0 flex-1 flex-col gap-2 text-small font-bold text-ink">
           Name or roll number
           <input
             type="search"
@@ -286,12 +286,12 @@ function RegisterSearch({
             defaultValue={typed || q}
             minLength={2}
             maxLength={MAX_Q}
-            className="min-h-12 rounded-control border border-line bg-surface px-4 text-base font-normal text-ink"
+            className="min-h-12 rounded-control border border-line bg-surface px-4 text-body font-normal text-ink"
           />
         </label>
         <button
           type="submit"
-          className="min-h-12 rounded-control bg-ink px-5 font-bold text-page hover:opacity-90"
+          className="min-h-12 rounded-control bg-ink px-6 font-bold text-page hover:opacity-90"
         >
           Search
         </button>
@@ -301,13 +301,13 @@ function RegisterSearch({
               ...(state !== "all" ? { state } : {}),
               ...(hostel ? { hostel } : {}),
             })}
-            className="flex min-h-12 items-center px-1 text-sm font-bold text-link underline-offset-4 hover:underline"
+            className="flex min-h-12 items-center px-2 text-small font-bold text-link underline-offset-4 hover:underline"
           >
             Clear search
           </a>
         )}
       </div>
-      {typed && !q && <p className="text-sm text-muted">Type at least 2 letters to search.</p>}
+      {typed && !q && <p className="text-small text-muted">Type at least 2 letters to search.</p>}
     </form>
   );
 }
@@ -315,7 +315,7 @@ function RegisterSearch({
 function OutingsTable({ outings, nowIso }: { outings: AdminOuting[]; nowIso: string }): ReactNode {
   return (
     <table className="block w-full text-left md:table">
-      <thead className="hidden border-b border-line text-sm text-muted md:table-header-group">
+      <thead className="hidden border-b border-line text-small text-muted md:table-header-group">
         <tr>
           <th scope="col" className="py-2 pr-4 font-normal">
             Student
@@ -336,53 +336,53 @@ function OutingsTable({ outings, nowIso }: { outings: AdminOuting[]; nowIso: str
       </thead>
       <tbody className="block divide-y divide-line border-y border-line md:table-row-group md:border-t-0">
         {outings.map((o) => (
-          <tr key={o.id} className="grid grid-cols-2 gap-x-4 gap-y-1.5 py-3.5 md:table-row">
-            <td className="col-span-2 min-w-0 md:py-3.5 md:pr-4">
+          <tr key={o.id} className="grid grid-cols-2 gap-x-4 gap-y-2 py-4 md:table-row">
+            <td className="col-span-2 min-w-0 md:py-2 md:pr-4">
               <StudentName outing={o} />
-              <p className="truncate text-sm text-muted">
+              <p className="truncate text-small text-muted">
                 {[o.roll_no, o.hostel, o.destination ? `to ${o.destination}` : null]
                   .filter(Boolean)
                   .join(" · ") || o.email}
               </p>
             </td>
-            <td className="text-sm md:py-3.5 md:pr-4">
+            <td className="text-small md:py-2 md:pr-4">
               <p className="tabular-nums text-ink">{formatWhen(o.left_at)}</p>
               <Via via={o.out_via} gate={o.out_gate} />
             </td>
-            <td className="text-sm tabular-nums text-ink md:py-3.5 md:pr-4">
+            <td className="text-small tabular-nums text-ink md:py-2 md:pr-4">
               <span className="text-muted md:hidden">Due </span>
               {formatWhen(o.expected_return_at)}
               <RunningLateNote outing={o} />
             </td>
-            <td className="text-sm font-bold md:py-3.5 md:pr-4">
-              <span className="flex flex-wrap gap-1.5">
+            <td className="text-small font-bold md:py-2 md:pr-4">
+              <span className="flex flex-wrap gap-2">
                 {o.status === "overdue" ? (
-                  <span className="inline-flex rounded-full bg-danger-soft px-2.5 py-1 text-danger">
+                  <span className="inline-flex rounded-full bg-danger-soft px-2 py-1 text-danger">
                     {formatMinutes(o.late_minutes)} late
                   </span>
                 ) : (
-                  <span className="inline-flex rounded-full bg-out-soft px-2.5 py-1 text-out">
+                  <span className="inline-flex rounded-full bg-out-soft px-2 py-1 text-out">
                     Out
                   </span>
                 )}
                 {o.late_reply ? (
-                  <span className="inline-flex rounded-full bg-line px-2.5 py-1 text-ink">
+                  <span className="inline-flex rounded-full bg-line px-2 py-1 text-ink">
                     {o.late_reply === "safe" ? "Says they're safe" : "On the way"}
                   </span>
                 ) : null}
                 {o.on_request ? (
-                  <span className="inline-flex rounded-full bg-good-soft px-2.5 py-1 text-good">
+                  <span className="inline-flex rounded-full bg-good-soft px-2 py-1 text-good">
                     Approved form
                   </span>
                 ) : null}
                 {o.home_leave ? (
-                  <span className="inline-flex rounded-full bg-accent-soft px-2.5 py-1 text-accent">
+                  <span className="inline-flex rounded-full bg-accent-soft px-2 py-1 text-accent">
                     Home leave
                   </span>
                 ) : null}
               </span>
             </td>
-            <td className="text-right md:py-3.5">
+            <td className="text-right md:py-2">
               <CorrectionDialog outing={o} kind="return" nowIso={nowIso} />
             </td>
           </tr>
@@ -408,49 +408,49 @@ function LateToday({
   return (
     <section aria-labelledby="late-heading" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 id="late-heading" className="font-display text-xl text-ink">
+        <h2 id="late-heading" className="font-display text-subtitle text-ink">
           Late today
         </h2>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Everyone who came back after their return time today, or is still out past it. Most late
           first.
         </p>
       </div>
       {late.length === 0 ? (
-        <p className="rounded-sheet border border-dashed border-line px-5 py-8 text-center text-muted">
+        <p className="rounded-sheet border border-dashed border-line px-6 py-8 text-center text-muted">
           {where ? `Nobody ${where} has been late today.` : "Nobody has been late today."}
         </p>
       ) : (
         <>
-          <p className="text-sm text-muted">{listCount(late.length, cut)}</p>
+          <p className="text-small text-muted">{listCount(late.length, cut)}</p>
           <ul className="flex flex-col divide-y divide-line border-y border-line">
             {late.map((o) => (
               <li
                 key={o.id}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3"
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-4"
               >
                 <div className="min-w-0">
                   <StudentName outing={o} />
-                  <p className="truncate text-sm text-muted">
+                  <p className="truncate text-small text-muted">
                     {[o.roll_no, o.hostel].filter(Boolean).join(" · ") || o.email} · due{" "}
                     {formatWhen(o.expected_return_at)}
                     {o.returned_at ? `, back ${formatWhen(o.returned_at)}` : ", not back yet"}
                   </p>
                   {inViaLabel(o.in_via) ? (
-                    <p className="text-sm text-muted">{inViaLabel(o.in_via)}</p>
+                    <p className="text-small text-muted">{inViaLabel(o.in_via)}</p>
                   ) : null}
                   <RunningLateNote outing={o} />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className={`inline-flex rounded-full px-2.5 py-1 text-sm font-bold ${
+                    className={`inline-flex rounded-full px-2 py-1 text-small font-bold ${
                       o.returned_at ? "bg-accent-soft text-accent" : "bg-danger-soft text-danger"
                     }`}
                   >
                     {formatMinutes(o.late_minutes)} late
                   </span>
                   {o.home_leave ? (
-                    <span className="inline-flex rounded-full bg-accent-soft px-2.5 py-1 text-sm font-bold text-accent">
+                    <span className="inline-flex rounded-full bg-accent-soft px-2 py-1 text-small font-bold text-accent">
                       Home leave
                     </span>
                   ) : null}
@@ -502,7 +502,7 @@ function NeedsAction({
         <Link
           key={kiosk.name}
           href="/admin/gates"
-          className="flex min-h-12 flex-1 items-center justify-between gap-3 rounded-control bg-danger px-4 font-bold text-surface hover:brightness-110"
+          className="flex min-h-12 flex-1 items-center justify-between gap-4 rounded-control bg-danger px-4 font-bold text-surface hover:brightness-110"
         >
           {kiosk.name} tablet not seen since {formatWhen(kiosk.seen_at)}
           <span aria-hidden="true">→</span>
@@ -511,7 +511,7 @@ function NeedsAction({
       {help ? (
         <Link
           href="/admin/escalations"
-          className="flex min-h-12 flex-1 items-center justify-between gap-3 rounded-control bg-danger px-4 font-bold text-surface hover:brightness-110"
+          className="flex min-h-12 flex-1 items-center justify-between gap-4 rounded-control bg-danger px-4 font-bold text-surface hover:brightness-110"
         >
           {help} {help === 1 ? "student asked" : "students asked"} for help
           <span aria-hidden="true">→</span>
@@ -520,7 +520,7 @@ function NeedsAction({
       {escalations ? (
         <Link
           href="/admin/escalations"
-          className="flex min-h-12 flex-1 items-center justify-between gap-3 rounded-control bg-danger px-4 font-bold text-surface hover:brightness-110"
+          className="flex min-h-12 flex-1 items-center justify-between gap-4 rounded-control bg-danger px-4 font-bold text-surface hover:brightness-110"
         >
           {escalations} late {escalations === 1 ? "student needs" : "students need"} follow-up
           <span aria-hidden="true">→</span>
@@ -529,7 +529,7 @@ function NeedsAction({
       {requests ? (
         <Link
           href="/admin/requests"
-          className="flex min-h-12 flex-1 items-center justify-between gap-3 rounded-control bg-accent-soft px-4 font-bold text-accent hover:brightness-95"
+          className="flex min-h-12 flex-1 items-center justify-between gap-4 rounded-control bg-accent-soft px-4 font-bold text-accent hover:brightness-95"
         >
           {requests} outing {requests === 1 ? "request" : "requests"} to decide
           <span aria-hidden="true">→</span>
@@ -538,7 +538,7 @@ function NeedsAction({
       {leave ? (
         <Link
           href="/admin/leave"
-          className="flex min-h-12 flex-1 items-center justify-between gap-3 rounded-control bg-accent-soft px-4 font-bold text-accent hover:brightness-95"
+          className="flex min-h-12 flex-1 items-center justify-between gap-4 rounded-control bg-accent-soft px-4 font-bold text-accent hover:brightness-95"
         >
           {leave} home leave {leave === 1 ? "request" : "requests"} to decide
           <span aria-hidden="true">→</span>
@@ -547,7 +547,7 @@ function NeedsAction({
       {corrections ? (
         <Link
           href="/admin/corrections"
-          className="flex min-h-12 flex-1 items-center justify-between gap-3 rounded-control bg-accent-soft px-4 font-bold text-accent hover:brightness-95"
+          className="flex min-h-12 flex-1 items-center justify-between gap-4 rounded-control bg-accent-soft px-4 font-bold text-accent hover:brightness-95"
         >
           {corrections} {corrections === 1 ? "outing" : "outings"} to correct
           <span aria-hidden="true">→</span>

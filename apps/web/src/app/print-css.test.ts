@@ -45,6 +45,17 @@ test("a printout hides the office's top bar, never a card's header", () => {
   assert.match(layout, /<header className="office-header /);
 });
 
+test("paper gets no ambient light and solid surfaces for every glass layer", () => {
+  assert.ok(hidden.includes(".ambient::before"), "the ambient fields are hidden on paper");
+  const solid = printRules().filter((r) => /background(-color)?:\s*var\(--surface\)/.test(r.body));
+  const selectors = solid.flatMap((r) => r.selectors);
+  for (const layer of [".glass-pane", ".glass-bar", ".glass-sheet"]) {
+    assert.ok(selectors.includes(layer), `${layer} prints on --surface`);
+  }
+  const pane = solid.find((r) => r.selectors.includes(".glass-pane"))!;
+  assert.match(pane.body, /box-shadow:\s*none/, "no shadow on paper");
+});
+
 test("table headers repeat only on tables that stay tables on paper", () => {
   const repeat = printRules().filter((r) => /display:\s*table-header-group/.test(r.body));
   assert.ok(repeat.length > 0, "real tables repeat their header row on every page");
