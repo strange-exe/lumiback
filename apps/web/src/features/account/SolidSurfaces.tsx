@@ -33,11 +33,15 @@ export function SolidSurfaces({ current }: { current: boolean }): ReactNode {
             name="solid"
             value="on"
             defaultChecked={current}
+            aria-labelledby="solid-label"
             aria-describedby="solid-hint"
             className="size-5 shrink-0 accent-[var(--accent)]"
           />
           <span className="flex min-w-0 flex-col gap-1">
-            <span className="font-bold text-ink">Use solid surfaces</span>
+            {/* The switch's name is this title alone; the hint below is its description. */}
+            <span id="solid-label" className="font-bold text-ink">
+              Use solid surfaces
+            </span>
             <span id="solid-hint" className="text-small text-muted">
               Panels and bars stop letting the page show through, which can be easier to read. Saved
               on this browser only.

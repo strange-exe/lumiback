@@ -113,7 +113,9 @@ test("a student turns Solid surfaces on and off on Account", async ({ page, cont
   const errors = watchForErrors(page);
   await page.goto("/account");
   await expect(page.locator("html")).not.toHaveAttribute("data-solid", /.*/);
-  const toggle = page.getByRole("switch", { name: "Use solid surfaces" });
+  // Named by its title alone; the hint is its description, so it is read once, not twice.
+  const toggle = page.getByRole("switch", { name: "Use solid surfaces", exact: true });
+  await expect(toggle).toHaveAccessibleDescription(/^Panels and bars stop letting the page show/);
   await expect(toggle).not.toBeChecked();
 
   await toggle.check();
