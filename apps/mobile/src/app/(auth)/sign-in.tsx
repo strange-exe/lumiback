@@ -1,15 +1,17 @@
 import { Link, router, useLocalSearchParams } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { useRef, useState, type ReactNode } from "react";
-import { type TextInput, View } from "react-native";
+import { Pressable, Text, type TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SIGNED_OUT_BY_SERVER, signInRefusal } from "@/lib/accounts";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { firstParam } from "@/lib/route-param";
-import { Illustration } from "@/ui/illustration";
-import { Button, Field, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
+import { SignInHero } from "@/screens/sign-in-hero";
+import { Button, Card, Field, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
 import { Sheet } from "@/ui/sheet";
-import { fonts, space, useColors } from "@/ui/theme";
+import { fonts, space, type, useColors, useIsDark } from "@/ui/theme";
 
 export default function SignIn(): ReactNode {
   const { signIn, signedOutByServer } = useAuth();
@@ -23,6 +25,16 @@ export default function SignIn(): ReactNode {
   // 5 wrong passwords in a row: sign-in is paused for this email; a reset lets them in now.
   const [locked, setLocked] = useState(false);
   const passwordRef = useRef<TextInput>(null);
+  // The status bar's icons: light while the hero band is under them, then the mode's own.
+  const dark = useIsDark();
+  const insets = useSafeAreaInsets();
+  const [bandHeight, setBandHeight] = useState(0);
+  const [pastBand, setPastBand] = useState(false);
+  const onScrollY = (y: number): void => {
+    // Only on crossing the band's bottom edge, so scrolling doesn't re-render the screen.
+    const past = bandHeight > 0 && y >= bandHeight - insets.top;
+    if (past !== pastBand) setPastBand(past);
+  };
   const resetPassword = (): void => {
     setLocked(false);
     router.push({ pathname: "/forgot-password", params: { email: email.trim() } });
@@ -52,27 +64,20 @@ export default function SignIn(): ReactNode {
   };
 
   return (
-    <Screen>
-      <View style={{ flex: 1, justifyContent: "center", gap: space(6) }}>
-        <View style={{ gap: space(3) }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space(1) }}>
-            <Illustration name="lantern-lit" size={56} />
-            <T tone="headline" style={{ color: c.accentText }}>
-              Lumiback
-            </T>
-          </View>
-          <T tone="display" accessibilityRole="header">
-            Head out.{"\n"}Get back safe.
-          </T>
-          <T tone="muted">Sign in with your university email.</T>
-        </View>
+    <Screen edges={["bottom"]} ambient onScrollY={onScrollY}>
+      {/* Light icons over the hero band; the mode's own once the band has scrolled away. */}
+      <StatusBar style={pastBand ? (dark ? "light" : "dark") : "light"} />
+      <SignInHero onLayout={(e) => setBandHeight(e.nativeEvent.layout.height)} />
+      <View style={{ flex: 1, gap: space(6) }}>
+        <T tone="muted">Sign in with your university email.</T>
         {verified ? (
           <Notice>Email confirmed. Sign in to start using Lumiback.</Notice>
         ) : signedOutByServer ? (
           // The app can't tell which of these happened, so it names none of them alone.
           <Notice tone="warn">{SIGNED_OUT_BY_SERVER}</Notice>
         ) : null}
-        <View style={{ gap: space(4) }}>
+        {/* The fields and the error sit on a pane, never straight on the page's light. */}
+        <Card style={{ padding: space(4), gap: space(4) }}>
           <Field
             label="University email"
             value={email}
@@ -93,17 +98,16 @@ export default function SignIn(): ReactNode {
             returnKeyType="go"
             onSubmitEditing={() => void submit()}
           />
-          <Link
-            href={{ pathname: "/forgot-password", params: { email: email.trim() } }}
-            style={{
-              alignSelf: "flex-end",
-              color: c.link,
-              fontFamily: fonts.semibold,
-              paddingVertical: 4,
-            }}
-            accessibilityRole="link"
-          >
-            Forgot password?
+          <Link href={{ pathname: "/forgot-password", params: { email: email.trim() } }} asChild>
+            {/* A 48 dp touch target (spec section 5); the words centred in it. */}
+            <Pressable
+              accessibilityRole="link"
+              style={{ alignSelf: "flex-end", minHeight: 48, justifyContent: "center" }}
+            >
+              <Text style={{ ...type.body, color: c.link, fontFamily: fonts.semibold }}>
+                Forgot password?
+              </Text>
+            </Pressable>
           </Link>
           <FormError message={error} />
           <Button
@@ -112,7 +116,7 @@ export default function SignIn(): ReactNode {
             busyLabel="Signing in…"
             onPress={() => void submit()}
           />
-        </View>
+        </Card>
         <T tone="small" style={{ textAlign: "center" }}>
           New here?{" "}
           <Link href="/register" style={{ color: c.link, fontFamily: fonts.semibold }}>
@@ -125,7 +129,7 @@ export default function SignIn(): ReactNode {
           That&apos;s 5 wrong passwords in a row, so sign-in for this email is paused for up to 15
           minutes. Reset your password with a link we email you to sign in now.
         </T>
-        <View style={{ gap: space(3) }}>
+        <View style={{ gap: space(2) }}>
           <Button label="Reset password" onPress={resetPassword} />
           <Button label="Not now" variant="secondary" onPress={() => setLocked(false)} />
         </View>

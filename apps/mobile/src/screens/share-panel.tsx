@@ -39,6 +39,7 @@ import {
   Button,
   Card,
   Chips,
+  ErrorPane,
   FormError,
   Heading,
   LoadFailed,
@@ -159,9 +160,11 @@ export function SharePanel({ header }: { header: ReactNode }): ReactNode {
   );
 
   return (
+    // Ambient light behind the panel: its cards are L1 panes, the board and the map opaque.
     <Screen
       edges={["top"]}
       scan={live}
+      ambient
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -199,7 +202,7 @@ export function SharePanel({ header }: { header: ReactNode }): ReactNode {
           onRetry={reload}
         />
       )}
-      {data ? <FormError message={error} /> : null}
+      {data ? <ErrorPane message={error} /> : null}
     </Screen>
   );
 }
@@ -274,7 +277,7 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
         title="Share your way back"
         lede="Pick a share contact or send a code, so a friend or family member can follow you home."
       />
-      <Card style={{ alignItems: "stretch", gap: space(5) }}>
+      <Card style={{ alignItems: "stretch", gap: space(6) }}>
         <View style={{ alignItems: "center" }}>
           <Illustration name="pin" size={170} />
         </View>
@@ -293,13 +296,16 @@ function Start({ onStarted }: { onStarted: () => Promise<void> }): ReactNode {
             setLength(v);
           }}
         />
-        <View style={{ gap: space(3) }}>
+        <View style={{ gap: space(4) }}>
           {facts.map((f) => (
             <View
               key={f.text}
-              style={{ flexDirection: "row", gap: space(3), alignItems: "flex-start" }}
+              style={{ flexDirection: "row", gap: space(4), alignItems: "flex-start" }}
             >
-              <Ionicons name={f.icon} size={20} color={c.good} style={{ marginTop: 2 }} />
+              {/* As tall as the text's first line, so the icon sits level with it. */}
+              <View style={{ height: type.body.lineHeight, justifyContent: "center" }}>
+                <Ionicons name={f.icon} size={20} color={c.good} />
+              </View>
               <T tone="muted" style={{ flex: 1 }}>
                 {f.text}
               </T>
@@ -520,7 +526,7 @@ function Live({
             .filter(Boolean)
             .join(". ")}
         />
-        <View style={{ position: "absolute", top: space(3), left: space(3) }}>
+        <View style={{ position: "absolute", top: space(4), left: space(4) }}>
           {fake && sending ? (
             <StatusChip label="● Faked" tone="danger" />
           ) : (
@@ -570,7 +576,7 @@ function Live({
                 variant="quiet"
                 accessibilityLabel={`Decline ${v.name}`}
                 busy={busy === `revoke-${v.id}`}
-                style={{ minHeight: 48, paddingHorizontal: space(3) }}
+                style={{ minHeight: 48, paddingHorizontal: space(4) }}
                 onPress={() => void revoke(v)}
               />
               <Button
@@ -612,7 +618,7 @@ function Live({
                 variant="quiet"
                 accessibilityLabel={`Remove ${v.name}`}
                 busy={busy === `revoke-${v.id}`}
-                style={{ minHeight: 48, paddingHorizontal: space(3) }}
+                style={{ minHeight: 48, paddingHorizontal: space(4) }}
                 onPress={() => void revoke(v)}
               />
             </PersonRow>
@@ -622,7 +628,7 @@ function Live({
 
       <WhoLooked looks={looks} />
 
-      <FormError message={error} />
+      <ErrorPane message={error} />
       <SettingsFix error={error} />
       <Button
         label="Stop sharing"
@@ -653,7 +659,7 @@ function WhoLooked({ looks }: { looks: AccessLogEntry[] }): ReactNode {
       {[...people.values()].slice(0, 6).map(({ entry, count }) => (
         <View
           key={`${entry.kind}:${entry.viewer_id ?? entry.viewer_name}`}
-          style={{ flexDirection: "row", alignItems: "center", gap: space(3), padding: space(4) }}
+          style={{ flexDirection: "row", alignItems: "center", gap: space(4), padding: space(4) }}
         >
           <Ionicons
             name={entry.kind === "admin" ? "shield-checkmark" : "eye-outline"}
@@ -681,7 +687,7 @@ function WhoLooked({ looks }: { looks: AccessLogEntry[] }): ReactNode {
 function PersonRow({ viewer, children }: { viewer: Viewer; children: ReactNode }): ReactNode {
   const c = useColors();
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space(3), padding: space(4) }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space(4), padding: space(4) }}>
       <View
         style={{
           width: 40,
@@ -692,7 +698,7 @@ function PersonRow({ viewer, children }: { viewer: Viewer; children: ReactNode }
           justifyContent: "center",
         }}
       >
-        <Text style={{ fontFamily: fonts.semibold, fontSize: 16, color: c.accentText }}>
+        <Text style={[type.body, { fontFamily: fonts.semibold, color: c.accentText }]}>
           {viewer.name.trim().charAt(0).toUpperCase() || "?"}
         </Text>
       </View>
@@ -774,21 +780,22 @@ function InviteSheet({
           borderColor: c.accent,
           backgroundColor: c.accentSoft,
           borderRadius: radius.control,
-          paddingVertical: space(5),
+          paddingVertical: space(6),
           alignItems: "center",
           gap: space(1),
         }}
       >
         <Text
           selectable
-          style={{
-            fontFamily: fonts.semibold,
-            fontSize: 30,
-            lineHeight: 36,
-            letterSpacing: 5,
-            color: c.accentText,
-            fontVariant: ["tabular-nums"],
-          }}
+          style={[
+            type.title,
+            {
+              fontFamily: fonts.semibold,
+              letterSpacing: 5,
+              color: c.accentText,
+              fontVariant: ["tabular-nums"],
+            },
+          ]}
         >
           {code?.code ?? "·····-·····"}
         </Text>

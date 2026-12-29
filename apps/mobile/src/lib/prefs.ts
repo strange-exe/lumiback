@@ -18,6 +18,11 @@ export interface Prefs {
   appearance: "system" | "light" | "dark";
   /** The colour theme. Per phone, not per account. */
   theme: ThemeName;
+  /**
+   * Profile > Appearance's "Solid surfaces": opaque cards and dock, no ambient light. Android
+   * has no reduce-transparency setting, so this stands in for one.
+   */
+  solidSurfaces: boolean;
   followRequests: boolean;
   returnReminders: boolean;
   shareStatus: boolean;
@@ -31,6 +36,7 @@ export const DEFAULT_PREFS: Prefs = {
   appearance: "system",
   // Gate glass for everyone, existing users included (owner, 2026-11-25).
   theme: "gate",
+  solidSurfaces: false,
   followRequests: true,
   returnReminders: true,
   shareStatus: true,
@@ -57,6 +63,7 @@ export function parsePrefs(raw: string | null): Prefs {
     }
     if (isThemeName(stored.theme)) next.theme = stored.theme;
     for (const key of [
+      "solidSurfaces",
       "followRequests",
       "returnReminders",
       "shareStatus",

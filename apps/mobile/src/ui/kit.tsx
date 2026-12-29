@@ -21,6 +21,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { loadFailedText } from "@/lib/words";
 import { DotBackground } from "@/ui/backdrop";
 import { useReducedMotion } from "@/ui/motion";
+import { OnAmbient, useCardSurface } from "@/ui/surfaces";
 import {
   fonts,
   layout,
@@ -31,6 +32,9 @@ import {
   useDockClearance,
   type Colors,
 } from "@/ui/theme";
+
+/** Every control's height (buttons, fields, segments): Material's 48 dp touch target. */
+const CONTROL = 48;
 
 /**
  * Scale-down on press: a physical "push" that springs back with a slight overshoot (native
@@ -98,16 +102,25 @@ export function Screen({
   edges = ["top", "bottom"],
   refreshControl,
   scan = false,
+  ambient = false,
   onViewport,
+  onScrollY,
 }: {
   children: ReactNode;
   edges?: ("top" | "bottom")[];
   refreshControl?: React.ComponentProps<typeof ScrollView>["refreshControl"];
   /** Status screens: the scan band passes over the dot grid. */
   scan?: boolean;
+  /**
+   * Student pages: ambient light behind the content, and cards on it become L1 glass panes.
+   * Form controls and good, warn or danger words must then sit on a card, not the page.
+   */
+  ambient?: boolean;
   /** What part of the page is in view (scroll offset and visible height), as it changes:
    * for content that counts as read once it's on screen (the hostel board card). */
   onViewport?: (view: Viewport) => void;
+  /** The scroll offset, every frame it changes (sign-in's status bar over its hero band). */
+  onScrollY?: (y: number) => void;
 }): ReactNode {
   const c = useColors();
   const clearance = useDockClearance();
@@ -117,7 +130,7 @@ export function Screen({
   const bottom = edges.includes("bottom") ? clearance - insets.bottom : clearance;
   return (
     <SafeAreaView edges={edges} style={{ flex: 1, backgroundColor: c.page }}>
-      <DotBackground scan={scan} />
+      <DotBackground scan={scan} ambient={ambient} />
       {/* Apps draw edge to edge, so Android no longer shrinks the window for the keyboard:
           shrink the page ourselves, and the scroll view keeps the focused field in sight. */}
       <KeyboardAvoidingView
@@ -143,16 +156,17 @@ export function Screen({
               : undefined
           }
           onScroll={
-            onViewport
+            onViewport || onScrollY
               ? (e) => {
                   view.current.scrollY = e.nativeEvent.contentOffset.y;
-                  onViewport({ ...view.current });
+                  onViewport?.({ ...view.current });
+                  onScrollY?.(view.current.scrollY);
                 }
               : undefined
           }
-          scrollEventThrottle={onViewport ? 100 : undefined}
+          scrollEventThrottle={onScrollY ? 16 : onViewport ? 100 : undefined}
         >
-          {children}
+          <OnAmbient.Provider value={ambient}>{children}</OnAmbient.Provider>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -162,6 +176,7 @@ export function Screen({
 type Tone =
   | "display"
   | "title"
+  | "subtitle"
   | "headline"
   | "heading" // alias of headline
   | "body"
@@ -192,13 +207,14 @@ export function T({
   const base: Record<Tone, TextStyle> = {
     display: { ...type.display, color: c.ink, fontVariant: ["tabular-nums"] },
     title: { ...type.title, color: c.ink },
+    subtitle: { ...type.subtitle, color: c.ink },
     headline: { ...type.headline, color: c.ink },
     heading: { ...type.headline, color: c.ink },
     body: { ...type.body, color: c.ink },
     muted: { ...type.body, color: c.muted },
     label: { ...type.label, color: c.ink },
     caption: { ...type.caption, color: c.muted },
-    small: { ...type.caption, color: c.muted },
+    small: { ...type.small, color: c.muted },
   };
   return (
     <Text
@@ -326,7 +342,7 @@ export function Button({
       accessibilityState={{ busy, disabled }}
       style={[
         {
-          minHeight: 52,
+          minHeight: CONTROL,
           borderRadius: radius.control,
           borderCurve: "continuous",
           borderWidth: 1,
@@ -401,7 +417,7 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
         style={{
           flexDirection: "row",
           alignItems: "center",
-          minHeight: 52,
+          minHeight: CONTROL,
           borderRadius: radius.control,
           borderCurve: "continuous",
           borderWidth: thick ? 2 : 1,
@@ -432,8 +448,9 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
           style={[
             {
               flex: 1,
-              minHeight: 50,
-              paddingVertical: space(3),
+              // Inside the box's 1 or 2 dp border, so the box stays 48 when the border thickens.
+              minHeight: CONTROL - 4,
+              paddingVertical: space(2),
               fontFamily: fonts.regular,
               fontSize: 16,
               color: c.ink,
@@ -581,25 +598,37 @@ export function Card({
   /** No shadow: for cards inside other surfaces. */
   flat?: boolean;
 }): ReactNode {
-  const c = useColors();
+  // On ambient light (a Screen with `ambient`) a card is an L1 glass pane; elsewhere opaque.
+  const surface = useCardSurface({ flat });
   return (
     <View
       style={[
+        surface,
         {
-          backgroundColor: c.surface,
-          borderColor: c.line,
-          borderWidth: 1,
           borderRadius: radius.card,
           borderCurve: "continuous",
-          padding: space(5),
+          padding: space(4),
           gap: space(4),
-          boxShadow: flat ? undefined : c.shadow,
         },
         style,
       ]}
     >
-      {children}
+      {/* What's inside sits on this card, not on the ambient light. */}
+      <OnAmbient.Provider value={false}>{children}</OnAmbient.Provider>
     </View>
+  );
+}
+
+/**
+ * A form error on its own, on a page with ambient light: red words sit on a pane, never on the
+ * light itself (spec 2.4). Nothing when there's no message.
+ */
+export function ErrorPane({ message }: { message: string | null }): ReactNode {
+  if (!message) return null;
+  return (
+    <Card flat style={{ padding: space(4) }}>
+      <FormError message={message} />
+    </Card>
   );
 }
 
@@ -707,11 +736,11 @@ export function Segmented<V extends string>({
             onPress={() => !selected && onChange(o.value)}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
-            // 44 tall in the track's 4 dp padding: the touch area takes that padding, 52 dp.
+            // 48 tall in the track's 4 dp padding: the touch area takes that padding, 56 dp.
             hitSlop={{ top: 4, bottom: 4 }}
             style={{
               flex: 1,
-              minHeight: 44,
+              minHeight: CONTROL,
               borderRadius: radius.control - 4,
               borderCurve: "continuous",
               alignItems: "center",
@@ -790,6 +819,8 @@ export function Section({
   radiogroup?: boolean;
 }): ReactNode {
   const c = useColors();
+  // An L1 pane on ambient light (inside a Card it is the plain surface: never glass on glass).
+  const surface = useCardSurface({ flat: true });
   const rows = (Array.isArray(children) ? children : [children]).filter(Boolean);
   return (
     <View style={{ gap: space(2) }}>
@@ -799,14 +830,10 @@ export function Section({
       <View
         accessibilityRole={radiogroup ? "radiogroup" : undefined}
         accessibilityLabel={radiogroup ? title : undefined}
-        style={{
-          backgroundColor: c.surface,
-          borderRadius: radius.card,
-          borderCurve: "continuous",
-          borderWidth: 1,
-          borderColor: c.line,
-          overflow: "hidden",
-        }}
+        style={[
+          surface,
+          { borderRadius: radius.card, borderCurve: "continuous", overflow: "hidden" },
+        ]}
       >
         {rows.map((row, i) => (
           <View key={i} style={i > 0 ? { borderTopWidth: 1, borderTopColor: c.line } : undefined}>

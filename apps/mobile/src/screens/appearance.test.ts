@@ -6,6 +6,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from "rea
 import Appearance from "@/app/(app)/profile/appearance";
 import { setPrefs, usePrefs } from "@/lib/prefs";
 import { haptic } from "@/ui/haptics";
+import { useSolidSurfaces } from "@/ui/surfaces";
 import { palettes, useColors, type Colors } from "@/ui/theme";
 
 jest.mock("@expo/vector-icons/Ionicons", () => () => null);
@@ -33,13 +34,15 @@ jest.mock("@/ui/kit", () => {
 });
 
 let tree: ReactTestRenderer | undefined;
-type Seen = { colors: Colors; theme: string };
+type Seen = { colors: Colors; theme: string; solid: boolean };
 /** Told, on each render, what the rest of the app sees while the screen is open. */
 const report = jest.fn<void, [Seen]>();
 const seen = (): Seen => report.mock.calls.at(-1)![0];
+const solid = (): boolean => seen().solid;
 
 function Probe({ onRender }: { onRender: (s: Seen) => void }): null {
-  onRender({ colors: useColors(), theme: usePrefs().theme });
+  const prefs = usePrefs();
+  onRender({ colors: useColors(), theme: prefs.theme, solid: useSolidSurfaces() });
   return null;
 }
 
@@ -185,6 +188,31 @@ describe("Profile > Appearance", () => {
       // PRODUCT.md: no em dashes in product copy.
       expect(line).not.toContain("\u2014");
     });
+  });
+
+  it("offers a Solid surfaces switch, off at first, that turns glass and ambient light off", async () => {
+    const root = await render();
+    // The pressable that reaches Android's accessibility tree, not the Row around it.
+    const switches = (): ReactTestInstance[] =>
+      root.findAll(
+        (n) =>
+          n.props.accessibilityRole === "switch" &&
+          n.props.accessibilityState !== undefined &&
+          typeof n.props.onPress === "function",
+        { deep: false },
+      );
+    expect(switches()).toHaveLength(1);
+    const row = switches()[0]!;
+    expect(row.props.accessibilityLabel).toBe(
+      "Solid surfaces, Plain cards and no background light, for easier reading",
+    );
+    expect(row.props.accessibilityState).toEqual({ checked: false });
+    const taps = (haptic.tap as jest.Mock).mock.calls.length;
+    await act(async () => (row.props.onPress as () => void)());
+    expect(haptic.tap).toHaveBeenCalledTimes(taps + 1);
+    expect(solid()).toBe(true);
+    expect(switches()[0]!.props.accessibilityState).toEqual({ checked: true });
+    await act(async () => setPrefs({ solidSurfaces: false }));
   });
 
   for (const mode of ["light", "dark"] as const) {

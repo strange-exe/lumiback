@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { Switch, View } from "react-native";
 
 import { launcherIconActive } from "../../../../modules/launcher-icon";
 
@@ -74,8 +74,13 @@ function Radio({ selected }: { selected: boolean }): ReactNode {
 }
 
 export default function Appearance(): ReactNode {
+  const c = useColors();
   const dark = useIsDark();
-  const { appearance, theme } = usePrefs();
+  const { appearance, theme, solidSurfaces } = usePrefs();
+  const toggleSolid = (on: boolean): void => {
+    haptic.tap();
+    void setPrefs({ solidSurfaces: on });
+  };
   return (
     <Screen edges={["bottom"]}>
       <Section
@@ -121,6 +126,24 @@ export default function Appearance(): ReactNode {
             />
           );
         })}
+      </Section>
+      <Section title="Surfaces" footer="Android's High contrast text turns this on as well.">
+        <Row
+          title="Solid surfaces"
+          detail="Plain cards and no background light, for easier reading"
+          // One focus stop that reads "title, detail, switch, on/off" (the Switch is hidden).
+          accessibilityRole="switch"
+          selected={solidSurfaces}
+          onPress={() => toggleSolid(!solidSurfaces)}
+          trailing={
+            <Switch
+              value={solidSurfaces}
+              onValueChange={toggleSolid}
+              trackColor={{ true: c.accent, false: c.line }}
+              thumbColor={c.surface}
+            />
+          }
+        />
       </Section>
     </Screen>
   );
