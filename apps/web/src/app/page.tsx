@@ -70,9 +70,11 @@ export default async function Landing(): Promise<ReactNode> {
 
       <main className="flex flex-1 flex-col">
         {/* Full bleed, under the header: the dark hero field with its ambient light. No photo
-            (owner, 2026-12-29). Text sits at the bottom so the buttons stay in the first view. */}
+            (owner, 2026-12-29). On a phone it is as tall as its words, which start just under the
+            header; from md it is min(88svh, 47.5rem) tall with the text at the bottom, the
+            buttons still in the first view. */}
         <section aria-labelledby="hero-heading" className="hero-field -mt-16">
-          <div className="mx-auto flex min-h-[min(88svh,47.5rem)] max-w-6xl flex-col justify-end px-4 pb-8 pt-24 sm:px-6 md:grid md:grid-cols-12 md:items-end md:gap-8 md:pb-16">
+          <div className="mx-auto flex max-w-6xl flex-col px-4 pb-8 pt-24 sm:px-6 md:grid md:min-h-[min(88svh,47.5rem)] md:grid-cols-12 md:items-end md:gap-8 md:pb-16">
             <div className="reveal flex flex-col gap-6 md:col-span-7">
               <h1 id="hero-heading" className="font-display text-hero text-on-hero">
                 Head out.

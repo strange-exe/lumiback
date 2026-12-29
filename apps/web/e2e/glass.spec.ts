@@ -321,11 +321,22 @@ test.describe("the landing hero", () => {
   ] as const) {
     test(`at ${width}x${height} the buttons are in the first view`, async ({ page }) => {
       await page.setViewportSize({ width, height });
+      // Still, so the words' scroll-driven reveal doesn't shift the boxes measured below.
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto("/");
       await expect(page.locator('.hero-field a[href="/register"]')).toBeInViewport();
       const box = (await page.locator(".hero-field").boundingBox())!;
-      expect(box.height).toBeGreaterThanOrEqual(Math.min(0.88 * height, 760) - 1);
       expect(box.y).toBe(0);
+      const h1 = (await page.locator("#hero-heading").boundingBox())!;
+      if (width >= 768) {
+        expect(box.height).toBeGreaterThanOrEqual(Math.min(0.88 * height, 760) - 1);
+      } else {
+        // A phone: no tall empty field above the words. They start 32 px under the 64 px
+        // header, and the hero ends 32 px under its last line (the Android link).
+        expect(h1.y).toBeLessThanOrEqual(64 + 32 + 1);
+        const android = (await page.locator('.hero-field a[href="/download"]').boundingBox())!;
+        expect(box.y + box.height - (android.y + android.height)).toBeLessThanOrEqual(32 + 1);
+      }
     });
   }
 });
