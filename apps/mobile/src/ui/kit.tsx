@@ -21,7 +21,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { loadFailedText } from "@/lib/words";
 import { DotBackground } from "@/ui/backdrop";
 import { useReducedMotion } from "@/ui/motion";
-import { OnAmbient, useOnAmbient, usePane } from "@/ui/surfaces";
+import { OnAmbient, useCardSurface } from "@/ui/surfaces";
 import {
   fonts,
   layout,
@@ -598,21 +598,12 @@ export function Card({
   /** No shadow: for cards inside other surfaces. */
   flat?: boolean;
 }): ReactNode {
-  const c = useColors();
   // On ambient light (a Screen with `ambient`) a card is an L1 glass pane; elsewhere opaque.
-  const pane = usePane({ flat });
-  const lit = useOnAmbient();
+  const surface = useCardSurface({ flat });
   return (
     <View
       style={[
-        lit
-          ? pane
-          : {
-              backgroundColor: c.surface,
-              borderColor: c.line,
-              borderWidth: 1,
-              boxShadow: flat ? undefined : c.shadow,
-            },
+        surface,
         {
           borderRadius: radius.card,
           borderCurve: "continuous",

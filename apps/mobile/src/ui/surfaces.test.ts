@@ -3,7 +3,7 @@ import { AccessibilityInfo } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { setPrefs } from "@/lib/prefs";
-import { usePane, useSolidSurfaces } from "@/ui/surfaces";
+import { OnAmbient, useCardSurface, usePane, useSolidSurfaces } from "@/ui/surfaces";
 import { palettes } from "@/ui/theme";
 
 jest.mock("expo-secure-store", () => ({
@@ -85,5 +85,42 @@ describe("solid surfaces", () => {
   it("come on with iOS's Reduce transparency", async () => {
     await render({ reduceTransparency: true });
     expect(last().solid).toBe(true);
+  });
+});
+
+describe("a card's surface", () => {
+  const seen = jest.fn<void, [ReturnType<typeof useCardSurface>]>();
+  function Card({ flat }: { flat?: boolean }): null {
+    seen(useCardSurface({ flat }));
+    return null;
+  }
+  const show = async (lit: boolean, flat?: boolean): Promise<ReturnType<typeof useCardSurface>> => {
+    jest.spyOn(AccessibilityInfo, "isHighTextContrastEnabled").mockResolvedValue(false);
+    jest.spyOn(AccessibilityInfo, "isReduceTransparencyEnabled").mockResolvedValue(false);
+    await act(async () => {
+      tree = create(
+        createElement(OnAmbient.Provider, { value: lit }, createElement(Card, { flat })),
+      );
+    });
+    return seen.mock.calls.at(-1)![0];
+  };
+
+  it("is the opaque surface off ambient light, with or without its shadow", async () => {
+    const c = palettes["gate/light"];
+    expect(await show(false)).toEqual({
+      backgroundColor: c.surface,
+      borderColor: c.line,
+      borderWidth: 1,
+      boxShadow: c.shadow,
+    });
+    act(() => tree?.unmount());
+    expect((await show(false, true)).boxShadow).toBeUndefined();
+  });
+
+  it("is the L1 pane on ambient light", async () => {
+    const c = palettes["gate/light"];
+    const lit = await show(true, true);
+    expect(lit.backgroundColor).toBe(c.glassPane);
+    expect(lit.boxShadow).toBe(`inset 0 1px 0 ${c.glassEdge}`);
   });
 });

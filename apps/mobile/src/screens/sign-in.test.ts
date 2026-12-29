@@ -1,25 +1,14 @@
 import { StatusBar } from "expo-status-bar";
 import { createElement, type ReactNode } from "react";
-import {
-  AccessibilityInfo,
-  Dimensions,
-  Image,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-  type ImageStyle,
-  type TextStyle,
-  type ViewStyle,
-} from "react-native";
+import { AccessibilityInfo, Dimensions, Image, Text, TextInput, View } from "react-native";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
 import SignIn from "@/app/(auth)/sign-in";
 import { SIGNED_OUT_BY_SERVER } from "@/lib/accounts";
 import { setPrefs } from "@/lib/prefs";
+import { flat, offL1, words } from "@/screens/layers.testing";
 import { Notice } from "@/ui/kit";
-import { layout, palettes, type Colors } from "@/ui/theme";
+import { layout, palettes } from "@/ui/theme";
 
 // 2026-12-07: when the server ends the session (a refused refresh), sign-in says the student
 // was signed out instead of opening as if nothing happened. "Email confirmed" (arriving from
@@ -135,17 +124,8 @@ describe("sign-in after the server ended the session", () => {
   });
 });
 
-const flat = (node: ReactTestInstance): ViewStyle & TextStyle & ImageStyle =>
-  (StyleSheet.flatten(node.props.style as ViewStyle) ?? {}) as ViewStyle & TextStyle & ImageStyle;
-
 const band = (tree: ReactTestRenderer): ReactTestInstance =>
   tree.root.find((n) => n.type === View && n.props.testID === "hero-band");
-
-const words = (node: ReactTestInstance): string =>
-  [node.props.children]
-    .flat(Infinity)
-    .filter((x) => typeof x === "string")
-    .join("");
 
 describe("the sign-in hero band", () => {
   it("is full bleed on the hero colour, under the status bar, with ambient light below it", async () => {
@@ -276,27 +256,3 @@ describe("what sits on the page's ambient light", () => {
     expect(tree.root.findAllByType(Text).some((t) => flat(t).color === c.danger)).toBe(true);
   });
 });
-
-/**
- * Everything that must not sit on L0 (spec 2.4): inputs, switches, and words in the good, warn
- * or danger colour. Each needs an ancestor that is an L1 pane or opaque (and not the page).
- * Returns what fails, by its words.
- */
-function offL1(root: ReactTestInstance, c: Colors): string[] {
-  const status = new Set([c.good, c.warn, c.danger]);
-  const needs = root.findAll(
-    (n) =>
-      n.type === TextInput ||
-      n.type === Switch ||
-      (n.type === Text && status.has(String(flat(n).color))),
-  );
-  const backed = (n: ReactTestInstance): boolean => {
-    for (let p = n.parent; p; p = p.parent) {
-      const bg = flat(p).backgroundColor;
-      if (typeof bg !== "string" || bg === c.page || bg === "transparent") continue;
-      if (bg === c.glassPane || /^#[0-9a-f]{6}$/i.test(bg)) return true;
-    }
-    return false;
-  };
-  return needs.filter((n) => !backed(n)).map((n) => words(n) || String(n.type));
-}

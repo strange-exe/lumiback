@@ -96,3 +96,21 @@ export function usePane({ flat = false }: { flat?: boolean } = {}): Pick<
     boxShadow: solid ? (flat ? undefined : c.shadow) : flat ? edge : `${c.shadow}, ${edge}`,
   };
 }
+
+/**
+ * A card's surface: an L1 pane on a page with ambient light, the opaque surface anywhere else
+ * (office, sheets, screens not moved to the redesign yet). `flat` drops the shadow.
+ */
+export function useCardSurface({ flat = false }: { flat?: boolean } = {}): ReturnType<
+  typeof usePane
+> {
+  const c = useColors();
+  const pane = usePane({ flat });
+  if (useOnAmbient()) return pane;
+  return {
+    backgroundColor: c.surface,
+    borderColor: c.line,
+    borderWidth: 1,
+    boxShadow: flat ? undefined : c.shadow,
+  };
+}
