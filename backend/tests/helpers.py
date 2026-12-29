@@ -107,6 +107,17 @@ def kiosk_qr(client: TestClient, kiosk_token: str) -> str:
 
 IST_OFFSET_MIN = 330
 
+# SQL for a return time that has just passed and still falls on today's IST date: 5 minutes ago,
+# or halfway since midnight IST when 5 minutes ago was yesterday. Late today and the register count
+# return times from midnight IST, and a CI run can cross it.
+_IST_MIDNIGHT_SQL = (
+    "(date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')"
+)
+JUST_DUE_TODAY_SQL = (
+    f"GREATEST(now() - interval '5 minutes', "
+    f"{_IST_MIDNIGHT_SQL} + (now() - {_IST_MIDNIGHT_SQL}) / 2)"
+)
+
 
 def ist_now_minutes() -> int:
     """Minutes since midnight on the campus clock, right now."""

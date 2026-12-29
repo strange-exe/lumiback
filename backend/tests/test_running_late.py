@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from tests import test_alerts as base
+from tests.helpers import JUST_DUE_TODAY_SQL
 from tests.test_alerts import (
     ADMIN,
     ANNA,
@@ -217,11 +218,13 @@ def test_the_register_late_list_and_record_show_both_times_and_the_reason(
     assert at(row["expected_return_at"]) - at(row["original_return_at"]) == timedelta(minutes=60)
     assert row["status"] == "out"  # due in 50 min now
     assert client.get("/admin/outings", headers=office["B"]).json() == []
-    # Back after the new time: on tonight's late list with both times.
+    # Back after the new time: on tonight's late list with both times. Just due, and on today's
+    # IST date even when the suite runs across midnight (Late today counts from midnight IST).
     db.execute(
         text(
-            "UPDATE outings SET expected_return_at = now() - interval '5 minutes', "
-            "original_return_at = now() - interval '65 minutes', returned_at = now()"
+            "UPDATE outings SET expected_return_at = due, "
+            "original_return_at = due - interval '60 minutes', returned_at = now() "
+            f"FROM (SELECT {JUST_DUE_TODAY_SQL} AS due) AS t"
         )
     )
     db.commit()
