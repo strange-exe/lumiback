@@ -66,7 +66,7 @@
   --hero-hover: #edf3f11f;
   --hero-edge: #edf3f18c;
   --glass-pane: #fbfaf6b8;
-  --glass-bar: #fbfaf6e6;
+  --glass-bar: #fbfaf6eb;
   --glass-edge: #ffffff8c;
   color-scheme: light;
 }
@@ -120,7 +120,7 @@
   --hero-hover: #f2f2f31f;
   --hero-edge: #f2f2f38c;
   --glass-pane: #ffffffb8;
-  --glass-bar: #ffffffe6;
+  --glass-bar: #ffffffeb;
   --glass-edge: #ffffff8c;
   color-scheme: light;
 }
@@ -174,7 +174,7 @@
   --hero-hover: #efeef51f;
   --hero-edge: #efeef58c;
   --glass-pane: #fcfbf8b8;
-  --glass-bar: #fcfbf8e6;
+  --glass-bar: #fcfbf8eb;
   --glass-edge: #ffffff8c;
   color-scheme: light;
 }

@@ -213,10 +213,8 @@ for (const { id } of THEMES) {
       for (const t of L1_CONTROLS) check(`L1 ${t}`, fg(t), l1, 3);
 
       // L2 and L3: bars and sheets over arbitrary content, so over pure black and pure white.
-      // One known gap, kept visible rather than hidden: Dusk light's --warn on the 0.90 bar over
-      // pure black is 4.40 (it needs 0.914). The spec's alphas were computed for muted, link,
-      // field and focus only, and the app shares these values, so the owner decides; until then
-      // no warn text goes on a bar or a sheet (none does today).
+      // Light bars are 0.92 (eb), the app's glassBar: at 0.90 Dusk light's --warn over pure
+      // black was 4.40 (it needs 0.914), so the owner moved the web to the app's value.
       for (const under of ["#000000", "#ffffff"]) {
         const bar = composite(under, v("--glass-bar"));
         for (const t of L1_TEXT) check(`L2 over ${under} ${t}`, fg(t), bar, 4.5);
@@ -239,8 +237,7 @@ for (const { id } of THEMES) {
       for (const t of ["--ink", "--link"]) check(`header ${t}`, fg(t), header, 4.5);
       check("header --focus", fg("--focus"), header, 3);
 
-      const known = id === "dusk" && mode === "light" ? ["L2 over #000000 --warn: 4.40 < 4.5"] : [];
-      assert.deepEqual(failures, known);
+      assert.deepEqual(failures, []);
     });
 
     test(`${id}/${mode}: ambient, glass and hero-state tokens are their sources plus an alpha`, () => {
@@ -259,7 +256,7 @@ for (const { id } of THEMES) {
         "--hero-hover": src("--on-hero") + "1f",
         "--hero-edge": src("--on-hero") + "8c",
         "--glass-pane": src("--surface") + "b8",
-        "--glass-bar": src("--surface") + (dark ? "f5" : "e6"),
+        "--glass-bar": src("--surface") + (dark ? "f5" : "eb"),
         "--glass-edge": dark ? "#ffffff14" : "#ffffff8c",
       };
       for (const [token, value] of Object.entries(want)) {
