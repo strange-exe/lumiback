@@ -7,6 +7,8 @@
 // Not run in CI (no browser there): run it by hand after build.js and commit the PNGs.
 //   node apps/mobile/scripts/app-icon/build.js && node apps/mobile/scripts/app-icon/render.js
 // or only some outputs, by path under apps/mobile: render.js assets/mark
+// Sign-in's mark (assets/mark) is drawn from the <theme>-dark/foreground.svg files: whenever
+// those change, render assets/mark too, not only assets/app-icon, or sign-in shows the old mark.
 // Playwright comes from apps/web's dev dependencies. One-time setup:
 //   cd apps/web && npx playwright install chromium
 //

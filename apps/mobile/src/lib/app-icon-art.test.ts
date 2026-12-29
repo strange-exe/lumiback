@@ -11,6 +11,7 @@ import {
   VARIANT_IDS,
   WEB,
 } from "../../scripts/app-icon/build";
+import { jobs as renderJobs } from "../../scripts/app-icon/render";
 
 // The launcher icon art (scripts/app-icon): the committed files are what the generator writes,
 // at the sizes Android needs, in colours that come from the themes. Art only reaches phones in a
@@ -58,6 +59,22 @@ describe("icon files", () => {
     for (const f of ["foreground.png", "background.png", "monochrome.png"]) {
       const png = pngHeader(join(mobile, "assets/app-icon/expo", f));
       expect([f, png.width, png.height]).toEqual([f, 1024, 1024]);
+    }
+  });
+
+  it("include sign-in's mark, one per theme from its dark foreground, rendered at 160 px", () => {
+    // render.js draws it with the icons; a run limited to assets/app-icon would leave it stale.
+    for (const theme of ["gate", "led", "dusk"]) {
+      const out = join(mobile, `assets/mark/seam-${theme}.png`);
+      const j = renderJobs().find((x: { out: string }) => x.out === out);
+      expect([theme, j?.src, j?.px, j?.alpha]).toEqual([
+        theme,
+        `${theme}-dark/foreground.svg`,
+        160,
+        true,
+      ]);
+      const png = pngHeader(out);
+      expect([theme, png.width, png.height, png.colourType]).toEqual([theme, 160, 160, RGBA]);
     }
   });
 
