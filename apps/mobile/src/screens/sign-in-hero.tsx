@@ -10,14 +10,34 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { timeLeft } from "@/lib/led";
+import { usePrefs, type ThemeName } from "@/lib/prefs";
 import { AmbientLight } from "@/ui/backdrop";
-import { Illustration } from "@/ui/illustration";
 import { LedBoard } from "@/ui/led";
 import { useMotionSetting } from "@/ui/motion";
 import { useSolidSurfaces } from "@/ui/surfaces";
 import { layout, space, type, useColors } from "@/ui/theme";
 
 const DOTS = require("../../assets/led/dot-dark.png");
+
+/**
+ * The launcher icon's mark ("Seam"), cropped close, in each theme's dark colours: the band is
+ * dark in every mode. Rendered by scripts/app-icon/render.js from the icon's own SVG sources.
+ */
+const MARKS: Record<ThemeName, number> = {
+  gate: require("../../assets/mark/seam-gate.png"),
+  led: require("../../assets/mark/seam-led.png"),
+  dusk: require("../../assets/mark/seam-dusk.png"),
+};
+
+/** The mark's size, the LED figure's, and the band's padding: small enough that at font scale 1
+ *  the whole form, Sign in included, is on a 412x915 dp phone's first screen (sign-in.test.ts). */
+export const HERO = {
+  mark: 40,
+  figure: 48,
+  pad: space(4),
+  gap: space(4),
+  headlineScale: 1.5,
+} as const;
 
 /** The example countdown: 1:12 h down to 58 min, a minute every few seconds, then again. */
 const START = 72;
@@ -45,6 +65,7 @@ export function SignInHero({
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const solid = useSolidSurfaces();
+  const { theme } = usePrefs();
   const [band, setBand] = useState({ width, height: bandMinHeight(height) });
   return (
     <View
@@ -99,17 +120,29 @@ export function SignInHero({
         testID="hero-content"
         style={{
           paddingHorizontal: space(4),
-          paddingTop: insets.top + space(6),
-          paddingBottom: space(6),
-          gap: space(6),
+          paddingTop: insets.top + HERO.pad,
+          paddingBottom: HERO.pad,
+          gap: HERO.gap,
         }}
       >
-        <View style={{ gap: space(4) }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space(1) }}>
-            <Illustration name="lantern-lit" size={56} variant="hero" />
+        <View style={{ gap: space(2) }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
+            <Image
+              testID="hero-mark"
+              source={MARKS[theme]}
+              importantForAccessibility="no"
+              accessibilityElementsHidden
+              style={{ width: HERO.mark, height: HERO.mark }}
+            />
             <Text style={[type.headline, { color: c.onHero }]}>Lumiback</Text>
           </View>
-          <Text style={[type.display, { color: c.onHero }]} accessibilityRole="header">
+          {/* Already 39 dp: it grows to 1.5x at most, so at font scale 2 the email field still
+              starts on the first screen. Everything else in the band grows in full. */}
+          <Text
+            style={[type.display, { color: c.onHero }]}
+            accessibilityRole="header"
+            maxFontSizeMultiplier={HERO.headlineScale}
+          >
             {"Head out.\nGet back safe."}
           </Text>
         </View>
@@ -136,14 +169,14 @@ function ExampleBoard(): ReactNode {
     <View
       testID="hero-board"
       accessible
-      accessibilityLabel="An example of the status board a student sees while out: time left until they're due back at 9:30 PM, after tapping out at the main gate at 8:18 PM, while sharing their location with two people."
+      accessibilityLabel="An example of the status board a student sees while out: time left until they're due back at 9:30 PM, after tapping out at the main gate at 8:18 PM."
     >
+      {/* No sharing line here: the band stays short enough to leave the form on screen. */}
       <LedBoard
         label="Time left"
         aside="Example"
         reading={timeLeft(minutes)}
-        figureSize={64}
-        ticker="Sharing your location with Ananya and Dad until you're back"
+        figureSize={HERO.figure}
       >
         <View style={{ flexDirection: "row", gap: space(4) }}>
           <Fact term="Left" value="Main Gate, 8:18 PM" />

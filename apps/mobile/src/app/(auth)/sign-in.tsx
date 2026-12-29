@@ -68,7 +68,7 @@ export default function SignIn(): ReactNode {
       {/* Light icons over the hero band; the mode's own once the band has scrolled away. */}
       <StatusBar style={pastBand ? (dark ? "light" : "dark") : "light"} />
       <SignInHero onLayout={(e) => setBandHeight(e.nativeEvent.layout.height)} />
-      <View style={{ flex: 1, gap: space(6) }}>
+      <View style={{ flex: 1, gap: space(4) }}>
         <T tone="muted">Sign in with your university email.</T>
         {verified ? (
           <Notice>Email confirmed. Sign in to start using Lumiback.</Notice>

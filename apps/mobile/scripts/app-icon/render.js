@@ -6,6 +6,7 @@
 //
 // Not run in CI (no browser there): run it by hand after build.js and commit the PNGs.
 //   node apps/mobile/scripts/app-icon/build.js && node apps/mobile/scripts/app-icon/render.js
+// or only some outputs, by path under apps/mobile: render.js assets/mark
 // Playwright comes from apps/web's dev dependencies. One-time setup:
 //   cd apps/web && npx playwright install chromium
 //
@@ -33,6 +34,8 @@ function loadPlaywright() {
 
 const FULL = "0 0 108 108";
 const SHOWN = "18 18 72 72";
+/** The mark alone, cropped close: its drawn pixels span about 27.4 to 80.6 of the canvas. */
+const MARK = "26 26 56 56";
 
 /**
  * One output: source SVG (relative to svg/), crop (viewBox), size in px, shape of the corners
@@ -102,6 +105,20 @@ function jobs() {
       false,
     ),
   );
+  // Sign-in's hero band (src/screens/sign-in-hero.tsx): the mark on its own, one per theme. The
+  // band is always dark, so each uses its theme's dark foreground. Shown at 40 dp: 160 px covers
+  // xxxhdpi. JS-bundled art under assets/mark/, outside fingerprint.config.js's native list.
+  for (const theme of ["gate", "led", "dusk"])
+    list.push(
+      job(
+        path.join(assets, `mark/seam-${theme}.png`),
+        `${theme}-dark/foreground.svg`,
+        MARK,
+        160,
+        "square",
+        true,
+      ),
+    );
   return list;
 }
 
@@ -117,7 +134,11 @@ async function main() {
   const { chromium } = loadPlaywright();
   const browser = await chromium.launch();
   const page = await browser.newPage({ deviceScaleFactor: 1 });
-  for (const j of jobs()) {
+  // Optional path prefixes (relative to apps/mobile): render only those outputs, so new art
+  // doesn't re-encode the native icons (any byte change there moves the runtime fingerprint).
+  const only = process.argv.slice(2).map((p) => path.join(MOBILE, p));
+  const picked = jobs().filter((j) => only.length === 0 || only.some((p) => j.out.startsWith(p)));
+  for (const j of picked) {
     const text = sized(fs.readFileSync(path.join(SVG, j.src), "utf8"), j.crop, j.px);
     const radius = j.shape === "circle" ? "50%" : j.shape === "square" ? "0" : j.shape;
     await page.setViewportSize({ width: j.px, height: j.px });

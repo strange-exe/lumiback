@@ -7,7 +7,9 @@ import SignIn from "@/app/(auth)/sign-in";
 import { SIGNED_OUT_BY_SERVER } from "@/lib/accounts";
 import { setPrefs } from "@/lib/prefs";
 import { flat, offL1, words } from "@/screens/layers.testing";
+import { HERO } from "@/screens/sign-in-hero";
 import { Notice } from "@/ui/kit";
+import { LedFigure } from "@/ui/led";
 import { layout, palettes } from "@/ui/theme";
 
 // 2026-12-07: when the server ends the session (a refused refresh), sign-in says the student
@@ -139,9 +141,9 @@ describe("the sign-in hero band", () => {
     expect(style.marginHorizontal).toBe(-layout.gutter);
     expect(style.marginTop).toBe(-layout.gutter);
     const content = tree.root.find((n) => n.props.testID === "hero-content");
-    // Its words clear the status bar (top inset 32) by 24.
-    expect(flat(content)).toMatchObject({ paddingHorizontal: 16, paddingTop: 32 + 24 });
-    expect(flat(content).paddingBottom).toBe(24);
+    // Its words clear the status bar (top inset 32) by 16 (owner, 2026-12-29: a shorter band).
+    expect(flat(content)).toMatchObject({ paddingHorizontal: 16, paddingTop: 32 + 16 });
+    expect(flat(content).paddingBottom).toBe(16);
     // The page under the form has ambient light.
     expect(tree.root.find((n) => n.props.testID === "screen").props.ambient).toBe(true);
   });
@@ -176,6 +178,69 @@ describe("the sign-in hero band", () => {
     expect(headline.props.accessibilityRole).toBe("header");
   });
 
+  it("shows the app icon's Seam mark in the chosen theme, hidden from screen readers", async () => {
+    for (const theme of ["gate", "led", "dusk"] as const) {
+      await act(async () => setPrefs({ theme }));
+      const tree = await render();
+      const mark = band(tree).find((n) => n.type === Image && n.props.testID === "hero-mark");
+      // jest's asset transform names the file it required.
+      expect(JSON.stringify(mark.props.source)).toContain(`seam-${theme}`);
+      expect(flat(mark)).toMatchObject({ width: 40, height: 40 });
+      expect(mark.props.importantForAccessibility).toBe("no");
+      act(() => tree.unmount());
+      rendered = undefined;
+    }
+    await act(async () => setPrefs({ theme: "gate" }));
+  });
+
+  // The band's first-screen budget (owner, 2026-12-29). Measured in the react-native-web preview
+  // of a 412x915 dp phone (24 dp gesture bar): at font scale 1 the band is about 401 dp and Sign
+  // in ends at about 782; at font scale 2 the email field ends at about 825. The next four pin
+  // the parts that set those numbers, so a change that pushes the form down has to change a test.
+  it("uses a 40 dp mark, a 48 dp LED figure and 8 dp grid spacing", async () => {
+    const tree = await render();
+    const content = tree.root.find((n) => n.props.testID === "hero-content");
+    expect(flat(content).gap).toBe(16);
+    expect(HERO).toMatchObject({ mark: 40, figure: 48, pad: 16, gap: 16 });
+    for (const v of [HERO.mark, HERO.figure, HERO.pad, HERO.gap]) expect(v % 8).toBe(0);
+    const figure = band(tree).find((n) => n.type === LedFigure);
+    expect(figure.props.size).toBe(48);
+  });
+
+  it("keeps the countdown and Left / Back by, without the board's sharing line", async () => {
+    const tree = await render();
+    const board = band(tree).find((n) => n.props.testID === "hero-board");
+    expect(board.findAll((n) => n.props.testID === "led-ticker")).toEqual([]);
+    const texts = board.findAllByType(Text).map(words);
+    expect(texts).toEqual(expect.arrayContaining(["Time left", "Left", "Back by"]));
+    expect(texts.join(" ")).not.toMatch(/sharing/i);
+    // Its spoken example says only what the board shows.
+    expect(String(board.props.accessibilityLabel)).not.toMatch(/sharing/i);
+  });
+
+  it("lets the 39 dp headline grow to 1.5x at most; the rest of the band grows in full", async () => {
+    const tree = await render();
+    const texts = band(tree).findAllByType(Text);
+    const headline = texts.find((t) => words(t) === "Head out.\nGet back safe.")!;
+    expect(headline.props.maxFontSizeMultiplier).toBe(1.5);
+    for (const t of texts.filter((x) => x !== headline)) {
+      expect(t.props.maxFontSizeMultiplier).toBeUndefined();
+      expect(t.props.allowFontScaling).not.toBe(false);
+    }
+  });
+
+  it("puts the form 16 dp under the band, and its parts 16 dp apart", async () => {
+    const tree = await render();
+    const form = tree.root.find(
+      (n) =>
+        n.type === View &&
+        n.findAll((t) => t.type === Text && words(t) === "Sign in with your university email.")
+          .length > 0 &&
+        flat(n).flex === 1,
+    );
+    expect(flat(form).gap).toBe(16);
+  });
+
   it("lights the hero with two still heroAmbient fields and no photo", async () => {
     const tree = await render();
     const c = palettes["gate/light"];
@@ -186,11 +251,12 @@ describe("the sign-in hero band", () => {
       expect(flat(f).tintColor).toBe(c.heroAmbient.slice(0, 7));
       expect(flat(f).opacity).toBeCloseTo(0x3d / 255, 5);
     }
-    // No photo: the only other picture is the dot grid.
+    // No photo: the only other pictures are the dot grid and the mark.
     expect(images.map((n) => n.props.testID).sort()).toEqual([
       "hero-ambient-a",
       "hero-ambient-b",
       "hero-dots",
+      "hero-mark",
     ]);
   });
 
