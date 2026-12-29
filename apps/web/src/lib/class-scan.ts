@@ -10,7 +10,7 @@
  * The files the redesign has moved to the 8-point grid and the type scale so far. The checks run
  * over these during Phases 1 and 2, then over every file once Phase 2 ends.
  */
-export const TOUCHED: readonly string[] = [];
+export const TOUCHED: readonly string[] = ["features/account/SolidSurfaces.tsx"];
 
 /** Every class-like token in the file's string and template literals, variants included. */
 export function classTokens(source: string): string[] {

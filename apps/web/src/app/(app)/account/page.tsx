@@ -7,22 +7,24 @@ import { DeleteAccountForm } from "@/features/account/DeleteAccountForm";
 import { DownloadMyData } from "@/features/account/DownloadMyData";
 import { OutingDetails } from "@/features/account/OutingDetails";
 import { SignedInDevices, SignedInDevicesLoading } from "@/features/account/SignedInDevices";
+import { SolidSurfaces } from "@/features/account/SolidSurfaces";
 import { ThemePicker } from "@/features/account/ThemePicker";
 import { outingsApi } from "@/features/outings/api";
 import { formatDate } from "@/features/outings/time";
 import { TourReplayButton } from "@/features/tour/TourReplayButton";
 import { requireUser } from "@/lib/session";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
-import { currentTheme } from "@/lib/theme-server";
+import { currentSolid, currentTheme } from "@/lib/theme-server";
 
 export const metadata: Metadata = { title: "Account" };
 
 export default async function AccountPage(): Promise<ReactNode> {
   const { user, token, viewingAs } = await requireUser();
-  const [profile, hostels, theme] = await Promise.all([
+  const [profile, hostels, theme, solid] = await Promise.all([
     outingsApi.profile(token),
     outingsApi.hostels(token),
     currentTheme(),
+    currentSolid(),
   ]);
   const rows: [string, string][] = [
     ["Name", user.name],
@@ -53,6 +55,7 @@ export default async function AccountPage(): Promise<ReactNode> {
         <CaretRight size={18} weight="bold" aria-hidden="true" className="text-muted" />
       </Link>
       <ThemePicker current={theme} />
+      <SolidSurfaces current={solid} />
       {/* Streams in, so a slow or failed list never holds up the rest of the page. */}
       <Suspense fallback={<SignedInDevicesLoading />}>
         <SignedInDevices token={token} />
