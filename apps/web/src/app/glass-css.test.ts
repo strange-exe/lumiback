@@ -195,6 +195,45 @@ test("the landing header sticks only with scroll timelines and motion allowed", 
   }
 });
 
+test("the office's phone tab row shows it scrolls, with or without transparency", () => {
+  // Before any script: the far end already fades, and the row snaps tabs centred.
+  const [base] = find(".tab-strip", "width < 40rem").filter((r) => r.at.length === 1);
+  assert.ok(base, ".tab-strip on a phone");
+  assert.match(base.body, /--fade-start:\s*0px/);
+  assert.match(base.body, /--fade-end:\s*2rem/);
+  assert.match(base.body, /mask-image:\s*linear-gradient\(/);
+  assert.match(base.body, /scroll-snap-type:\s*x proximity/);
+  const [snap] = find(".tab-strip > li", "width < 40rem");
+  assert.match(snap?.body ?? "", /scroll-snap-align:\s*center/);
+  // No fade where the system asks for less transparency, under Solid surfaces or forced
+  // colours: a solid rule at each end that hides tabs takes its place.
+  const plain = [
+    ...find(".tab-strip", "prefers-reduced-transparency: reduce"),
+    ...find(".tab-strip", "forced-colors: active"),
+    ...ALL.filter((r) => r.selectors.includes("[data-solid] .tab-strip")),
+  ];
+  assert.equal(plain.length, 3);
+  for (const r of plain) {
+    assert.match(r.body, /mask-image:\s*none/, r.at.join() || r.selectors.join());
+    assert.match(
+      r.body,
+      /border-inline-width:\s*min\(var\(--fade-start\), 2px\) min\(var\(--fade-end\), 2px\)/,
+    );
+  }
+  assert.match(plain[1]!.body, /border-inline:\s*solid CanvasText/);
+});
+
+test("the office's section tabs are 48 px targets and use the tab row's fade", () => {
+  const nav = readFileSync(
+    new URL("../features/admin/components/AdminNav.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(nav, /className=\{`tab-strip /);
+  assert.match(nav, /const FADE = "32px";/);
+  assert.match(nav, /className=\{`flex min-h-12 items-center gap-1\.5 whitespace-nowrap/);
+  assert.doesNotMatch(nav, /min-h-11/);
+});
+
 test("fallbacks come before the print block, which stays last", () => {
   const print = CSS.lastIndexOf("@media print");
   for (const at of ["prefers-reduced-transparency", "prefers-contrast: more", "forced-colors"]) {

@@ -1298,6 +1298,53 @@ dialog.glass-sheet:not(.tour-dialog)::backdrop {
   background-color: var(--surface);
 }
 
+/* The office's section tabs on a phone (features/admin/components/AdminNav.tsx): one row that
+   scrolls sideways. An end that hides tabs fades out over 2rem, so a cut-off tab reads as "more
+   this way". The end fade is on before any script runs (the row starts at its left end); the
+   script then sets both ends from where the row is scrolled. Tabs snap centred, where the script
+   scrolls the current one, so a swipe never leaves a tab cut in half under a fade. */
+@media (width < 40rem) {
+  .tab-strip {
+    --fade-start: 0px;
+    --fade-end: 2rem;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-start),
+      #000 calc(100% - var(--fade-end)),
+      transparent
+    );
+    scroll-snap-type: x proximity;
+  }
+  .tab-strip > li {
+    scroll-snap-align: center;
+  }
+}
+
+/* With less transparency, Solid surfaces or forced colours, no fade: a solid 2px rule marks
+   each end that hides tabs instead (min() turns the fade's 0 or 2rem into 0 or 2px). */
+@media (width < 40rem) and (prefers-reduced-transparency: reduce) {
+  .tab-strip {
+    mask-image: none;
+    border-inline: solid var(--line);
+    border-inline-width: min(var(--fade-start), 2px) min(var(--fade-end), 2px);
+  }
+}
+@media (width < 40rem) {
+  [data-solid] .tab-strip {
+    mask-image: none;
+    border-inline: solid var(--line);
+    border-inline-width: min(var(--fade-start), 2px) min(var(--fade-end), 2px);
+  }
+}
+@media (width < 40rem) and (forced-colors: active) {
+  .tab-strip {
+    mask-image: none;
+    border-inline: solid CanvasText;
+    border-inline-width: min(var(--fade-start), 2px) min(var(--fade-end), 2px);
+  }
+}
+
 [data-solid] .glass-bar,
 [data-solid] dialog.glass-sheet:not(.tour-dialog)::backdrop {
   -webkit-backdrop-filter: none;
