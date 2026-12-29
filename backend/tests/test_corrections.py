@@ -471,6 +471,14 @@ def test_a_cancelled_tap_is_not_exported_as_a_trip(client, db, office, riya):
 
 def test_a_corrected_return_shows_both_times(client, db, office, riya):
     outing = go_out(client, db, riya, hours_ago=3)
+    # Due back an hour ago, whatever the hostel's return-by and the time of day the suite runs
+    # (late in the IST evening the rules' own deadline fell before the corrected return): the
+    # recorded return is late, the corrected one on time.
+    db.execute(
+        text("UPDATE outings SET expected_return_at = left_at + interval '2 hours' WHERE id = :id"),
+        {"id": outing["id"]},
+    )
+    db.commit()
     client.post("/outings/current/return", headers=riya)  # self-reported, stamped now
     recorded = outing_row(db, outing["id"]).returned_at
     r = correct(client, office, outing["id"], kind="return_time", returned_at=ago(2), reason="CCTV")
