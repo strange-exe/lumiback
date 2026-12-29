@@ -71,6 +71,80 @@ const PAIRS: [Key, Key, number][] = [
 
 const NAMES = ["gate", "led", "dusk"] as const;
 
+/** #rrggbb or #rrggbbaa as [r, g, b, alpha 0..1]. */
+function rgba(hex: string): [number, number, number, number] {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const a = hex.length === 9 ? parseInt(hex.slice(7, 9), 16) / 255 : 1;
+  return [r!, g!, b!, a];
+}
+
+/** A translucent colour laid over an opaque one (source-over in sRGB), as opaque #rrggbb. */
+function over(fg: string, bg: string): string {
+  const [fr, fgG, fb, a] = rgba(fg);
+  const [br, bgG, bb] = rgba(bg);
+  const mix = (f: number, b: number): string =>
+    Math.round(f * a + b * (1 - a))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${mix(fr, br)}${mix(fgG, bgG)}${mix(fb, bb)}`;
+}
+
+/** Both ambient fields at their peak over a backdrop: field A first, field B over it. */
+const lit = (p: Colors, backdrop: string): string => over(p.ambientB, over(p.ambientA, backdrop));
+
+const TEXT: Key[] = ["ink", "muted", "link", "accentText", "outText"];
+const STATUS: Key[] = ["good", "warn", "danger"];
+
+/** [what, foreground, its backdrop, minimum] for one palette, per layer (spec section 6, test 1). */
+function layerPairs(p: Colors): [string, string, string, number][] {
+  const L0 = lit(p, p.page);
+  const L1 = over(p.glassPane, lit(p, p.dot));
+  const pairs: [string, string, string, number][] = [
+    // L0, the page with ambient light: only plain text and the focus ring may sit on it.
+    ...TEXT.map((k): [string, string, string, number] => [`${k} on L0`, p[k], L0, 4.5]),
+    ["focus on L0", p.focus, L0, 3],
+    // L1, a pane over the lit dot grid: controls and status words sit here.
+    ...[...TEXT, ...STATUS].map((k): [string, string, string, number] => [
+      `${k} on L1`,
+      p[k],
+      L1,
+      4.5,
+    ]),
+    ["field on L1", p.field, L1, 3],
+    ["focus on L1", p.focus, L1, 3],
+    // The sign-in band: hero with its ambient light.
+    ["onHero on hero ambient", p.onHero, over(p.heroAmbient, p.hero), 4.5],
+    ["heroAccent on hero ambient", p.heroAccent, over(p.heroAmbient, p.hero), 3],
+  ];
+  // L2 bars and L3 sheets, over anything: pure black and pure white bound it.
+  for (const [name, backdrop] of [
+    ["black", "#000000"],
+    ["white", "#ffffff"],
+  ] as const) {
+    const bar = over(p.glassBar, backdrop);
+    for (const k of [...TEXT, ...STATUS]) pairs.push([`${k} on L2 over ${name}`, p[k], bar, 4.5]);
+    pairs.push([`field on L2 over ${name}`, p.field, bar, 3]);
+    pairs.push([`focus on L2 over ${name}`, p.focus, bar, 3]);
+    const dockFill = over(p.dockGlass, backdrop);
+    pairs.push([`onDock on the dock over ${name}`, p.onDock, dockFill, 4.5]);
+    pairs.push([`dockMuted on the dock over ${name}`, p.dockMuted, dockFill, 4.5]);
+  }
+  return pairs;
+}
+
+/**
+ * The website's --accent-glow per palette (apps/web/src/app/globals.css): field A's source. The
+ * app has no accent-glow token of its own, so the test pins it here and checks the web file.
+ */
+const ACCENT_GLOW: Record<keyof typeof palettes, string> = {
+  "gate/light": "#5fe0cf",
+  "led/light": "#ffb08a",
+  "dusk/light": "#ca94d6",
+  "gate/dark": "#4fe3cf",
+  "led/dark": "#ff9a6b",
+  "dusk/dark": "#ca94d6",
+};
+
 describe("colour themes", () => {
   it("are Gate glass (the default), LED night and Dusk; only LED night glows", () => {
     expect(Object.keys(themes)).toEqual([...NAMES]);
@@ -86,7 +160,19 @@ describe("colour themes", () => {
       NAMES.flatMap((n) => [`${n}/dark`, `${n}/light`]).sort(),
     );
     const keys = Object.keys(palettes["gate/light"]).sort();
-    for (const name of ["focus", "link", "outText", "outSoft", "scanShadow"]) {
+    for (const name of [
+      "focus",
+      "link",
+      "outText",
+      "outSoft",
+      "scanShadow",
+      "ambientA",
+      "ambientB",
+      "heroAmbient",
+      "glassPane",
+      "glassBar",
+      "glassEdge",
+    ]) {
       expect(keys).toContain(name);
     }
     for (const p of Object.values(palettes)) {
@@ -136,7 +222,77 @@ describe("colour themes", () => {
       );
       expect(failing).toEqual([]);
     });
+
+    it(`${theme}: text on ambient light and on each glass layer meets its minimum`, () => {
+      const failing = layerPairs(p)
+        .filter(([, fg, bg, min]) => ratio(fg, bg) < min)
+        .map(([what, fg, bg, min]) => `${what}: ${ratio(fg, bg).toFixed(2)} < ${min}`);
+      expect(failing).toEqual([]);
+    });
   }
+});
+
+describe("ambient light and glass tokens", () => {
+  const dark = (key: string): boolean => key.endsWith("/dark");
+
+  it("are their source token plus a fixed alpha byte, so the hex can't drift", () => {
+    for (const [key, p] of Object.entries(palettes) as [keyof typeof palettes, Colors][]) {
+      const night = dark(key);
+      expect({ key, ambientA: p.ambientA }).toEqual({
+        key,
+        ambientA: ACCENT_GLOW[key] + (night ? "24" : "29"),
+      });
+      expect({ key, ambientB: p.ambientB }).toEqual({
+        key,
+        ambientB: night ? `${p.led}14` : `${p.outSoft}29`,
+      });
+      expect({ key, heroAmbient: p.heroAmbient }).toEqual({
+        key,
+        heroAmbient: `${p.heroAccent}3d`,
+      });
+      expect({ key, glassPane: p.glassPane }).toEqual({ key, glassPane: `${p.surface}b8` });
+      // 0.92 in light, not the spec's 0.90: at 0.90 Dusk light's warn is 4.39 over black.
+      expect({ key, glassBar: p.glassBar }).toEqual({
+        key,
+        glassBar: `${p.surface}${night ? "f5" : "eb"}`,
+      });
+      expect({ key, glassEdge: p.glassEdge }).toEqual({
+        key,
+        glassEdge: night ? "#ffffff14" : "#ffffff8c",
+      });
+      expect({ key, dockGlass: p.dockGlass }).toEqual({ key, dockGlass: `${p.dock}e6` });
+    }
+  });
+
+  it("take field A from the website's accent glow, palette by palette", () => {
+    const css = readFileSync(join(__dirname, "../../../web/src/app/globals.css"), "utf8");
+    // The six theme blocks list it in this order: Gate, LED, Dusk light, then the same dark.
+    const glows = [...css.matchAll(/--accent-glow:\s*(#[0-9a-f]{6});/g)].map((m) => m[1]);
+    expect(glows.slice(0, 6)).toEqual([
+      ACCENT_GLOW["gate/light"],
+      ACCENT_GLOW["led/light"],
+      ACCENT_GLOW["dusk/light"],
+      ACCENT_GLOW["gate/dark"],
+      ACCENT_GLOW["led/dark"],
+      ACCENT_GLOW["dusk/dark"],
+    ]);
+  });
+
+  it("keep dark mode dark outdoors: ambient alpha at most 0.14 at night", () => {
+    // 0.14 as a byte is 0x24 (36 / 255 = 0.141): the nearest byte, so it's the ceiling.
+    for (const [key, p] of Object.entries(palettes)) {
+      if (!dark(key)) continue;
+      expect(rgba(p.ambientA)[3]).toBeLessThanOrEqual(0x24 / 255);
+      expect(rgba(p.ambientB)[3]).toBeLessThanOrEqual(0x24 / 255);
+    }
+  });
+
+  it("keep bars and sheets at least 0.88 opaque in light and 0.95 in dark", () => {
+    for (const [key, p] of Object.entries(palettes)) {
+      expect(rgba(p.glassBar)[3]).toBeGreaterThanOrEqual(dark(key) ? 0.95 : 0.88);
+      expect(rgba(p.dockGlass)[3]).toBeGreaterThanOrEqual(0.9);
+    }
+  });
 });
 
 describe("appearanceSummary", () => {

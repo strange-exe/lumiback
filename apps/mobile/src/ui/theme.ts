@@ -63,8 +63,11 @@ const gateLight = {
   heroDanger: "#ff7d72",
   shadow: "0 1px 2px rgba(20, 28, 34, 0.06), 0 8px 24px rgba(20, 28, 34, 0.08)",
   dock: "#15232a",
-  /** The dock's glass fill: the dock colour at 85%, laid over the blur (or alone where there is none). */
-  dockGlass: "#15232ad9",
+  /**
+   * The dock's glass fill: the dock colour at 90%, laid over the blur (or alone where there is
+   * none). 90% is the least that keeps dockMuted at 4.5:1 over a white scene.
+   */
+  dockGlass: "#15232ae6",
   /** The glass edge: a 1 px light hairline. */
   glassLine: "#ffffff1f",
   onDock: "#f1eee6",
@@ -83,6 +86,21 @@ const gateLight = {
   outSoft: "#c8f1f3",
   /** Scan's lift off the page: a soft shadow, per theme. */
   scanShadow: "0 10px 24px rgba(21, 35, 42, 0.30)",
+  /**
+   * Ambient light (every theme): two still, soft fields behind a page. Field A is the theme's
+   * accent glow (the website's --accent-glow) at 0.16 light / 0.14 dark; field B is outSoft at
+   * 0.16 in light and led at 0.08 in dark. Each is its source's hex plus an alpha byte.
+   */
+  ambientA: "#5fe0cf29",
+  ambientB: "#c8f1f329",
+  /** The light on the sign-in band: heroAccent at 0.24 over hero. */
+  heroAmbient: "#5fe0cf3d",
+  /** L1 pane: a card on ambient light. Surface at 0.72; text on it is tested over the lit dots. */
+  glassPane: "#fbfaf6b8",
+  /** L2 bar and L3 sheet: surface at 0.92 light, 0.96 dark, which pass over black and white. */
+  glassBar: "#fbfaf6eb",
+  /** The 1 px top highlight of a pane. */
+  glassEdge: "#ffffff8c",
 };
 
 export type Colors = typeof gateLight;
@@ -122,7 +140,7 @@ const gateDark: Colors = {
   heroDanger: "#f75e54",
   shadow: "0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 24px rgba(0, 0, 0, 0.35)",
   dock: "#18232a",
-  dockGlass: "#18232ad9",
+  dockGlass: "#18232ae6",
   glassLine: "#ffffff1f",
   onDock: "#ebf0ee",
   dockMuted: "#97a4a4",
@@ -135,6 +153,12 @@ const gateDark: Colors = {
   outText: "#6fd8cd",
   outSoft: "#05323a",
   scanShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+  ambientA: "#4fe3cf24",
+  ambientB: "#4fe3cf14",
+  heroAmbient: "#4fe3cf3d",
+  glassPane: "#10171ab8",
+  glassBar: "#10171af5",
+  glassEdge: "#ffffff14",
 };
 
 /**
@@ -176,7 +200,7 @@ const ledLight: Colors = {
   heroDanger: "#ff5a4e",
   shadow: "0 1px 2px rgba(17, 17, 19, 0.05), 0 8px 24px rgba(17, 17, 19, 0.08)",
   dock: "#111113",
-  dockGlass: "#111113d9",
+  dockGlass: "#111113e6",
   glassLine: "#ffffff1f",
   onDock: "#f2f2f3",
   dockMuted: "#9a9aa3",
@@ -189,6 +213,14 @@ const ledLight: Colors = {
   outText: "#b33a0c",
   outSoft: "#fde6db",
   scanShadow: "0 10px 24px rgba(232, 80, 26, 0.38)",
+  // LED light's link is the tightest text on ambient light (4.91): never raise ambientA above
+  // 29 or tint field B from a darker token.
+  ambientA: "#ffb08a29",
+  ambientB: "#fde6db29",
+  heroAmbient: "#ff6a2b3d",
+  glassPane: "#ffffffb8",
+  glassBar: "#ffffffeb",
+  glassEdge: "#ffffff8c",
 };
 
 const ledDark: Colors = {
@@ -226,7 +258,7 @@ const ledDark: Colors = {
   heroDanger: "#ff5a4e",
   shadow: "0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35)",
   dock: "#1b1c20",
-  dockGlass: "#1b1c20d9",
+  dockGlass: "#1b1c20e6",
   glassLine: "#ffffff1f",
   onDock: "#f2f2f3",
   dockMuted: "#9a9aa3",
@@ -240,6 +272,12 @@ const ledDark: Colors = {
   outText: "#ff7f45",
   outSoft: "#2a140b",
   scanShadow: "0 10px 24px rgba(232, 80, 26, 0.38)",
+  ambientA: "#ff9a6b24",
+  ambientB: "#ff6a2b14",
+  heroAmbient: "#ff6a2b3d",
+  glassPane: "#141518b8",
+  glassBar: "#141518f5",
+  glassEdge: "#ffffff14",
 };
 
 /**
@@ -281,7 +319,7 @@ const duskLight: Colors = {
   heroDanger: "#ff8378",
   shadow: "0 1px 2px rgba(27, 27, 37, 0.05), 0 8px 24px rgba(27, 27, 37, 0.07)",
   dock: "#191a24",
-  dockGlass: "#191a24d9",
+  dockGlass: "#191a24e6",
   glassLine: "#ffffff1f",
   onDock: "#efeef5",
   dockMuted: "#a6a5b8",
@@ -294,6 +332,12 @@ const duskLight: Colors = {
   outText: "#333881",
   outSoft: "#dee1ee",
   scanShadow: "0 10px 24px rgba(148, 83, 154, 0.34)",
+  ambientA: "#ca94d629",
+  ambientB: "#dee1ee29",
+  heroAmbient: "#ca94d63d",
+  glassPane: "#fcfbf8b8",
+  glassBar: "#fcfbf8eb",
+  glassEdge: "#ffffff8c",
 };
 
 const duskDark: Colors = {
@@ -331,7 +375,7 @@ const duskDark: Colors = {
   heroDanger: "#ff8378",
   shadow: "0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.32)",
   dock: "#20212e",
-  dockGlass: "#20212ed9",
+  dockGlass: "#20212ee6",
   glassLine: "#ffffff1a",
   onDock: "#efeef5",
   dockMuted: "#a6a5b8",
@@ -345,12 +389,21 @@ const duskDark: Colors = {
   outText: "#a9b5ff",
   outSoft: "#252a4e",
   scanShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+  ambientA: "#ca94d624",
+  ambientB: "#a9b5ff14",
+  heroAmbient: "#ca94d63d",
+  glassPane: "#171822b8",
+  glassBar: "#171822f5",
+  glassEdge: "#ffffff14",
 };
 
 export interface Theme {
   /** What Profile > Appearance calls it. */
   name: string;
-  /** Decorative glow (the board's breathing light, the scan band): LED night only. */
+  /**
+   * LED night's animated extras (the board's breathing light, the scan band): LED night only.
+   * Still ambient light is not this: every theme has it (ambientA and ambientB).
+   */
   glow: boolean;
   light: Colors;
   dark: Colors;
