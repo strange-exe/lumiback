@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Animated, Easing, Image, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { useLoop, useMotionSetting } from "@/ui/motion";
+import { useSolidSurfaces } from "@/ui/surfaces";
 import { useColors, useGlow, useIsDark } from "@/ui/theme";
 
 const DOTS = {
@@ -26,12 +27,22 @@ const REST_MS = 1600;
  * tiny tile repeated by the image view, and the LED field over it: a sparse set of the grid's
  * own dots that a slow diagonal wave lights up, like a board warming, and lets fade. Status
  * screens add `scan`, a faint band passing down the grid. All of it stops with Android's
- * Remove animations (a still grid). Purely decorative and behind everything: put it first
- * inside a view that paints `page`.
+ * Remove animations (a still grid). Student pages add `ambient`: two still, soft fields of the
+ * theme's light over the grid (off under solid surfaces). Purely decorative and behind
+ * everything: put it first inside a view that paints `page`.
  */
-export function DotBackground({ scan = false }: { scan?: boolean }): ReactNode {
+export function DotBackground({
+  scan = false,
+  ambient = false,
+}: {
+  scan?: boolean;
+  /** Ambient light over the grid: student pages, sign-in. Never the office, scanner or a map. */
+  ambient?: boolean;
+}): ReactNode {
   const c = useColors();
   const dark = useIsDark();
+  const { width, height } = useWindowDimensions();
+  const solid = useSolidSurfaces();
   // The scan band is decoration: LED night's alone. Gate glass and Dusk keep a still grid.
   const glow = useGlow();
   return (
@@ -47,10 +58,60 @@ export function DotBackground({ scan = false }: { scan?: boolean }): ReactNode {
         // The tile's dots take the theme's own dot colour.
         style={{ width: "100%", height: "100%", tintColor: c.dot }}
       />
+      {ambient && !solid ? (
+        <AmbientLight
+          size={width * 1.2}
+          fields={[
+            { id: "ambient-a", colour: c.ambientA, x: width * 0.15, y: 0 },
+            { id: "ambient-b", colour: c.ambientB, x: width * 0.9, y: height * 0.3 },
+          ]}
+        />
+      ) : null}
       <LedField />
       {scan && glow ? <ScanBand /> : null}
     </View>
   );
+}
+
+const LIGHT = require("../../assets/light/ambient.png");
+
+/** One soft light: its colour as #rrggbbaa (the alpha is how strong it is) and its centre. */
+export interface AmbientField {
+  id: string;
+  colour: string;
+  x: number;
+  y: number;
+}
+
+/**
+ * Still ambient light: one bundled white radial light (assets/light/ambient.png), drawn once
+ * per field, tinted with the field's colour at its alpha. Two images, never animated. Purely
+ * decorative: put it inside a view hidden from screen readers that takes no touches.
+ */
+export function AmbientLight({
+  fields,
+  size,
+}: {
+  fields: AmbientField[];
+  size: number;
+}): ReactNode {
+  return fields.map((f) => (
+    <Image
+      key={f.id}
+      testID={f.id}
+      source={LIGHT}
+      resizeMode="stretch"
+      style={{
+        position: "absolute",
+        left: f.x - size / 2,
+        top: f.y - size / 2,
+        width: size,
+        height: size,
+        tintColor: f.colour.slice(0, 7),
+        opacity: parseInt(f.colour.slice(7, 9), 16) / 255,
+      }}
+    />
+  ));
 }
 
 /** A fixed pseudo-random number in [0, 1) for a grid cell: the same dots light on every visit. */

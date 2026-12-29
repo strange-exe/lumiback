@@ -1,5 +1,12 @@
 import { createElement } from "react";
-import { AccessibilityInfo, Animated, Image, StyleSheet, type ImageStyle } from "react-native";
+import {
+  AccessibilityInfo,
+  Animated,
+  Dimensions,
+  Image,
+  StyleSheet,
+  type ImageStyle,
+} from "react-native";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
 import { setPrefs } from "@/lib/prefs";
@@ -101,6 +108,94 @@ describe("DotBackground", () => {
       act(() => tree?.unmount());
     }
     await act(async () => setPrefs({ theme: "gate" }));
+  });
+});
+
+describe("ambient light", () => {
+  async function renderLit({
+    ambient = true,
+    highContrast = false,
+  }: { ambient?: boolean; highContrast?: boolean } = {}): Promise<ReactTestInstance> {
+    jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+    jest.spyOn(AccessibilityInfo, "isHighTextContrastEnabled").mockResolvedValue(highContrast);
+    await act(async () => {
+      tree = create(createElement(DotBackground, { ambient }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    return tree!.root;
+  }
+
+  const fields = (root: ReactTestInstance): ReactTestInstance[] =>
+    root.findAll((n) => n.type === Image && String(n.props.testID ?? "").startsWith("ambient-"));
+
+  afterEach(async () => {
+    await act(async () => setPrefs({ theme: "gate", solidSurfaces: false }));
+  });
+
+  it("is two still images of one bundled light, tinted with ambientA and ambientB", async () => {
+    for (const theme of ["gate", "led", "dusk"] as const) {
+      await act(async () => setPrefs({ theme }));
+      const c = palettes[`${theme}/light`];
+      const root = await renderLit();
+      const [a, b] = fields(root);
+      expect(fields(root).map((n) => n.props.testID)).toEqual(["ambient-a", "ambient-b"]);
+      for (const [node, token] of [
+        [a!, c.ambientA],
+        [b!, c.ambientB],
+      ] as const) {
+        const style = StyleSheet.flatten(node.props.style as ImageStyle);
+        // The token's colour as the tint and its alpha byte as the opacity.
+        expect(style.tintColor).toBe(token.slice(0, 7));
+        expect(style.opacity).toBeCloseTo(parseInt(token.slice(7, 9), 16) / 255, 5);
+        expect(node.props.source).toBe(a!.props.source);
+      }
+      act(() => tree?.unmount());
+    }
+  });
+
+  it("puts field A at the top left and field B at the right edge, 30% down, 1.2x the width", async () => {
+    const root = await renderLit();
+    const { width, height } = Dimensions.get("window");
+    const [a, b] = fields(root).map((n) => StyleSheet.flatten(n.props.style as ImageStyle));
+    const size = width * 1.2;
+    expect(a).toMatchObject({ width: size, height: size });
+    // Each field's centre: A over the top-left corner area, B on the right edge.
+    expect(Number(a!.left) + size / 2).toBeCloseTo(width * 0.15, 5);
+    expect(Number(a!.top) + size / 2).toBeCloseTo(0, 5);
+    expect(Number(b!.left) + size / 2).toBeCloseTo(width * 0.9, 5);
+    expect(Number(b!.top) + size / 2).toBeCloseTo(height * 0.3, 5);
+  });
+
+  it("is decoration: hidden from screen readers and never takes a touch", async () => {
+    const root = await renderLit();
+    const layer = root.find(
+      (n) => typeof n.type === "string" && n.props.importantForAccessibility !== undefined,
+    );
+    expect(layer.props).toMatchObject({
+      pointerEvents: "none",
+      importantForAccessibility: "no-hide-descendants",
+      accessibilityElementsHidden: true,
+    });
+    expect(layer.findAll((n) => n.props.testID === "ambient-a").length).toBeGreaterThan(0);
+  });
+
+  it("never moves: nothing animates it, whatever the motion setting", async () => {
+    jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
+    await act(async () => {
+      tree = create(createElement(DotBackground, { ambient: true }));
+    });
+    for (const node of fields(tree!.root)) expect(node.type).toBe(Image);
+  });
+
+  it("is off where a screen doesn't ask for it, and under solid surfaces", async () => {
+    expect(fields(await renderLit({ ambient: false }))).toHaveLength(0);
+    act(() => tree?.unmount());
+    expect(fields(await renderLit({ highContrast: true }))).toHaveLength(0);
+    act(() => tree?.unmount());
+    await act(async () => setPrefs({ solidSurfaces: true }));
+    expect(fields(await renderLit())).toHaveLength(0);
   });
 });
 

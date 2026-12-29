@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { AccessibilityInfo, type ViewStyle } from "react-native";
 
 import { usePrefs } from "@/lib/prefs";
@@ -14,7 +14,9 @@ const listeners = new Set<() => void>();
 let stop: (() => void) | null = null;
 
 function set(patch: Partial<typeof asked>): void {
-  asked = { ...asked, ...patch };
+  const next = { ...asked, ...patch };
+  if (next.contrast === asked.contrast && next.transparency === asked.transparency) return;
+  asked = next;
   listeners.forEach((l) => l());
 }
 
@@ -65,20 +67,32 @@ export function useSolidSurfaces(): boolean {
 }
 
 /**
+ * Whether what's drawn here sits on a page with ambient light (a Screen with `ambient`). Cards
+ * read it to become L1 panes. Sheets set it back to false: they are opaque.
+ */
+export const OnAmbient = createContext(false);
+
+export function useOnAmbient(): boolean {
+  return useContext(OnAmbient);
+}
+
+/**
  * An L1 pane: a card on a page with ambient light. Surface at 72% (glassPane) with the line as
  * its edge and a light highlight along the top; the plain surface when surfaces are solid. Never
  * over a photo, a board or other content, and never a blur: only the page sits behind it.
+ * `flat` drops the shadow (a card inside another surface) and keeps the highlight.
  */
-export function usePane(): Pick<
+export function usePane({ flat = false }: { flat?: boolean } = {}): Pick<
   ViewStyle,
   "backgroundColor" | "borderColor" | "borderWidth" | "boxShadow"
 > {
   const c = useColors();
   const solid = useSolidSurfaces();
+  const edge = `inset 0 1px 0 ${c.glassEdge}`;
   return {
     backgroundColor: solid ? c.surface : c.glassPane,
     borderColor: c.line,
     borderWidth: 1,
-    boxShadow: solid ? c.shadow : `${c.shadow}, inset 0 1px 0 ${c.glassEdge}`,
+    boxShadow: solid ? (flat ? undefined : c.shadow) : flat ? edge : `${c.shadow}, ${edge}`,
   };
 }

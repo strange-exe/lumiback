@@ -21,6 +21,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { loadFailedText } from "@/lib/words";
 import { DotBackground } from "@/ui/backdrop";
 import { useReducedMotion } from "@/ui/motion";
+import { OnAmbient, useOnAmbient, usePane } from "@/ui/surfaces";
 import {
   fonts,
   layout,
@@ -101,6 +102,7 @@ export function Screen({
   edges = ["top", "bottom"],
   refreshControl,
   scan = false,
+  ambient = false,
   onViewport,
 }: {
   children: ReactNode;
@@ -108,6 +110,11 @@ export function Screen({
   refreshControl?: React.ComponentProps<typeof ScrollView>["refreshControl"];
   /** Status screens: the scan band passes over the dot grid. */
   scan?: boolean;
+  /**
+   * Student pages: ambient light behind the content, and cards on it become L1 glass panes.
+   * Form controls and good, warn or danger words must then sit on a card, not the page.
+   */
+  ambient?: boolean;
   /** What part of the page is in view (scroll offset and visible height), as it changes:
    * for content that counts as read once it's on screen (the hostel board card). */
   onViewport?: (view: Viewport) => void;
@@ -120,7 +127,7 @@ export function Screen({
   const bottom = edges.includes("bottom") ? clearance - insets.bottom : clearance;
   return (
     <SafeAreaView edges={edges} style={{ flex: 1, backgroundColor: c.page }}>
-      <DotBackground scan={scan} />
+      <DotBackground scan={scan} ambient={ambient} />
       {/* Apps draw edge to edge, so Android no longer shrinks the window for the keyboard:
           shrink the page ourselves, and the scroll view keeps the focused field in sight. */}
       <KeyboardAvoidingView
@@ -155,7 +162,7 @@ export function Screen({
           }
           scrollEventThrottle={onViewport ? 100 : undefined}
         >
-          {children}
+          <OnAmbient.Provider value={ambient}>{children}</OnAmbient.Provider>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -588,18 +595,25 @@ export function Card({
   flat?: boolean;
 }): ReactNode {
   const c = useColors();
+  // On ambient light (a Screen with `ambient`) a card is an L1 glass pane; elsewhere opaque.
+  const pane = usePane({ flat });
+  const lit = useOnAmbient();
   return (
     <View
       style={[
+        lit
+          ? pane
+          : {
+              backgroundColor: c.surface,
+              borderColor: c.line,
+              borderWidth: 1,
+              boxShadow: flat ? undefined : c.shadow,
+            },
         {
-          backgroundColor: c.surface,
-          borderColor: c.line,
-          borderWidth: 1,
           borderRadius: radius.card,
           borderCurve: "continuous",
           padding: space(5),
           gap: space(4),
-          boxShadow: flat ? undefined : c.shadow,
         },
         style,
       ]}

@@ -11,8 +11,10 @@ import {
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
 import { setPrefs } from "@/lib/prefs";
+import { OnAmbient } from "@/ui/surfaces";
 import {
   Button,
+  Card,
   chipColours,
   Field,
   LoadingCard,
@@ -246,6 +248,27 @@ describe("button icons", () => {
       expect(root.find((n) => n.props.name === "copy-outline").props.size).toBe(18);
       act(() => tree?.unmount());
     }
+  });
+});
+
+describe("cards and layers", () => {
+  const fill = (root: ReactTestInstance): unknown =>
+    flat(root.find((n) => n.type === View && flat(n).borderRadius !== undefined)).backgroundColor;
+
+  it("are opaque surface by default (office, sheets, anything without ambient light)", async () => {
+    const root = await render(createElement(Card, null, createElement(Text, null, "Hi")));
+    expect(fill(root)).toBe(palettes["gate/light"].surface);
+  });
+
+  it("are the L1 glass pane on a page with ambient light", async () => {
+    const root = await render(
+      createElement(
+        OnAmbient.Provider,
+        { value: true },
+        createElement(Card, null, createElement(Text, null, "Hi")),
+      ),
+    );
+    expect(fill(root)).toBe(palettes["gate/light"].glassPane);
   });
 });
 

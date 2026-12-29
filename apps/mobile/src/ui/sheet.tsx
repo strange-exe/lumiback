@@ -23,6 +23,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { haptic } from "@/ui/haptics";
 import { T } from "@/ui/kit";
 import { useReducedMotion } from "@/ui/motion";
+import { OnAmbient } from "@/ui/surfaces";
 import { dragOffset, shouldDismiss } from "@/ui/sheet-motion";
 import { sheetSurface } from "@/ui/sheet-surface";
 import { layout, radius, space, useColors, useIsDark } from "@/ui/theme";
@@ -217,7 +218,8 @@ export function Sheet({
                 paddingTop: space(5),
               }}
             >
-              {children}
+              {/* A sheet is opaque: cards in it are never glass, whatever page opened it. */}
+              <OnAmbient.Provider value={false}>{children}</OnAmbient.Provider>
             </ScrollView>
           </Animated.View>
         </KeyboardAvoidingView>
