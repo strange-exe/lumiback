@@ -389,3 +389,57 @@ test("reduced motion: the LED board's colon, glow and scan stop", async ({ page,
   await page.screenshot({ path: `${SHOTS}/home-out-reduced-motion.png` });
   await ensureIn(page);
 });
+
+/**
+ * The redesign's Phase 1 exemplar screens in every theme and mode, at both sizes, plus one run
+ * under more contrast (.claude/specs/redesign.md section 7), for the owner's review. Capture with
+ * SHOTS=before on the old build and SHOTS=after on the new one.
+ */
+const EXEMPLARS = SCREENS.filter((s) =>
+  ["landing", "sign-in", "home-in", "admin-register"].includes(s.name),
+);
+
+for (const theme of ["gate", "led", "dusk"] as const) {
+  for (const scheme of SCHEMES) {
+    for (const screen of EXEMPLARS) {
+      test(`exemplar ${screen.name} · ${theme} · ${scheme}`, async ({
+        page: studentPage,
+        browser,
+      }) => {
+        const context =
+          screen.auth === "admin" ? await browser.newContext({ storageState: ADMIN_STATE }) : null;
+        const page = context ? await context.newPage() : studentPage;
+        if (!screen.auth) await page.context().clearCookies();
+        await page
+          .context()
+          .addCookies([{ name: THEME_COOKIE, value: theme, url: "http://localhost:3000" }]);
+        await page.emulateMedia({ colorScheme: scheme });
+        const errors = watchForErrors(page);
+        for (const viewport of VIEWPORTS) {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          await screen.prepare(page);
+          await page.waitForLoadState("networkidle");
+          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+          await expect(screen.primary(page)).toBeInViewport();
+          const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+          expect(axe.violations.map((v) => v.id)).toEqual([]);
+          await page.screenshot({
+            path: `${SHOTS}/exemplar-${screen.name}-${theme}-${scheme}-${viewport.name}.png`,
+            fullPage: true,
+          });
+        }
+        if (theme === "gate" && scheme === "light") {
+          await page.emulateMedia({ colorScheme: scheme, contrast: "more" });
+          await screen.prepare(page);
+          await page.waitForLoadState("networkidle");
+          await page.screenshot({
+            path: `${SHOTS}/exemplar-${screen.name}-more-contrast.png`,
+            fullPage: true,
+          });
+        }
+        await context?.close();
+        expect(errors).toEqual([]);
+      });
+    }
+  }
+}
