@@ -373,7 +373,8 @@
   --color-led: var(--led);
   --color-led-good: var(--led-good);
   --color-led-danger: var(--led-danger);
-  --color-hero: var(--hero);
+  /* No --color-hero: `text-hero` is the hero type step, and a colour of the same name would win
+     it (Tailwind made `text-hero` a colour). --hero is used from CSS (.hero-field). */
   --color-on-hero: var(--on-hero);
   --color-hero-muted: var(--hero-muted);
   --color-hero-line: var(--hero-line);
@@ -1057,6 +1058,9 @@ body:has(input[data-bulk]:checked) main {
 .ambient {
   position: relative;
   isolation: isolate;
+  /* The LED stage's glow reaches 20 px past its board; with 16 px page gutters (2.1) that would
+     scroll the page sideways at 320 to 390 px. Clip, not hidden: nothing inside stops sticking. */
+  overflow-x: clip;
 }
 
 .ambient::before {

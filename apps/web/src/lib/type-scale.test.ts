@@ -23,7 +23,10 @@ export function offScale(token: string): string | null {
   return null;
 }
 
-const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8").replace(
+  /\/\*[\s\S]*?\*\//g,
+  "",
+);
 
 test("globals.css defines each step with its line height and tracking", () => {
   const want: Record<string, [string, string, string]> = {
@@ -44,6 +47,10 @@ test("globals.css defines each step with its line height and tracking", () => {
     assert.equal(read("--line-height"), lineHeight, `${step} line height`);
     assert.equal(read("--letter-spacing"), tracking, `${step} tracking`);
   }
+});
+
+test("no colour shares a step's name, so text-<step> is always a size", () => {
+  for (const step of STEPS) assert.doesNotMatch(CSS, new RegExp(`--color-${step}:`), step);
 });
 
 test("the checker catches sizes off the scale", () => {
