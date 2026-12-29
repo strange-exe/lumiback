@@ -1,7 +1,7 @@
 import { Link, router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useRef, useState, type ReactNode } from "react";
-import { type TextInput, View } from "react-native";
+import { Pressable, Text, type TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SIGNED_OUT_BY_SERVER, signInRefusal } from "@/lib/accounts";
@@ -98,18 +98,16 @@ export default function SignIn(): ReactNode {
             returnKeyType="go"
             onSubmitEditing={() => void submit()}
           />
-          <Link
-            href={{ pathname: "/forgot-password", params: { email: email.trim() } }}
-            style={{
-              ...type.body,
-              alignSelf: "flex-end",
-              color: c.link,
-              fontFamily: fonts.semibold,
-              paddingVertical: space(2),
-            }}
-            accessibilityRole="link"
-          >
-            Forgot password?
+          <Link href={{ pathname: "/forgot-password", params: { email: email.trim() } }} asChild>
+            {/* A 48 dp touch target (spec section 5); the words centred in it. */}
+            <Pressable
+              accessibilityRole="link"
+              style={{ alignSelf: "flex-end", minHeight: 48, justifyContent: "center" }}
+            >
+              <Text style={{ ...type.body, color: c.link, fontFamily: fonts.semibold }}>
+                Forgot password?
+              </Text>
+            </Pressable>
           </Link>
           <FormError message={error} />
           <Button

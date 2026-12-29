@@ -26,7 +26,9 @@ jest.mock("expo-router", () => {
   return {
     router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
     useLocalSearchParams: () => mockParams,
-    Link: ({ children }: { children: ReactNode }) => h(RNText, null, children),
+    // With asChild the child is the touch target, so it renders as itself.
+    Link: ({ children, asChild }: { children: ReactNode; asChild?: boolean }) =>
+      asChild ? children : h(RNText, null, children),
   };
 });
 let mockSignedOutByServer = false;
@@ -254,5 +256,17 @@ describe("what sits on the page's ambient light", () => {
     // It checks something: the email and password fields and the error.
     expect(tree.root.findAllByType(TextInput).length).toBe(2);
     expect(tree.root.findAllByType(Text).some((t) => flat(t).color === c.danger)).toBe(true);
+  });
+});
+
+describe("the forgot password link", () => {
+  it("is a 48 dp touch target (spec section 5), not just its line of words", async () => {
+    const tree = await render();
+    const link = tree.root.find(
+      (n) =>
+        n.props.accessibilityRole === "link" &&
+        n.findAll((t) => t.type === Text && words(t) === "Forgot password?").length > 0,
+    );
+    expect(Number(flat(link).minHeight)).toBeGreaterThanOrEqual(48);
   });
 });
