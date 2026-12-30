@@ -113,7 +113,7 @@ export function LeaveCard({
       ) : null}
       {leave.status === "pending" ? (
         <View
-          style={{ gap: space(3), borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(4) }}
+          style={{ gap: space(4), borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(4) }}
         >
           <Tick
             label="I called their parent or guardian"
@@ -130,7 +130,7 @@ export function LeaveCard({
           />
           <FormError message={error} />
           {/* Button's style lands inside its pressable, so the halves are sized here. */}
-          <View style={{ flexDirection: "row", gap: space(3) }}>
+          <View style={{ flexDirection: "row", gap: space(2) }}>
             <View style={{ flex: 1 }}>
               <Button
                 label="Approve"
@@ -159,7 +159,7 @@ export function LeaveCard({
               {`${leave.status === "declined" ? "Declined" : "Approved"} by ${leave.decided_by}, ${formatStamp(leave.decided_at)}${leave.note ? `: "${leave.note}"` : ""}`}
             </T>
           ) : null}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space(5) }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space(6) }}>
             {away && onRecordReturn ? (
               <LinkPress
                 label="Record return"

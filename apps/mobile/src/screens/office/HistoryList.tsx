@@ -72,7 +72,7 @@ export function HistoryList<Item extends { id: string | number }, Cursor extends
     );
   }
   return (
-    <View style={{ gap: space(3) }}>
+    <View style={{ gap: space(2) }}>
       {items.length === 0 ? (
         <T tone="muted" style={{ textAlign: "center", paddingVertical: space(6) }}>
           {empty}

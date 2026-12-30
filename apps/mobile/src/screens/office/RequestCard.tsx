@@ -75,7 +75,7 @@ export function RequestCard({
           ].join(" · ")}
         </T>
       </View>
-      <View style={{ gap: space(3) }}>
+      <View style={{ gap: space(4) }}>
         <Contact label="Student" phone={request.phone} />
         <Contact
           label={`Emergency contact (${request.emergency_relation})`}
@@ -85,7 +85,7 @@ export function RequestCard({
       </View>
       {request.status === "pending" ? (
         <View
-          style={{ gap: space(3), borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(4) }}
+          style={{ gap: space(4), borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(4) }}
         >
           <Field
             label="Note to the student"
@@ -96,7 +96,7 @@ export function RequestCard({
           />
           <FormError message={error} />
           {/* Button's style lands inside its pressable, so the halves are sized here. */}
-          <View style={{ flexDirection: "row", gap: space(3) }}>
+          <View style={{ flexDirection: "row", gap: space(2) }}>
             <View style={{ flex: 1 }}>
               <Button
                 label="Approve"

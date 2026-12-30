@@ -280,7 +280,7 @@ export default function OfficeScreen(): ReactNode {
             error={current.helpError}
             onChanged={() => void refetch()}
           />
-          <View style={{ gap: space(3) }}>
+          <View style={{ gap: space(2) }}>
             <T tone="headline" accessibilityRole="header">
               Late students
             </T>

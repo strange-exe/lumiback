@@ -99,7 +99,7 @@ function LateRow({ outing: o, onFix }: { outing: OfficeOuting; onFix: () => void
   const row = lateTodayRow(o, formatTime);
   const via = o.returned_at ? viaLabel({ out_via: o.out_via, in_via: o.in_via ?? null }) : null;
   return (
-    <View style={{ padding: space(4), gap: space(1.5) }}>
+    <View style={{ padding: space(4), gap: space(1) }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
         <T style={{ flex: 1, fontFamily: fonts.semibold }} numberOfLines={1}>
           {o.name}
@@ -112,7 +112,7 @@ function LateRow({ outing: o, onFix }: { outing: OfficeOuting; onFix: () => void
       </T>
       <T tone="caption">{via ? `${row.detail}, ${via.label}` : row.detail}</T>
       <LateNote outing={o} />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space(5) }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space(6) }}>
         <Press
           onPress={onFix}
           accessibilityLabel={row.back ? `Correct ${o.name}'s outing` : `Record ${o.name}'s return`}

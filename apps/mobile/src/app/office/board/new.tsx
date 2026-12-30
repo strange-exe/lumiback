@@ -395,7 +395,7 @@ export default function NewBoardPost(): ReactNode {
         onChangeText={setBody}
         multiline
         textAlignVertical="top"
-        style={{ minHeight: 140 }}
+        style={{ minHeight: 128 }}
       />
 
       <Chips

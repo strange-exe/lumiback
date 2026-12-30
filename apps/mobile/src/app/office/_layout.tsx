@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 
 import { useAuth } from "@/lib/auth";
 import { isStaff } from "@/lib/office";
-import { fonts, useColors } from "@/ui/theme";
+import { headerTitle } from "@/ui/tab-stack";
+import { useColors } from "@/ui/theme";
 import { ViewAsFrame } from "@/ui/view-as-banner";
 
 /** The hostel office: admins and wardens only (the API also checks, on every call). */
@@ -19,7 +20,7 @@ export default function OfficeLayout(): ReactNode {
           title: "Hostel office",
           headerStyle: { backgroundColor: c.page },
           headerTintColor: c.ink,
-          headerTitleStyle: { fontFamily: fonts.semibold, fontSize: 18 },
+          headerTitleStyle: headerTitle,
           headerShadowVisible: false,
           contentStyle: { backgroundColor: c.page },
           animation: "none", // switching sections replaces the screen in place

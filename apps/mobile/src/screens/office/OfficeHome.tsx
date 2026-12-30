@@ -45,8 +45,9 @@ export function OfficeHome({
   const icon = (name: IconName, tone: string = c.accentText): ReactNode => (
     <View
       style={{
-        width: 36,
-        height: 36,
+        // A 40 dp tile (was 36, off the grid) in the 56 dp row.
+        width: 40,
+        height: 40,
         borderRadius: 12,
         alignItems: "center",
         justifyContent: "center",
