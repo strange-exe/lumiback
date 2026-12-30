@@ -1,51 +1,51 @@
 {
   "preview": {
-    "build": 6,
+    "build": 7,
     "min_build": 1,
     "url": "https://lumiback.abhinesh.codes/download",
-    "notes": "The re-cut lantern as the app icon and splash, and changing the font or display size no longer sends you back to Today.",
-    "size": 135244361,
-    "md5": "e3ad14ed6f2b55402aa1503abe28e867",
+    "notes": "The new Lumiback icon matches your colour theme, and Sign in and Today have a new look.",
+    "size": 137548105,
+    "md5": "a050e9de42da0c2dbc1cfbc0039cb79b",
     "apks": {
       "arm64-v8a": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-6/lumiback-arm64-v8a.apk",
-        "size": 58230267,
-        "md5": "1ebdfc2075407447b4743b9910b1da7e"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback-arm64-v8a.apk",
+        "size": 60534011,
+        "md5": "3a1a952f80f4511b9bcfb858ce1ff9da"
       },
       "armeabi-v7a": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-6/lumiback-armeabi-v7a.apk",
-        "size": 49775143,
-        "md5": "a5bbe8ca07598ccb5582705824bb8f1e"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback-armeabi-v7a.apk",
+        "size": 52078887,
+        "md5": "bb264bd823464acdc312328249d7d004"
       },
       "universal": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-6/lumiback.apk",
-        "size": 135244361,
-        "md5": "e3ad14ed6f2b55402aa1503abe28e867"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback.apk",
+        "size": 137548105,
+        "md5": "a050e9de42da0c2dbc1cfbc0039cb79b"
       }
     }
   },
   "production": {
-    "build": 6,
+    "build": 7,
     "min_build": 1,
     "url": "https://lumiback.abhinesh.codes/download",
-    "notes": "The re-cut lantern as the app icon and splash, and changing the font or display size no longer sends you back to Today.",
-    "size": 135244361,
-    "md5": "e3ad14ed6f2b55402aa1503abe28e867",
+    "notes": "The new Lumiback icon matches your colour theme, and Sign in and Today have a new look.",
+    "size": 137548105,
+    "md5": "a050e9de42da0c2dbc1cfbc0039cb79b",
     "apks": {
       "arm64-v8a": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-6/lumiback-arm64-v8a.apk",
-        "size": 58230267,
-        "md5": "1ebdfc2075407447b4743b9910b1da7e"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback-arm64-v8a.apk",
+        "size": 60534011,
+        "md5": "3a1a952f80f4511b9bcfb858ce1ff9da"
       },
       "armeabi-v7a": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-6/lumiback-armeabi-v7a.apk",
-        "size": 49775143,
-        "md5": "a5bbe8ca07598ccb5582705824bb8f1e"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback-armeabi-v7a.apk",
+        "size": 52078887,
+        "md5": "bb264bd823464acdc312328249d7d004"
       },
       "universal": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-6/lumiback.apk",
-        "size": 135244361,
-        "md5": "e3ad14ed6f2b55402aa1503abe28e867"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback.apk",
+        "size": 137548105,
+        "md5": "a050e9de42da0c2dbc1cfbc0039cb79b"
       }
     }
   }
