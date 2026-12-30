@@ -46,6 +46,9 @@ export const NATIVE_BUILDS: Readonly<Record<string, number>> = {
   // Build 6 (1.25.0): the re-cut lantern icon and splash, teal push colour, font and display size
   // changes without a restart (configChanges), Expo SDK 57 patch releases.
   cc8f700acdc2dfe5a39902ebb8f7193ad17fab2d: 6,
+  // Build 7 (1.28.0): the Seam app icon in six launcher aliases that follow the colour theme
+  // (modules/launcher-icon), the Seam notification icon and splash.
+  "8653db9ec0cd961a2520738a3a0d05ae11ebc085": 7,
 };
 
 /**

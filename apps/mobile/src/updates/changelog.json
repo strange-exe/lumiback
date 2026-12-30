@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.28.0",
+    "date": "2026-12-29",
+    "kind": "feature",
+    "title": "A new app icon that follows your theme",
+    "summary": "Install build 7: the new Lumiback icon matches your colour theme, and Sign in and Today have a new look.",
+    "points": [
+      "The app icon is the new Lumiback mark, in your colour theme and your light or dark choice. It changes after you leave Lumiback, while you are not sharing your location and no Lumiback notifications are showing.",
+      "The notification icon and the splash screen use the new mark too.",
+      "Sign in and Today have soft light behind the top of the screen and clear panels. Sign in now fits on the first screen.",
+      "Spacing and text sizes follow one scale, and links and buttons are easier to tap.",
+      "Prefer plain backgrounds? Turn on Solid surfaces in Profile, Appearance."
+    ]
+  },
+  {
     "version": "1.27.0",
     "date": "2026-12-25",
     "kind": "feature",
