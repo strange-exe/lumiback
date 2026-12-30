@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { Card } from "@/components/ui/Card";
 import { SiteFooter } from "@/components/ui/SiteFooter";
 
 /**
@@ -28,7 +29,7 @@ export function AuthShell({ children }: { children: ReactNode }): ReactNode {
   );
 }
 
-/** The L1 pane an auth page's form (or its result) sits on: the glass-pane card recipe. */
+/** The L1 pane an auth page's form (or its result) sits on: the shared Card. */
 export function AuthCard({
   children,
   className = "",
@@ -36,5 +37,5 @@ export function AuthCard({
   children: ReactNode;
   className?: string;
 }): ReactNode {
-  return <div className={`glass-pane rounded-sheet p-4 sm:p-6 ${className}`}>{children}</div>;
+  return <Card className={className}>{children}</Card>;
 }

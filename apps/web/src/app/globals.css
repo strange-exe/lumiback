@@ -1133,6 +1133,14 @@ body:has(input[data-bulk]:checked) main {
     var(--shadow);
 }
 
+/* A whole card that is a link or a button (Share contacts, Change password): it fills with
+   --accent-soft on hover, as the opaque cards did. Utilities can't do it (this file's classes
+   are unlayered and win over hover:bg-*), and :is() outranks the solid fallbacks below, which
+   is fine: --accent-soft is opaque. */
+.glass-pane:is(a, button, summary):hover {
+  background-color: var(--accent-soft);
+}
+
 /* L2 bar: a sticky or overlapping bar. At most two blurred elements are painted at once (one
    bar and one dialog backdrop). */
 .glass-bar {

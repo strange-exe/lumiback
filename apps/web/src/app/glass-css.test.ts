@@ -91,6 +91,21 @@ test("the L3 backdrop blurs everything but the Tour's clear spotlight", () => {
   }
 });
 
+test("a card that is a link or button fills with --accent-soft on hover, outranking the fallbacks", () => {
+  // rules() splits selectors on commas, including the ones inside :is().
+  const [hover] = ALL.filter(
+    (r) => r.selectors.join(",").replace(/\s/g, "") === ".glass-pane:is(a,button,summary):hover",
+  );
+  assert.ok(hover, "the hover rule exists");
+  assert.equal(hover.at.length, 0, "in every mode");
+  assert.match(hover.body, /background-color:\s*var\(--accent-soft\)/);
+  // It beats `[data-solid] .glass-pane` (0,2,0) by specificity, so an opaque fill must win
+  // there: --accent-soft has no alpha in any theme block.
+  for (const m of CSS.matchAll(/--accent-soft:\s*([^;]+);/g)) {
+    assert.match(m[1].trim(), /^#[0-9a-f]{6}$/i, `--accent-soft ${m[1]} is opaque`);
+  }
+});
+
 test("no backdrop-filter support: bars and sheets turn opaque", () => {
   const rows = ALL.filter((r) => r.at.some((a) => /@supports not .*backdrop-filter/.test(a)));
   for (const layer of [".glass-bar", ".glass-sheet"]) {
