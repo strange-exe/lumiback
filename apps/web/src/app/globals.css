@@ -750,6 +750,15 @@ h1[tabindex="-1"]:focus {
   animation-fill-mode: forwards;
 }
 
+/* Reduced motion stops the animation (the kill switch below), which used to freeze the bar at
+   full. Instead it is drawn from the seconds left, one step a second with no transition
+   (KioskScreen sets --kiosk-left), and the seconds show as text beside it (redesign.md 3). */
+@media (prefers-reduced-motion: reduce) {
+  .kiosk-countdown {
+    transform: scaleX(var(--kiosk-left, 1));
+  }
+}
+
 /* ---------- guided tour (features/tour/Tour.tsx) ---------- */
 
 /* The dialog covers the viewport; what it shows is drawn by its children. */

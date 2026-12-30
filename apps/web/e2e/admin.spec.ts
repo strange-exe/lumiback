@@ -125,6 +125,34 @@ test.describe("gate kiosk", () => {
     await page.context().close();
   });
 
+  test("with reduced motion the countdown still tells the time left", async ({ browser }) => {
+    // redesign.md section 3: the animation is off, so the seconds show as text and the bar is
+    // drawn from them instead of standing frozen at full.
+    const context = await browser.newContext({
+      storageState: { cookies: [], origins: [] },
+      reducedMotion: "reduce",
+    });
+    const page = await context.newPage();
+    await page.goto(`/kiosk#k=${KIOSK_TOKEN}`);
+    await expect(page.getByRole("img", { name: "Gate code for North Gate" })).toBeVisible();
+    const seconds = page.getByTestId("kiosk-seconds");
+    await expect(seconds).toBeVisible();
+    await expect(seconds).toHaveText(/^\d+ s$/);
+    await expect(seconds).toHaveAccessibleName(/^New code in \d+ seconds?$/);
+    // Only one of the two is shown, so a screen reader hears the time once.
+    await expect(page.getByRole("img", { name: /^New code in/ })).toHaveCount(1);
+    const scale = () =>
+      page
+        .locator(".kiosk-countdown")
+        .evaluate((bar) => new DOMMatrix(getComputedStyle(bar).transform).a);
+    const count = async () => Number((await seconds.textContent())!.split(" ")[0]);
+    const first = await count();
+    // The text counts down, and the bar, drawn from it, drains instead of standing full.
+    await expect.poll(count, { timeout: 5_000 }).toBeLessThan(first);
+    await expect.poll(scale, { timeout: 5_000 }).toBeLessThan(1);
+    await context.close();
+  });
+
   test("a garbled answer leaves it polling, so the code comes back", async ({ browser }) => {
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const page = await context.newPage();
