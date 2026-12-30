@@ -13,6 +13,7 @@ import {
 
 import {
   allowLocation,
+  AS_STUDENT_TWO,
   axeProblems,
   ensureIn,
   l0Problems,
@@ -225,21 +226,28 @@ for (const theme of THEME_NAMES) {
   }
 }
 
-for (const scheme of ["light", "dark"] as const) {
-  test(`L0 rule on a live share (${scheme}): its lists, code and Stop sit on L1 cards`, async ({
-    page,
-  }) => {
-    await allowLocation(page.context());
-    await stubMapTiles(page.context());
-    await page.emulateMedia({ colorScheme: scheme });
-    await startSharing(page);
-    // The live share's lists, its Invite card with a code, and the Stop card are on screen now.
-    await newJoinCode(page);
-    expect(await page.locator(".ambient").count(), "the share page has ambient light").toBe(1);
-    expect(await l0Problems(page), `live share in ${scheme}`).toEqual([]);
-    await stopSharing(page);
-  });
-}
+// As the second student: STUDENT already asks for about ten join codes a run (share, w3 and
+// design specs), which is the backend's limit per sharer per hour, so two more here would leave
+// the later share and w3 tests with "Too many attempts".
+test.describe("live share layers", () => {
+  test.use(AS_STUDENT_TWO);
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`L0 rule on a live share (${scheme}): its lists, code and Stop sit on L1 cards`, async ({
+      page,
+    }) => {
+      await allowLocation(page.context());
+      await stubMapTiles(page.context());
+      await page.emulateMedia({ colorScheme: scheme });
+      await startSharing(page);
+      // The live share's lists, its Invite card with a code, and the Stop card are on screen now.
+      await newJoinCode(page);
+      expect(await page.locator(".ambient").count(), "the share page has ambient light").toBe(1);
+      expect(await l0Problems(page), `live share in ${scheme}`).toEqual([]);
+      await stopSharing(page);
+    });
+  }
+});
 
 test("the Tour's backdrop stays clear: no blur, no tint", async ({ page }) => {
   const setup = await page.context().newPage();
