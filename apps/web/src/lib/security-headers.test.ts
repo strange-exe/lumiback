@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { contentSecurityPolicy, newNonce, SECURITY_HEADERS } from "./security-headers.ts";
+import {
+  contentSecurityPolicy,
+  headerRoutes,
+  newNonce,
+  SECURITY_HEADERS,
+} from "./security-headers.ts";
 
 const header = (key: string): string | undefined =>
   SECURITY_HEADERS.find((h) => h.key.toLowerCase() === key.toLowerCase())?.value;
@@ -102,4 +107,26 @@ test("location is for this site only; camera and microphone for nobody", () => {
   assert.equal(policy.get("camera"), "()");
   assert.equal(policy.get("microphone"), "()");
   assert.equal(policy.get("payment"), "()");
+});
+
+test("the update feed is cached at most 5 minutes; every path keeps the security headers", () => {
+  const routes = headerRoutes();
+  const all = routes.find((r) => r.source === "/:path*");
+  assert.deepEqual(all?.headers, SECURITY_HEADERS);
+  const feed = routes.filter((r) => r.source === "/app/android.json");
+  assert.equal(feed.length, 1);
+  const cache = feed[0].headers.find((h) => h.key === "Cache-Control")?.value ?? "";
+  const parts = new Map(
+    cache.split(",").map((p) => {
+      const [k, v] = p.trim().split("=");
+      return [k, v ?? ""] as const;
+    }),
+  );
+  // Browsers revalidate every time; a CDN (Cloudflare, Vercel) may hold it 5 minutes at most,
+  // so a new build, a security fix included, reaches phones within minutes.
+  assert.equal(parts.get("max-age"), "0");
+  assert.ok(parts.has("must-revalidate"));
+  assert.ok(Number(parts.get("s-maxage")) > 0 && Number(parts.get("s-maxage")) <= 300, cache);
+  // Only the feed: no other route gets this rule.
+  assert.equal(routes.length, 2);
 });

@@ -26,6 +26,25 @@ export const SECURITY_HEADERS: { key: string; value: string }[] = [
 const MAP_TILES = "https://tile.openstreetmap.org";
 
 /**
+ * The routes next.config.ts gives headers() (checked before /public files): SECURITY_HEADERS
+ * everywhere, and a short cache for the in-app update feed. The installed app asks for the feed
+ * with no-store, but a CDN in front of the site (Cloudflare, Vercel) could otherwise hold an old
+ * copy and delay a new build, a security fix included. Browsers revalidate every time; a CDN may
+ * keep it 5 minutes at most.
+ */
+export function headerRoutes(): { source: string; headers: { key: string; value: string }[] }[] {
+  return [
+    { source: "/:path*", headers: SECURITY_HEADERS },
+    {
+      source: "/app/android.json",
+      headers: [
+        { key: "Cache-Control", value: "public, max-age=0, s-maxage=300, must-revalidate" },
+      ],
+    },
+  ];
+}
+
+/**
  * The page's policy for one response.
  *
  * Scripts: only ones carrying this response's nonce, and what they load ('strict-dynamic'), so
