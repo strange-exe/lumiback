@@ -76,9 +76,9 @@ function words(tree: ReactTestRenderer): string {
 async function render(): Promise<ReactTestRenderer> {
   let tree: ReactTestRenderer | undefined;
   await act(async () => {
-    tree = create(createElement(View, null, createElement(BoardScreen)));
+    // Kept before any await, so afterEach unmounts a render that timed out part way.
+    tree = rendered = create(createElement(View, null, createElement(BoardScreen)));
   });
-  rendered = tree;
   return tree!;
 }
 
