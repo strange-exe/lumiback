@@ -78,7 +78,15 @@ test.describe("student", () => {
   test("the main nav and the footer links are 48 px targets on every student page", async ({
     page,
   }) => {
-    for (const path of ["/history", "/board", "/account"]) {
+    for (const path of [
+      "/home",
+      "/history",
+      "/share",
+      "/share/contacts",
+      "/board",
+      "/account",
+      "/account/password",
+    ]) {
       await page.goto(path);
       const nav = page.getByRole("navigation", { name: "Main" }).getByRole("link");
       await expect(nav).toHaveCount(3);
