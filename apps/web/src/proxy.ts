@@ -138,8 +138,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   return response;
 }
 
+// app/android.json is the update feed: a static file that security-headers.ts marks shareable by
+// the CDN (public, s-maxage=300). The proxy must not run on it, or a session refresh would set the
+// visitor's new tokens as cookies on a response a shared cache may keep and hand to someone else.
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|icon.svg|.*\\.(?:svg|png|ico|webp|avif|webmanifest)$).*)",
+    "/((?!_next/static|_next/image|icon.svg|app/android\\.json$|.*\\.(?:svg|png|ico|webp|avif|webmanifest)$).*)",
   ],
 };
