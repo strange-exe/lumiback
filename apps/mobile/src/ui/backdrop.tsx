@@ -59,11 +59,19 @@ export function DotBackground({
         style={{ width: "100%", height: "100%", tintColor: c.dot }}
       />
       {ambient && !solid ? (
+        // Wide fields (owner, 2026-12-30: "stronger ambient light"): A reaches past the middle of
+        // the screen from the top left, B covers the right side from 40% down.
         <AmbientLight
-          size={width * 1.2}
+          size={width * 2}
           fields={[
             { id: "ambient-a", colour: c.ambientA, x: width * 0.15, y: 0 },
-            { id: "ambient-b", colour: c.ambientB, x: width * 0.9, y: height * 0.3 },
+            {
+              id: "ambient-b",
+              colour: c.ambientB,
+              x: width * 0.95,
+              y: height * 0.4,
+              size: width * 1.8,
+            },
           ]}
         />
       ) : null}
@@ -81,6 +89,8 @@ export interface AmbientField {
   colour: string;
   x: number;
   y: number;
+  /** Its diameter, when not the shared `size`. */
+  size?: number;
 }
 
 /**
@@ -95,23 +105,26 @@ export function AmbientLight({
   fields: AmbientField[];
   size: number;
 }): ReactNode {
-  return fields.map((f) => (
-    <Image
-      key={f.id}
-      testID={f.id}
-      source={LIGHT}
-      resizeMode="stretch"
-      style={{
-        position: "absolute",
-        left: f.x - size / 2,
-        top: f.y - size / 2,
-        width: size,
-        height: size,
-        tintColor: f.colour.slice(0, 7),
-        opacity: parseInt(f.colour.slice(7, 9), 16) / 255,
-      }}
-    />
-  ));
+  return fields.map((f) => {
+    const d = f.size ?? size;
+    return (
+      <Image
+        key={f.id}
+        testID={f.id}
+        source={LIGHT}
+        resizeMode="stretch"
+        style={{
+          position: "absolute",
+          left: f.x - d / 2,
+          top: f.y - d / 2,
+          width: d,
+          height: d,
+          tintColor: f.colour.slice(0, 7),
+          opacity: parseInt(f.colour.slice(7, 9), 16) / 255,
+        }}
+      />
+    );
+  });
 }
 
 /** A fixed pseudo-random number in [0, 1) for a grid cell: the same dots light on every visit. */

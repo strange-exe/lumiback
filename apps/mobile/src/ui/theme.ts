@@ -88,11 +88,13 @@ const gateLight = {
   scanShadow: "0 10px 24px rgba(21, 35, 42, 0.30)",
   /**
    * Ambient light (every theme): two still, soft fields behind a page. Field A is the theme's
-   * accent glow (the website's --accent-glow) at 0.16 light / 0.14 dark; field B is outSoft at
-   * 0.16 in light and led at 0.08 in dark. Each is its source's hex plus an alpha byte.
+   * accent glow (the website's --accent-glow) at 0.32 light (LED light 0.28) / 0.20 dark; field B
+   * is outSoft at 0.60 light / 0.72 dark (owner, 2026-12-30: "stronger ambient light"). Each is
+   * its source's hex plus an alpha byte. In dark, B is a deep tint, so it adds colour without
+   * lifting the page under muted text.
    */
-  ambientA: "#5fe0cf29",
-  ambientB: "#c8f1f329",
+  ambientA: "#5fe0cf52",
+  ambientB: "#c8f1f399",
   /** The light on the sign-in band: heroAccent at 0.24 over hero. */
   heroAmbient: "#5fe0cf3d",
   /** L1 pane: a card on ambient light. Surface at 0.72; text on it is tested over the lit dots. */
@@ -153,8 +155,8 @@ const gateDark: Colors = {
   outText: "#6fd8cd",
   outSoft: "#05323a",
   scanShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
-  ambientA: "#4fe3cf24",
-  ambientB: "#4fe3cf14",
+  ambientA: "#4fe3cf33",
+  ambientB: "#05323ab8",
   heroAmbient: "#4fe3cf3d",
   glassPane: "#10171ab8",
   glassBar: "#10171af5",
@@ -213,10 +215,10 @@ const ledLight: Colors = {
   outText: "#b33a0c",
   outSoft: "#fde6db",
   scanShadow: "0 10px 24px rgba(232, 80, 26, 0.38)",
-  // LED light's link is the tightest text on ambient light (4.91): never raise ambientA above
-  // 29 or tint field B from a darker token.
-  ambientA: "#ffb08a29",
-  ambientB: "#fde6db29",
+  // LED light's link is the tightest text on ambient light (4.65 with field A alone): never
+  // raise ambientA above 47 or tint field B from a darker token.
+  ambientA: "#ffb08a47",
+  ambientB: "#fde6db99",
   heroAmbient: "#ff6a2b3d",
   glassPane: "#ffffffb8",
   glassBar: "#ffffffeb",
@@ -272,8 +274,8 @@ const ledDark: Colors = {
   outText: "#ff7f45",
   outSoft: "#2a140b",
   scanShadow: "0 10px 24px rgba(232, 80, 26, 0.38)",
-  ambientA: "#ff9a6b24",
-  ambientB: "#ff6a2b14",
+  ambientA: "#ff9a6b33",
+  ambientB: "#2a140bb8",
   heroAmbient: "#ff6a2b3d",
   glassPane: "#141518b8",
   glassBar: "#141518f5",
@@ -332,8 +334,8 @@ const duskLight: Colors = {
   outText: "#333881",
   outSoft: "#dee1ee",
   scanShadow: "0 10px 24px rgba(148, 83, 154, 0.34)",
-  ambientA: "#ca94d629",
-  ambientB: "#dee1ee29",
+  ambientA: "#ca94d652",
+  ambientB: "#dee1ee99",
   heroAmbient: "#ca94d63d",
   glassPane: "#fcfbf8b8",
   glassBar: "#fcfbf8eb",
@@ -389,8 +391,8 @@ const duskDark: Colors = {
   outText: "#a9b5ff",
   outSoft: "#252a4e",
   scanShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
-  ambientA: "#ca94d624",
-  ambientB: "#a9b5ff14",
+  ambientA: "#ca94d633",
+  ambientB: "#252a4eb8",
   heroAmbient: "#ca94d63d",
   glassPane: "#171822b8",
   glassBar: "#171822f5",

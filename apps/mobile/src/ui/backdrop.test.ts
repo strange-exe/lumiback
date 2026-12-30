@@ -155,17 +155,19 @@ describe("ambient light", () => {
     }
   });
 
-  it("puts field A at the top left and field B at the right edge, 30% down, 1.2x the width", async () => {
+  it("puts a 2x-width field A at the top left and a 1.8x field B on the right, 40% down", async () => {
     const root = await renderLit();
     const { width, height } = Dimensions.get("window");
     const [a, b] = fields(root).map((n) => StyleSheet.flatten(n.props.style as ImageStyle));
-    const size = width * 1.2;
-    expect(a).toMatchObject({ width: size, height: size });
-    // Each field's centre: A over the top-left corner area, B on the right edge.
-    expect(Number(a!.left) + size / 2).toBeCloseTo(width * 0.15, 5);
-    expect(Number(a!.top) + size / 2).toBeCloseTo(0, 5);
-    expect(Number(b!.left) + size / 2).toBeCloseTo(width * 0.9, 5);
-    expect(Number(b!.top) + size / 2).toBeCloseTo(height * 0.3, 5);
+    const sizeA = width * 2;
+    const sizeB = width * 1.8;
+    expect(a).toMatchObject({ width: sizeA, height: sizeA });
+    expect(b).toMatchObject({ width: sizeB, height: sizeB });
+    // Each field's centre: A over the top-left corner area, B near the right edge.
+    expect(Number(a!.left) + sizeA / 2).toBeCloseTo(width * 0.15, 5);
+    expect(Number(a!.top) + sizeA / 2).toBeCloseTo(0, 5);
+    expect(Number(b!.left) + sizeB / 2).toBeCloseTo(width * 0.95, 5);
+    expect(Number(b!.top) + sizeB / 2).toBeCloseTo(height * 0.4, 5);
   });
 
   it("is decoration: hidden from screen readers and never takes a touch", async () => {
