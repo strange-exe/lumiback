@@ -7,7 +7,7 @@ import { student } from "@/lib/student-api";
 import { useData } from "@/lib/use-data";
 import { dismissStaleBoardNotifications } from "@/notify/notify";
 import { BoardPostView, EMPTY_BOARD, useMarkSeen } from "@/screens/board";
-import { FormError, LoadFailed, Notice, Screen, T } from "@/ui/kit";
+import { ErrorPane, LoadFailed, Notice, Screen, T } from "@/ui/kit";
 import { space, useColors } from "@/ui/theme";
 
 /**
@@ -40,8 +40,10 @@ export default function BoardScreen(): ReactNode {
   const gone = data && current ? goneFromBoard({ post, title }, data.posts) : false;
 
   return (
+    // Ambient light behind the board, as on Today: each post is an L1 pane over it.
     <Screen
       edges={["bottom"]}
+      ambient
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -67,7 +69,8 @@ export default function BoardScreen(): ReactNode {
         />
       ) : (
         <View style={{ gap: space(4) }}>
-          <FormError message={error} />
+          {/* A failed refresh's red words go on a pane, not on the light (spec 2.4). */}
+          <ErrorPane message={error} />
           {gone ? <Notice tone="warn">{GONE_FROM_BOARD}</Notice> : null}
           {data.posts.length === 0 ? (
             <T tone="muted">{EMPTY_BOARD}</T>
