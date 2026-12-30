@@ -25,22 +25,22 @@ export async function HomeBoard({
   const shown = (all ?? []).slice(0, HOME_POSTS);
   const seeAll = all ? seeAllText(all.length) : null;
   return (
-    <section aria-labelledby="home-board-heading" className="flex flex-col gap-3">
+    <section aria-labelledby="home-board-heading" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h2 id="home-board-heading" className="font-display text-xl text-ink">
+        <h2 id="home-board-heading" className="font-display text-headline text-ink">
           Hostel board
         </h2>
         {seeAll ? (
           <Link
             href="/board"
-            className="flex min-h-11 items-center font-bold text-accent underline-offset-4 hover:underline"
+            className="flex min-h-12 items-center font-bold text-accent underline-offset-4 hover:underline"
           >
             {seeAll}
           </Link>
         ) : null}
       </div>
       {all === null ? (
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Couldn&apos;t load the hostel board. Reload to try again.
         </p>
       ) : (
