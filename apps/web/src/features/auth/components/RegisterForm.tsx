@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { AuthCard } from "@/components/ui/AuthShell";
+import { AuthCard } from "@/components/ui/AuthCard";
 import { Field, FormError } from "@/components/ui/Field";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";

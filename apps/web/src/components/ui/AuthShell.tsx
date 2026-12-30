@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { Card } from "@/components/ui/Card";
 import { SiteFooter } from "@/components/ui/SiteFooter";
 
 /**
@@ -29,13 +28,5 @@ export function AuthShell({ children }: { children: ReactNode }): ReactNode {
   );
 }
 
-/** The L1 pane an auth page's form (or its result) sits on: the shared Card. */
-export function AuthCard({
-  children,
-  className = "",
-}: {
-  children: ReactNode;
-  className?: string;
-}): ReactNode {
-  return <Card className={className}>{children}</Card>;
-}
+// Client components import AuthCard from its own file; server pages may take it from here.
+export { AuthCard } from "@/components/ui/AuthCard";

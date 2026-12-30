@@ -177,9 +177,21 @@ test.describe("fallbacks", () => {
           expect(await axeProblems(page)).toEqual([]);
         }
         // The not-found page answers 404 on purpose, and Chromium logs that as a console error.
-        const expected = (e: string) =>
-          path === NOT_FOUND && (e === `404 ${ORIGIN}${NOT_FOUND}` || /status of 404/.test(e));
-        expect(errors.filter((e) => !expected(e))).toEqual([]);
+        // Its console line names no URL, so each one is only excused against one 404 of the
+        // page's own URL; any other 404 still fails here, as its response line or its console line.
+        const own404 = `404 ${ORIGIN}${NOT_FOUND}`;
+        const console404 =
+          "console: Failed to load resource: the server responded with a status of 404 (Not Found)";
+        let excusable = path === NOT_FOUND ? errors.filter((e) => e === own404).length : 0;
+        const unexpected = errors.filter((e) => {
+          if (path === NOT_FOUND && e === own404) return false;
+          if (e === console404 && excusable > 0) {
+            excusable -= 1;
+            return false;
+          }
+          return true;
+        });
+        expect(unexpected).toEqual([]);
         await context.close();
       });
     }
