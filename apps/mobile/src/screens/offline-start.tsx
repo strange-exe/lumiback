@@ -43,7 +43,7 @@ export function OfflineStart(): ReactNode {
   return (
     <Screen>
       <View style={{ flex: 1, justifyContent: "center", gap: space(6) }}>
-        <View style={{ gap: space(3) }}>
+        <View style={{ gap: space(4) }}>
           {trip ? null : <Illustration name="lantern-unlit" size={120} />}
           <T tone="title" accessibilityRole="header">
             Can&apos;t reach Lumiback
@@ -53,7 +53,7 @@ export function OfflineStart(): ReactNode {
           </T>
         </View>
         {trip ? <OfflineTrip view={trip} /> : null}
-        <View style={{ gap: space(3) }}>
+        <View style={{ gap: space(2) }}>
           <Button
             label="Try again"
             busy={busy}

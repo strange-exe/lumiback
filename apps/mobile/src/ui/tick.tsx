@@ -29,14 +29,14 @@ export function Tick({
       accessibilityState={{ checked }}
       // The label replaces the row's text for a screen reader, so it carries the detail too.
       accessibilityLabel={detail ? `${label}. ${detail}` : label}
-      style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space(3) }}
+      style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: space(4) }}
     >
       <Ionicons
         name={checked ? "checkbox" : "square-outline"}
         size={24}
         color={checked ? c.accent : c.muted}
       />
-      <View style={{ flex: 1, gap: 2 }}>
+      <View style={{ flex: 1, gap: space(1) }}>
         <T>{label}</T>
         {detail ? <T tone="caption">{detail}</T> : null}
       </View>
