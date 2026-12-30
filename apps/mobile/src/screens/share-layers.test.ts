@@ -127,12 +127,12 @@ afterEach(() => {
 async function render(): Promise<ReactTestRenderer> {
   let tree: ReactTestRenderer | undefined;
   await act(async () => {
-    tree = create(createElement(SharePanel, { header: null }));
+    // Kept before any await, so afterEach unmounts a render that timed out part way.
+    tree = rendered = create(createElement(SharePanel, { header: null }));
   });
   await act(async () => {
     await Promise.resolve();
   });
-  rendered = tree;
   return tree!;
 }
 

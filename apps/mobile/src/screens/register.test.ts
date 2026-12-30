@@ -30,7 +30,8 @@ let focus: jest.Mock[] = [];
 async function render(): Promise<ReactTestRenderer> {
   let tree: ReactTestRenderer | undefined;
   await act(async () => {
-    tree = create(createElement(Register));
+    // Kept before any await, so afterEach unmounts a render that timed out part way.
+    tree = rendered = create(createElement(Register));
   });
   // The test TextInput's methods are shared mocks: give each box its own focus() to tell them apart.
   focus = tree!.root.findAllByType(TextInput).map((box) => {
@@ -38,7 +39,6 @@ async function render(): Promise<ReactTestRenderer> {
     (box.instance as { focus: () => void }).focus = mock;
     return mock;
   });
-  rendered = tree;
   return tree!;
 }
 
