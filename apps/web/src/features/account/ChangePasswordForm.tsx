@@ -36,7 +36,7 @@ export function ChangePasswordForm({ email }: { email: string }): ReactNode {
         ref={done}
         tabIndex={-1}
         role="status"
-        className="rounded-control bg-good-soft px-4 py-3 text-ink focus:outline-none"
+        className="rounded-control bg-good-soft p-4 text-ink focus:outline-none"
       >
         {state.notice}
       </p>
@@ -56,7 +56,8 @@ export function ChangePasswordForm({ email }: { email: string }): ReactNode {
         setEarly(problem);
         if (problem) event.preventDefault(); // React then doesn't run the action
       }}
-      className="flex flex-col gap-4"
+      // The L1 card (redesign.md section 3): fields never sit on the ambient light (2.4).
+      className="glass-pane flex flex-col gap-4 rounded-sheet p-4 sm:p-6"
       noValidate
     >
       <AccountUsername email={email} />
@@ -71,7 +72,7 @@ export function ChangePasswordForm({ email }: { email: string }): ReactNode {
       <Link
         href="/forgot-password"
         onClick={() => rememberResetEmail(window.sessionStorage, email)}
-        className="-mt-2 flex min-h-11 items-center self-start text-sm font-bold text-accent underline-offset-4 hover:underline"
+        className="-mt-2 flex min-h-12 items-center self-start text-small font-bold text-accent underline-offset-4 hover:underline"
       >
         Forgot your current password?
       </Link>

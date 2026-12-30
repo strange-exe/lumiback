@@ -19,25 +19,23 @@ const SAVING = `Saving${String.fromCodePoint(0x2026)}`;
 export function ThemePicker({ current }: { current: ThemeName }): ReactNode {
   const [state, action] = useActionState(saveTheme, INITIAL);
   return (
-    <section aria-labelledby="theme-heading" className="flex flex-col gap-5">
+    <section aria-labelledby="theme-heading" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 id="theme-heading" className="font-display text-xl text-ink">
+        <h2 id="theme-heading" className="font-display text-headline text-ink">
           Colour theme
         </h2>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Saved on this browser only. Light or dark still follows your device.
         </p>
       </div>
-      <form
-        action={action}
-        className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-3 sm:p-5"
-      >
+      {/* The L1 card (redesign.md section 3): its radios and saved line sit on it. */}
+      <form action={action} className="glass-pane flex flex-col gap-4 rounded-sheet p-4 sm:p-6">
         <fieldset className="flex flex-col gap-2">
           <legend className="sr-only">Colour theme</legend>
           {THEMES.map((theme) => (
             <label
               key={theme.id}
-              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-control border border-line bg-page px-3 py-3 has-[:checked]:border-accent has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
+              className="flex min-h-12 cursor-pointer items-center gap-4 rounded-control border border-line bg-page px-2 py-2 has-[:checked]:border-accent sm:px-4 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
             >
               <input
                 type="radio"
@@ -50,9 +48,9 @@ export function ThemePicker({ current }: { current: ThemeName }): ReactNode {
                   (at 320 px beside it, it wrapped onto four lines); from sm up it leads the row. */}
               <span
                 data-picker-body=""
-                className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
+                className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4"
               >
-                <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex min-w-0 flex-col gap-1">
                   <span className="font-bold text-ink">{theme.name}</span>
                   <span className="text-small text-muted">{theme.line}</span>
                 </span>
@@ -68,11 +66,11 @@ export function ThemePicker({ current }: { current: ThemeName }): ReactNode {
             </label>
           ))}
         </fieldset>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <SubmitButton variant="secondary" pendingLabel={SAVING}>
             Use this theme
           </SubmitButton>
-          <p aria-live="polite" className="text-sm">
+          <p aria-live="polite" className="text-small">
             {state.error ? (
               <span className="font-bold text-danger">{state.error}</span>
             ) : (
