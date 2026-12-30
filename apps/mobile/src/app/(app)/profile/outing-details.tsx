@@ -7,7 +7,19 @@ import { fieldErrors, looksLikeEmail, type FieldErrors } from "@/lib/form-errors
 import type { HostelChoice, Profile } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { haptic } from "@/ui/haptics";
-import { Button, Field, FormError, Notice, Press, Row, Screen, Section, T } from "@/ui/kit";
+import {
+  Button,
+  Card,
+  ErrorPane,
+  Field,
+  FormError,
+  Notice,
+  Press,
+  Row,
+  Screen,
+  Section,
+  T,
+} from "@/ui/kit";
 import { Sheet } from "@/ui/sheet";
 import { radius, space, useColors } from "@/ui/theme";
 
@@ -56,61 +68,66 @@ export default function OutingDetails(): ReactNode {
     .map((name) => ({ name, hostels: hostels.filter((h) => h.rule_set === name) }));
 
   return (
-    <Screen edges={["bottom"]}>
-      <FormError message={error} />
-      <View style={{ gap: space(1.5) }}>
-        <T tone="label">Your hostel</T>
-        <Press
-          onPress={() => {
-            haptic.tap();
-            setPicking(true);
-          }}
-          disabled={!data || hostels.length === 0 || locked}
-          accessibilityLabel={
-            locked
-              ? `Your hostel: ${chosen?.name ?? data?.profile.hostel ?? ""}. Ask the hostel office to change it.`
-              : `Your hostel: ${chosen ? chosen.name : "not chosen"}. Opens the list of hostels.`
-          }
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: space(3),
-            minHeight: 52,
-            paddingHorizontal: space(4),
-            borderRadius: radius.control,
-            borderCurve: "continuous",
-            borderWidth: 1,
-            borderColor: c.line,
-            backgroundColor: c.raised,
-          }}
-        >
-          <View style={{ flex: 1, gap: 2, paddingVertical: space(2) }}>
-            <T style={{ color: chosen ? c.ink : c.muted }}>
-              {saving
-                ? "Saving…"
-                : chosen
-                  ? chosen.name
-                  : hostels.length === 0
-                    ? "No hostels yet"
-                    : "Choose your hostel"}
-            </T>
-            {chosen ? <T tone="caption">{chosen.rule_set}</T> : null}
-          </View>
-          <Ionicons
-            name={locked ? "lock-closed-outline" : "chevron-down"}
-            size={20}
-            color={c.muted}
-          />
-        </Press>
-      </View>
-      <FormError message={hostelError} />
-      <T tone="caption">
-        {hostels.length === 0
-          ? "The hostel office adds hostels. Check back later."
-          : locked
-            ? "Your hostel decides your outing hours and how long outings can be on days that need approval. Moved? Ask the hostel office to change it."
-            : "Your hostel decides your outing hours and how long outings can be on days that need approval (currently Sundays and holidays). You choose it once: after that, only the hostel office can change it."}
-      </T>
+    // Ambient light at the top; the hostel picker and the contacts form each on an L1 card, with
+    // their red words (spec 2.4).
+    <Screen edges={["bottom"]} ambient>
+      <ErrorPane message={error} />
+      <Card>
+        <View style={{ gap: space(2) }}>
+          <T tone="label">Your hostel</T>
+          <Press
+            onPress={() => {
+              haptic.tap();
+              setPicking(true);
+            }}
+            disabled={!data || hostels.length === 0 || locked}
+            accessibilityLabel={
+              locked
+                ? `Your hostel: ${chosen?.name ?? data?.profile.hostel ?? ""}. Ask the hostel office to change it.`
+                : `Your hostel: ${chosen ? chosen.name : "not chosen"}. Opens the list of hostels.`
+            }
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: space(4),
+              // The kit's control height; its second line grows it.
+              minHeight: 48,
+              paddingHorizontal: space(4),
+              borderRadius: radius.control,
+              borderCurve: "continuous",
+              borderWidth: 1,
+              borderColor: c.line,
+              backgroundColor: c.raised,
+            }}
+          >
+            <View style={{ flex: 1, gap: space(1), paddingVertical: space(2) }}>
+              <T style={{ color: chosen ? c.ink : c.muted }}>
+                {saving
+                  ? "Saving…"
+                  : chosen
+                    ? chosen.name
+                    : hostels.length === 0
+                      ? "No hostels yet"
+                      : "Choose your hostel"}
+              </T>
+              {chosen ? <T tone="caption">{chosen.rule_set}</T> : null}
+            </View>
+            <Ionicons
+              name={locked ? "lock-closed-outline" : "chevron-down"}
+              size={20}
+              color={c.muted}
+            />
+          </Press>
+        </View>
+        <FormError message={hostelError} />
+        <T tone="caption">
+          {hostels.length === 0
+            ? "The hostel office adds hostels. Check back later."
+            : locked
+              ? "Your hostel decides your outing hours and how long outings can be on days that need approval. Moved? Ask the hostel office to change it."
+              : "Your hostel decides your outing hours and how long outings can be on days that need approval (currently Sundays and holidays). You choose it once: after that, only the hostel office can change it."}
+        </T>
+      </Card>
 
       <Sheet open={picking} onClose={() => setPicking(false)} title="Choose your hostel">
         <T tone="muted">You choose once. After that, only the hostel office can change it.</T>
@@ -213,8 +230,10 @@ function ContactsForm({
   };
 
   return (
-    <View style={{ gap: space(4) }}>
-      <T tone="label">Contacts</T>
+    <Card>
+      <T tone="headline" accessibilityRole="header">
+        Contacts
+      </T>
       <T tone="muted">
         If you&apos;re late and don&apos;t answer the app, the hostel office may call you or your
         emergency contact. They&apos;re also filled in when you ask for an outing on a day that
@@ -268,6 +287,6 @@ function ContactsForm({
       <FormError message={error} />
       {saved ? <Notice>Saved.</Notice> : null}
       <Button label="Save contacts" busy={busy} busyLabel="Saving…" onPress={() => void save()} />
-    </View>
+    </Card>
   );
 }

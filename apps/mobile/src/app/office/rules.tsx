@@ -180,11 +180,11 @@ function Holidays({
                     accessibilityRole="button"
                     accessibilityLabel={`Remove ${h.name}`}
                     accessibilityState={{ disabled: removing !== null, busy: removing === h.day }}
-                    hitSlop={4}
                     android_ripple={{ color: c.line, borderless: true }}
+                    // A 48 dp target of its own (was 44 with a 4 dp hitSlop).
                     style={{
-                      width: 44,
-                      height: 44,
+                      width: 48,
+                      height: 48,
                       alignItems: "center",
                       justifyContent: "center",
                       opacity: removing === h.day ? 0.4 : 1,

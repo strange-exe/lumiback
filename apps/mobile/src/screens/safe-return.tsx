@@ -10,7 +10,8 @@ import { openLocationSettings, settingsLabel } from "@/location/settings";
 import { isSendingFor, sendProblem, startOutingShare, type SendProblem } from "@/location/task";
 import { haptic } from "@/ui/haptics";
 import { Button, Press } from "@/ui/kit";
-import { space, type, useColors } from "@/ui/theme";
+import { useCardSurface } from "@/ui/surfaces";
+import { radius, space, type, useColors } from "@/ui/theme";
 
 /** Starts the location service for an outing's safe-return share; never throws. */
 export async function sendForOuting(sessionId: string): Promise<OutingShareStart> {
@@ -27,6 +28,8 @@ export async function sendForOuting(sessionId: string): Promise<OutingShareStart
  */
 export function SafeReturnHint({ offer }: { offer: SafeReturnOffer }): ReactNode {
   const c = useColors();
+  // A flat L1 pane on Today's ambient light (opaque elsewhere), like the cards around it.
+  const surface = useCardSurface({ flat: true });
   if (offer.kind !== "hint") return null;
   return (
     <Press
@@ -36,7 +39,19 @@ export function SafeReturnHint({ offer }: { offer: SafeReturnOffer }): ReactNode
       }}
       accessibilityRole="link"
       accessibilityLabel="Add your emergency contact's email so they can follow you until you're back"
-      style={{ flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 48 }}
+      style={[
+        surface,
+        {
+          flexDirection: "row",
+          alignItems: "center",
+          gap: space(2),
+          minHeight: 48,
+          paddingHorizontal: space(4),
+          paddingVertical: space(2),
+          borderRadius: radius.card,
+          borderCurve: "continuous",
+        },
+      ]}
     >
       <Ionicons name="mail-outline" size={18} color={c.muted} />
       <Text style={[type.caption, { flex: 1, color: c.muted }]}>
@@ -72,14 +87,15 @@ export function SafeReturnTick({
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
       accessibilityLabel={`${label}. Emails them a link to your live location; it stops when you're back.`}
-      style={{ flexDirection: "row", alignItems: "flex-start", gap: space(3), minHeight: 48 }}
+      style={{ flexDirection: "row", alignItems: "flex-start", gap: space(4), minHeight: 48 }}
     >
       <Ionicons
         name={checked ? "checkbox" : "square-outline"}
         size={24}
         color={checked ? c.accent : c.onBoard}
       />
-      <View style={{ flex: 1, gap: 2 }}>
+      {/* A label-and-value stack: the 4 dp half step. */}
+      <View style={{ flex: 1, gap: space(1) }}>
         <Text style={[type.label, { color: c.onBoard }]}>{label}</Text>
         <Text style={[type.caption, { color: c.boardMuted }]}>
           We email them a link to your live location. It stops when you&apos;re back, and

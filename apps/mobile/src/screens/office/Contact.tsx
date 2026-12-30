@@ -25,8 +25,9 @@ export function Contact({
     );
   };
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
-      <View style={{ flex: 1, gap: 2 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space(4) }}>
+      {/* A label-and-value stack: the 4 dp half step. */}
+      <View style={{ flex: 1, gap: space(1) }}>
         <T tone="caption">{label}</T>
         {name ? <T style={{ fontFamily: fonts.medium }}>{name}</T> : null}
         <T selectable style={{ color: phone ? c.ink : c.muted }}>

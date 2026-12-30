@@ -16,7 +16,7 @@ import {
   viewingAs,
 } from "@/lib/view-as";
 import { haptic } from "@/ui/haptics";
-import { FormError, Press, Screen, Section, T } from "@/ui/kit";
+import { ErrorPane, Press, Screen, Section, T } from "@/ui/kit";
 import { fonts, space, useColors } from "@/ui/theme";
 
 /** null: the developer's own view. */
@@ -48,7 +48,7 @@ export default function ViewAs(): ReactNode {
 
   if (!canViewAs(user)) {
     return (
-      <Screen edges={["bottom"]}>
+      <Screen edges={["bottom"]} ambient>
         <T tone="muted">This is for developers only.</T>
       </Screen>
     );
@@ -80,7 +80,8 @@ export default function ViewAs(): ReactNode {
   };
 
   return (
-    <Screen edges={["bottom"]}>
+    // Ambient light at the top; the choices on an L1 pane, a failure's red words on another.
+    <Screen edges={["bottom"]} ambient>
       <T tone="muted">
         See the app as another role does, with your own data. Nothing can be changed while you view.
       </T>
@@ -99,7 +100,7 @@ export default function ViewAs(): ReactNode {
           ))}
         </Section>
       </View>
-      <FormError message={error} />
+      <ErrorPane message={error} />
     </Screen>
   );
 }
@@ -128,16 +129,17 @@ function Option({
       accessibilityLabel={`${title}. ${detail}`}
       accessibilityState={{ checked, busy, disabled }}
       style={{
-        minHeight: 60,
+        // As the kit's Row: Material's 56 dp list item.
+        minHeight: 56,
         paddingHorizontal: space(4),
-        paddingVertical: space(3),
+        paddingVertical: space(2),
         flexDirection: "row",
         alignItems: "center",
-        gap: space(3),
+        gap: space(4),
         opacity: disabled && !busy ? 0.6 : 1,
       }}
     >
-      <View style={{ flex: 1, gap: 2 }}>
+      <View style={{ flex: 1, gap: space(1) }}>
         <T tone="body" style={{ fontFamily: fonts.medium }}>
           {title}
         </T>

@@ -21,7 +21,7 @@ import type { Contacts, Profile as ProfileData } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { canViewAs, isDeveloperAsSelf, useViewAs } from "@/lib/view-as";
 import { chipColours, Press, Row, Screen, Section, T } from "@/ui/kit";
-import { appearanceSummary, fonts, radius, space, useColors } from "@/ui/theme";
+import { appearanceSummary, fonts, radius, space, type, useColors } from "@/ui/theme";
 import { CURRENT, NATIVE_BUILDS } from "@/updates/changelog";
 import { showUpdatePrompt, useNativeUpdate } from "@/updates/UpdatePrompt";
 
@@ -59,23 +59,23 @@ export default function Profile(): ReactNode {
   const chevron = <Ionicons name="chevron-forward" size={18} color={c.muted} />;
 
   return (
-    <Screen edges={["top"]}>
-      <View style={{ alignItems: "center", gap: space(3), paddingTop: space(4) }}>
+    // Ambient light at the top of the page; each Section is an L1 pane over it.
+    <Screen edges={["top"]} ambient>
+      <View style={{ alignItems: "center", gap: space(4), paddingTop: space(4) }}>
         <View
           accessible={false}
           style={{
-            width: 88,
-            height: 88,
-            borderRadius: 44,
+            width: 96,
+            height: 96,
+            borderRadius: 48,
             backgroundColor: c.hero,
             alignItems: "center",
             justifyContent: "center",
             boxShadow: c.shadow,
           }}
         >
-          <Text style={{ fontFamily: fonts.semibold, fontSize: 32, color: c.onHero }}>
-            {initials || "?"}
-          </Text>
+          {/* The title step (31; was a 32 literal in an 88 dp circle). */}
+          <Text style={{ ...type.title, color: c.onHero }}>{initials || "?"}</Text>
         </View>
         <View style={{ alignItems: "center", gap: space(1) }}>
           <T tone="title" accessibilityRole="header" style={{ textAlign: "center" }}>
@@ -281,9 +281,10 @@ function Badge({ text, tone }: { text: string; tone: "accent" | "good" }): React
       style={{
         flexDirection: "row",
         alignItems: "center",
+        // Inside one control (icon and words): the 4 dp half step; a pill's 4 dp padding.
         gap: space(1),
-        minHeight: 28,
-        paddingHorizontal: space(3),
+        paddingVertical: space(1),
+        paddingHorizontal: space(2),
         borderRadius: radius.pill,
         backgroundColor: fill,
       }}
@@ -327,7 +328,7 @@ function DeveloperStatus(): ReactNode {
       ) : (
         <View
           accessibilityLiveRegion="polite"
-          style={{ paddingHorizontal: space(4), paddingVertical: space(3) }}
+          style={{ paddingHorizontal: space(4), paddingVertical: space(4) }}
         >
           <T tone="caption">{error ? `The API didn't answer: ${error}` : "Asking the API…"}</T>
         </View>
@@ -338,16 +339,16 @@ function DeveloperStatus(): ReactNode {
 
 function StatusRows({ rows }: { rows: StatusRow[] }): ReactNode {
   return (
-    <View style={{ paddingHorizontal: space(4), paddingVertical: space(3), gap: space(1.5) }}>
+    <View style={{ paddingHorizontal: space(4), paddingVertical: space(4), gap: space(2) }}>
       {rows.map(([label, value]) => (
         // Read as one line: "Channel, production".
         <View
           key={label}
           accessible
           accessibilityLabel={`${label}, ${value}`}
-          style={{ flexDirection: "row", gap: space(3) }}
+          style={{ flexDirection: "row", gap: space(4) }}
         >
-          <T tone="caption" style={{ width: 104 }}>
+          <T tone="caption" style={{ width: 96 }}>
             {label}
           </T>
           <T tone="small" selectable style={{ flex: 1, fontVariant: ["tabular-nums"] }}>

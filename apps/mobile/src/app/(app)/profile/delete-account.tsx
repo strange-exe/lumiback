@@ -33,7 +33,8 @@ export default function DeleteAccount(): ReactNode {
   };
 
   return (
-    <Screen edges={["bottom"]}>
+    // Ambient light at the top: the warning words on it, the form on one L1 card.
+    <Screen edges={["bottom"]} ambient>
       <View style={{ gap: space(2) }}>
         <T tone="title" accessibilityRole="header">
           This can&apos;t be undone

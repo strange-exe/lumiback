@@ -12,7 +12,7 @@ import {
   type FieldErrors,
   type SignUpField,
 } from "@/lib/form-errors";
-import { Button, Field, FormError, PasswordField, Screen, T } from "@/ui/kit";
+import { Button, Card, Field, FormError, PasswordField, Screen, T } from "@/ui/kit";
 import { fonts, space, useColors } from "@/ui/theme";
 
 const PRIVACY_URL = `${WEB_URL}/privacy`;
@@ -70,7 +70,7 @@ export default function Register(): ReactNode {
   };
 
   return (
-    <Screen>
+    <Screen ambient>
       <View style={{ gap: space(2) }}>
         <T tone="title" accessibilityRole="header">
           Create your account
@@ -80,66 +80,69 @@ export default function Register(): ReactNode {
         </T>
       </View>
       <View style={{ gap: space(4) }}>
-        <Field
-          ref={nameRef}
-          label="Full name"
-          value={values.name}
-          onChangeText={change("name")}
-          error={problems.name}
-          announce={false}
-          autoComplete="name"
-          placeholder="Abhinesh Gangwar"
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => focus("email")}
-        />
-        <Field
-          ref={emailRef}
-          label="University email"
-          value={values.email}
-          onChangeText={change("email")}
-          error={problems.email}
-          announce={false}
-          autoCapitalize="none"
-          autoComplete="email"
-          keyboardType="email-address"
-          placeholder="student_id@geu.ac.in"
-          hint="We'll send a 6-digit code to confirm it's yours."
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => focus("password")}
-        />
-        <PasswordField
-          ref={passwordRef}
-          label="Password"
-          value={values.password}
-          onChangeText={change("password")}
-          error={problems.password}
-          announce={false}
-          autoComplete="new-password"
-          hint="At least 10 characters. Avoid your name or email."
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => focus("rollNo")}
-        />
-        <Field
-          ref={rollNoRef}
-          label="Roll number (optional)"
-          value={values.rollNo}
-          onChangeText={change("rollNo")}
-          error={problems.rollNo}
-          announce={false}
-          keyboardType="number-pad"
-          returnKeyType="go"
-          onSubmitEditing={() => void submit()}
-        />
-        <FormError message={error} />
-        <Button
-          label="Create account"
-          busy={busy}
-          busyLabel="Sending your code…"
-          onPress={() => void submit()}
-        />
+        {/* The form sits on a pane, never straight on the page's light (spec 2.4). */}
+        <Card>
+          <Field
+            ref={nameRef}
+            label="Full name"
+            value={values.name}
+            onChangeText={change("name")}
+            error={problems.name}
+            announce={false}
+            autoComplete="name"
+            placeholder="Abhinesh Gangwar"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => focus("email")}
+          />
+          <Field
+            ref={emailRef}
+            label="University email"
+            value={values.email}
+            onChangeText={change("email")}
+            error={problems.email}
+            announce={false}
+            autoCapitalize="none"
+            autoComplete="email"
+            keyboardType="email-address"
+            placeholder="student_id@geu.ac.in"
+            hint="We'll send a 6-digit code to confirm it's yours."
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => focus("password")}
+          />
+          <PasswordField
+            ref={passwordRef}
+            label="Password"
+            value={values.password}
+            onChangeText={change("password")}
+            error={problems.password}
+            announce={false}
+            autoComplete="new-password"
+            hint="At least 10 characters. Avoid your name or email."
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => focus("rollNo")}
+          />
+          <Field
+            ref={rollNoRef}
+            label="Roll number (optional)"
+            value={values.rollNo}
+            onChangeText={change("rollNo")}
+            error={problems.rollNo}
+            announce={false}
+            keyboardType="number-pad"
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+          />
+          <FormError message={error} />
+          <Button
+            label="Create account"
+            busy={busy}
+            busyLabel="Sending your code…"
+            onPress={() => void submit()}
+          />
+        </Card>
         <T tone="small" style={{ textAlign: "center" }}>
           By creating an account you agree to how we handle your data, described in our{" "}
           <T

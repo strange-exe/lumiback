@@ -141,7 +141,7 @@ export function RequestSheet({
         autoComplete="tel"
         maxLength={24}
       />
-      <View style={{ gap: space(3) }}>
+      <View style={{ gap: space(4) }}>
         <T tone="label">Emergency contact</T>
         <T tone="caption">A parent, guardian, or someone going with you.</T>
         <Field label="Name" value={name} onChangeText={setName} maxLength={80} />

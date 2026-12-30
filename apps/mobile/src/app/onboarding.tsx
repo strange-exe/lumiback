@@ -10,6 +10,7 @@ import { haptic } from "@/ui/haptics";
 import { Illustration, type IllustrationName } from "@/ui/illustration";
 import { Button, T } from "@/ui/kit";
 import { FadeIn } from "@/ui/motion";
+import { usePane } from "@/ui/surfaces";
 import { layout, radius, space, type, useColors } from "@/ui/theme";
 
 interface Step {
@@ -51,6 +52,7 @@ export default function Onboarding(): ReactNode {
   const c = useColors();
   const { width, height, fontScale } = useWindowDimensions();
   const { card, art } = artCard(height, fontScale);
+  const pane = usePane();
   const pager = useRef<ScrollView>(null);
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -72,12 +74,15 @@ export default function Onboarding(): ReactNode {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.page }}>
-      <DotBackground />
+      {/* Ambient light behind the tour (spec 2.4). Only link words, plain text and filled
+          buttons sit on it; the art is on an L1 pane. */}
+      <DotBackground ambient />
       <View style={{ flexDirection: "row", justifyContent: "flex-end", padding: layout.gutter }}>
         {!last ? (
           <Button label="Skip" variant="quiet" onPress={() => void finish(false)} />
         ) : (
-          <View style={{ height: 52 }} />
+          // Skip's own height, so the page doesn't jump on the last step.
+          <View style={{ height: 48 }} />
         )}
       </View>
 
@@ -108,16 +113,17 @@ export default function Onboarding(): ReactNode {
             persistentScrollbar
           >
             <View
-              style={{
-                height: card,
-                borderRadius: radius.sheet,
-                borderCurve: "continuous",
-                backgroundColor: c.surface,
-                borderWidth: 1,
-                borderColor: c.line,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
+              style={[
+                // An L1 pane on the light (the plain surface under solid surfaces).
+                pane,
+                {
+                  height: card,
+                  borderRadius: radius.sheet,
+                  borderCurve: "continuous",
+                  alignItems: "center",
+                  justifyContent: "center",
+                },
+              ]}
             >
               {i === index ? (
                 <FadeIn>
@@ -138,7 +144,7 @@ export default function Onboarding(): ReactNode {
         ))}
       </ScrollView>
 
-      <View style={{ padding: layout.gutter, gap: space(5) }}>
+      <View style={{ padding: layout.gutter, gap: space(6) }}>
         <View
           accessibilityLabel={`Step ${index + 1} of ${STEPS.length}`}
           style={{ flexDirection: "row", gap: space(2), justifyContent: "center" }}

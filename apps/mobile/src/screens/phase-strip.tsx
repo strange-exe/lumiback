@@ -24,7 +24,7 @@ export function PhaseStrip({ outing, overdue }: { outing: Outing; overdue: boole
     <View
       accessible
       accessibilityLabel={`Left ${formatTime(outing.left_at)}, ${overdue ? `late, was due ${due}` : `out now, due ${due}`}, not back in yet`}
-      style={{ flexDirection: "row", gap: space(1.5) }}
+      style={{ flexDirection: "row", gap: space(2) }}
     >
       {steps.map((s) => {
         const bar =
@@ -38,7 +38,8 @@ export function PhaseStrip({ outing, overdue }: { outing: Outing; overdue: boole
         const ink = s.state === "next" ? c.muted : s.state === "late" ? c.danger : c.ink;
         return (
           <View key={s.word} style={{ flex: 1, gap: space(2) }}>
-            <View style={{ height: 3, borderRadius: 2, backgroundColor: bar }} />
+            {/* A 4 dp bar (was 3, off the grid). */}
+            <View style={{ height: 4, borderRadius: 2, backgroundColor: bar }} />
             <Text
               style={[
                 type.caption,

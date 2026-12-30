@@ -14,7 +14,7 @@ import {
 } from "@/lib/today-cache";
 import { useNow } from "@/lib/use-now";
 import { haptic } from "@/ui/haptics";
-import { Button, T } from "@/ui/kit";
+import { Button, Card, T } from "@/ui/kit";
 import { LedBoard } from "@/ui/led";
 import { radius, space, type, useColors } from "@/ui/theme";
 
@@ -55,7 +55,8 @@ export function OfflineTrip({
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: space(3),
+          gap: space(4),
+          // Opaque: its warn line never sits on the ambient light itself (spec 2.4).
           backgroundColor: c.warnSoft,
           borderRadius: radius.control,
           borderCurve: "continuous",
@@ -63,7 +64,7 @@ export function OfflineTrip({
         }}
       >
         <Ionicons name="cloud-offline-outline" size={22} color={c.warn} />
-        <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ flex: 1, gap: space(1) }}>
           <T tone="label" style={{ color: c.warn }}>
             {view.asOf}
           </T>
@@ -84,14 +85,14 @@ export function OfflineTrip({
           <Text style={[type.title, { color: c.onBoard }]} numberOfLines={2}>
             {o.destination ?? (o.home_leave ? "Home leave" : "Out and about")}
           </Text>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space(3) }}>
-            <View style={{ gap: space(0.5) }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space(4) }}>
+            <View style={{ gap: space(1) }}>
               <Text style={[type.caption, { color: c.boardMuted }]}>Left</Text>
               <Text style={[type.label, { color: c.onBoard, fontVariant: ["tabular-nums"] }]}>
                 {offlineLeftAt(o)}
               </Text>
             </View>
-            <View style={{ gap: space(0.5), alignItems: "flex-end" }}>
+            <View style={{ gap: space(1), alignItems: "flex-end" }}>
               <Text style={[type.caption, { color: c.boardMuted }]}>Back by</Text>
               <Text style={[type.label, { color: c.onBoard, fontVariant: ["tabular-nums"] }]}>
                 {offlineBackBy(o)}
@@ -108,29 +109,31 @@ export function OfflineTrip({
         </LedBoard>
       )}
 
-      <T tone="muted">{offlineFooter(o)}</T>
-
-      {phone ? (
-        <Button
-          label="Call the hostel office"
-          variant="secondary"
-          accessibilityLabel={`Call the hostel office, ${formatPhone(phone)}`}
-          icon="call"
-          onPress={() => {
-            haptic.tap();
-            call(phone);
-          }}
-        />
-      ) : null}
-      {onRetry ? (
-        <Button
-          label="Try again"
-          variant={phone ? "quiet" : "secondary"}
-          busy={busy}
-          busyLabel="Connecting…"
-          onPress={onRetry}
-        />
-      ) : null}
+      {/* The trip card: an L1 pane on Today's ambient light, opaque on the launch screen. */}
+      <Card>
+        <T tone="muted">{offlineFooter(o)}</T>
+        {phone ? (
+          <Button
+            label="Call the hostel office"
+            variant="secondary"
+            accessibilityLabel={`Call the hostel office, ${formatPhone(phone)}`}
+            icon="call"
+            onPress={() => {
+              haptic.tap();
+              call(phone);
+            }}
+          />
+        ) : null}
+        {onRetry ? (
+          <Button
+            label="Try again"
+            variant={phone ? "quiet" : "secondary"}
+            busy={busy}
+            busyLabel="Connecting…"
+            onPress={onRetry}
+          />
+        ) : null}
+      </Card>
     </View>
   );
 }

@@ -99,8 +99,8 @@ export function EscalationCard({
       <T tone="caption">{timeline.join(" · ")}</T>
       {open ? (
         <View style={{ gap: space(2) }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
-            <View style={{ flex: 1, gap: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space(4) }}>
+            <View style={{ flex: 1, gap: space(1) }}>
               <T tone="label" style={claim ? undefined : { color: c.danger }}>
                 {claim ?? "Nobody is on this yet"}
               </T>
@@ -134,7 +134,7 @@ export function EscalationCard({
           </View>
         </View>
       ) : null}
-      <View style={{ gap: space(3) }}>
+      <View style={{ gap: space(4) }}>
         <Contact label="Student" phone={e.phone} />
         <Contact
           label={`Emergency contact${e.emergency_relation ? ` (${e.emergency_relation})` : ""}`}
@@ -180,7 +180,7 @@ export function EscalationCard({
       ) : null}
       {open ? (
         <View
-          style={{ gap: space(3), borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(4) }}
+          style={{ gap: space(4), borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(4) }}
         >
           <Field
             label="What happened"
@@ -228,12 +228,13 @@ function LastSeenNote({ seen }: { seen: LastSeen | null }): ReactNode {
       style={{
         flexDirection: "row",
         gap: space(2),
-        padding: space(3),
+        padding: space(4),
         borderRadius: radius.control,
         backgroundColor: c.accentSoft,
       }}
     >
-      <Ionicons name="location-outline" size={18} color={c.accentText} style={{ marginTop: 3 }} />
+      {/* A 24 dp glyph on the body's 24 dp first line: aligned with no nudge. */}
+      <Ionicons name="location-outline" size={24} color={c.accentText} />
       <View style={{ flex: 1, gap: space(1) }}>
         <T>{text}</T>
         {seen?.mock_since && seen.lat !== null ? (

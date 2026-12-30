@@ -10,7 +10,8 @@ import type { ViewAsRole } from "@/lib/types";
 import { clearViewAs, useViewAs, viewAsLine } from "@/lib/view-as";
 import { haptic } from "@/ui/haptics";
 import { Press } from "@/ui/kit";
-import { fonts, layout, radius, space, type, useColors } from "@/ui/theme";
+import { useSolidSurfaces } from "@/ui/surfaces";
+import { layout, radius, space, type, useColors } from "@/ui/theme";
 
 /**
  * The signed-in app, with the View as banner on top while a developer views it as a role. The
@@ -29,8 +30,9 @@ export function ViewAsFrame({ children }: { children: ReactNode }): ReactNode {
   );
 }
 
-function ViewAsBanner({ role }: { role: ViewAsRole }): ReactNode {
+export function ViewAsBanner({ role }: { role: ViewAsRole }): ReactNode {
   const c = useColors();
+  const solid = useSolidSurfaces();
   const insets = useSafeAreaInsets();
   const { refreshUser } = useAuth();
   const [stopping, setStopping] = useState(false);
@@ -50,19 +52,22 @@ function ViewAsBanner({ role }: { role: ViewAsRole }): ReactNode {
   };
 
   return (
+    // An L2 bar (spec 2.5): the glassBar fill (92% light, 96% dark, enough for the warn words
+    // over anything) with a line along its bottom, and no blur (the dock is the app's one).
+    // Plain surface when surfaces are solid.
     <View
       accessibilityLiveRegion="polite"
       style={{
         paddingTop: insets.top + space(2),
         paddingBottom: space(2),
         paddingLeft: Math.max(insets.left, layout.gutter),
-        paddingRight: Math.max(insets.right, space(3)),
+        paddingRight: Math.max(insets.right, layout.gutter),
         flexDirection: "row",
         alignItems: "center",
-        gap: space(3),
-        backgroundColor: c.warnSoft,
+        gap: space(4),
+        backgroundColor: solid ? c.surface : c.glassBar,
         borderBottomWidth: 1,
-        borderBottomColor: c.warn,
+        borderBottomColor: c.line,
       }}
     >
       <Ionicons name="eye-outline" size={20} color={c.warn} accessibilityElementsHidden />
@@ -94,7 +99,7 @@ function ViewAsBanner({ role }: { role: ViewAsRole }): ReactNode {
         {stopping ? (
           <ActivityIndicator color={c.ink} size="small" />
         ) : (
-          <Text style={{ fontFamily: fonts.semibold, fontSize: 15, color: c.ink }}>Stop</Text>
+          <Text style={[type.label, { color: c.ink }]}>Stop</Text>
         )}
       </Press>
     </View>

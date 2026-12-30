@@ -98,18 +98,19 @@ function PostTop({ post, isNew }: { post: BoardPost; isNew: boolean }): ReactNod
 
 /** One post in full, on the board screen. */
 export function BoardPostView({ post }: { post: BoardPost }): ReactNode {
-  const c = useColors();
+  // An L1 pane on the board screen's ambient light, opaque anywhere else.
+  const surface = useCardSurface();
   return (
     <View
-      style={{
-        gap: space(2),
-        backgroundColor: c.surface,
-        borderColor: c.line,
-        borderWidth: 1,
-        borderRadius: radius.card,
-        borderCurve: "continuous",
-        padding: space(4),
-      }}
+      style={[
+        surface,
+        {
+          gap: space(2),
+          borderRadius: radius.card,
+          borderCurve: "continuous",
+          padding: space(4),
+        },
+      ]}
     >
       {/* Read as one: what it is, who it's from, when; the body follows on its own. */}
       <View
@@ -153,7 +154,7 @@ export function BoardCard({
     router.push(BOARD_ROUTE);
   };
   return (
-    <View onLayout={onLayout} style={{ gap: space(3) }}>
+    <View onLayout={onLayout} style={{ gap: space(2) }}>
       <T tone="label" accessibilityRole="header" style={{ color: c.muted }}>
         Hostel board
       </T>

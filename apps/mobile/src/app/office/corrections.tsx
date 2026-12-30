@@ -81,7 +81,7 @@ export default function Corrections(): ReactNode {
       ) : data ? (
         <>
           <FormError message={error} />
-          <View style={{ gap: space(3) }}>
+          <View style={{ gap: space(2) }}>
             <Text style={[type.eyebrow, { color: c.muted, paddingHorizontal: space(1) }]}>
               Asked by students
             </Text>
@@ -99,7 +99,7 @@ export default function Corrections(): ReactNode {
             )}
           </View>
 
-          <View style={{ gap: space(3) }}>
+          <View style={{ gap: space(2) }}>
             <Text style={[type.eyebrow, { color: c.muted, paddingHorizontal: space(1) }]}>
               Return times to fix
             </Text>
@@ -205,7 +205,7 @@ function AskCard({
         <T tone="caption">Asked {when(correction.created_at)}</T>
       </View>
       <View
-        style={{ gap: space(3), borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(4) }}
+        style={{ gap: space(4), borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(4) }}
       >
         <Field
           label="Note to the student (optional)"
@@ -214,7 +214,7 @@ function AskCard({
           maxLength={300}
         />
         <FormError message={error} />
-        <View style={{ flexDirection: "row", gap: space(3) }}>
+        <View style={{ flexDirection: "row", gap: space(2) }}>
           <View style={{ flex: 1 }}>
             <Button
               label="Approve"

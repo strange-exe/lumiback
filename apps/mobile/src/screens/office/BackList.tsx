@@ -21,7 +21,7 @@ export function BackList({
 }): ReactNode {
   const [correcting, setCorrecting] = useState<OfficeOuting | null>(null);
   return (
-    <View style={{ gap: space(3) }}>
+    <View style={{ gap: space(2) }}>
       <T tone="label" accessibilityRole="header">
         Back today ({outings.length})
       </T>
@@ -66,7 +66,7 @@ function BackRow({
   const cancelled = o.returned_at === o.left_at;
   const late = o.late_minutes > 0 && !cancelled && o.in_via !== "unrecorded";
   return (
-    <View style={{ padding: space(4), gap: space(1.5) }}>
+    <View style={{ padding: space(4), gap: space(1) }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
         <T style={{ flex: 1, fontFamily: fonts.semibold }} numberOfLines={1}>
           {o.name}
