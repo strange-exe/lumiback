@@ -15,6 +15,7 @@ const TOUCHED = [
   "ui/backdrop.tsx",
   "ui/dock.tsx",
   "ui/glass.tsx",
+  "ui/kit.tsx",
   "ui/surfaces.ts",
 ];
 

@@ -18,16 +18,18 @@ import {
   Button,
   Card,
   chipColours,
+  Chips,
   Field,
   LoadingCard,
   LoadingRows,
+  PasswordField,
   Row,
   Screen,
   Section,
   Segmented,
   StatusChip,
 } from "@/ui/kit";
-import { layout, palettes } from "@/ui/theme";
+import { layout, palettes, type } from "@/ui/theme";
 
 jest.mock("@expo/vector-icons/Ionicons", () => () => null);
 jest.mock("expo-secure-store", () => ({
@@ -334,6 +336,59 @@ describe("control heights", () => {
     );
     expect(segments).toHaveLength(2);
     for (const s of segments) expect(flat(s).minHeight).toBe(48);
+  });
+
+  it("give a row Material's 56 dp list height, and the show-password button 48 dp", async () => {
+    let root = await render(createElement(Row, { title: "Appearance", onPress: jest.fn() }));
+    expect(root.findAll((n) => n.type === View && flat(n).minHeight === 56)).toHaveLength(1);
+    act(() => tree?.unmount());
+
+    root = await render(createElement(PasswordField, { label: "Password" }));
+    const eye = root.findAll(
+      (n) => n.props.accessibilityLabel === "Show password" && n.props.style !== undefined,
+      { deep: false },
+    );
+    expect(eye).toHaveLength(1);
+    expect(flat(eye[0]!).width).toBe(48);
+  });
+});
+
+describe("kit words on the type scale (spec 2.2)", () => {
+  const style = (root: ReactTestInstance, words: string): TextStyle =>
+    (StyleSheet.flatten(
+      root.find((n) => n.type === Text && n.props.children === words).props.style as TextStyle,
+    ) ?? {}) as TextStyle;
+  const step = (s: TextStyle): [unknown, unknown] => [s.fontSize, s.lineHeight];
+
+  it("set button labels at body, choices at label and chips at the caption step", async () => {
+    let root = await render(createElement(Button, { label: "Sign in", onPress: jest.fn() }));
+    expect(step(style(root, "Sign in"))).toEqual([type.body.fontSize, type.body.lineHeight]);
+    act(() => tree?.unmount());
+
+    root = await render(
+      createElement(Chips, {
+        label: "Back by",
+        value: "a",
+        onChange: jest.fn(),
+        options: [{ value: "a", label: "9 pm" }],
+      }),
+    );
+    expect(step(style(root, "9 pm"))).toEqual([type.label.fontSize, type.label.lineHeight]);
+    act(() => tree?.unmount());
+
+    root = await render(
+      createElement(Segmented, {
+        label: "Live location",
+        value: "share",
+        onChange: jest.fn(),
+        options: [{ value: "share", label: "Share mine" }],
+      }),
+    );
+    expect(step(style(root, "Share mine"))).toEqual([type.label.fontSize, type.label.lineHeight]);
+    act(() => tree?.unmount());
+
+    root = await render(createElement(StatusChip, { label: "Late", tone: "danger" }));
+    expect(step(style(root, "Late"))).toEqual([type.caption.fontSize, type.caption.lineHeight]);
   });
 });
 
