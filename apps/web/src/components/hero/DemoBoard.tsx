@@ -36,9 +36,9 @@ export function DemoBoard({ className = "" }: { className?: string }): ReactNode
           className="sm:p-8"
           ticker="Sharing your location with Ananya and Dad until you're back"
         >
-          <div className="flex items-center justify-between gap-4 text-sm text-board-muted">
+          <div className="flex items-center justify-between gap-4 text-small text-board-muted">
             <span>Time left</span>
-            <span className="rounded-full px-2.5 py-0.5 ring-1 ring-board-line">Example</span>
+            <span className="rounded-full px-2 py-1 ring-1 ring-board-line">Example</span>
           </div>
           <LedFigure
             text={left.text}
@@ -46,7 +46,7 @@ export function DemoBoard({ className = "" }: { className?: string }): ReactNode
             label={`Example: ${left.label}`}
             className="py-2 text-[clamp(4.5rem,22vw,8.5rem)] md:text-[clamp(5rem,10vw,8.5rem)]"
           />
-          <dl className="grid grid-cols-2 gap-4 border-t border-board-line pt-3">
+          <dl className="grid grid-cols-2 gap-4 border-t border-board-line pt-4">
             <BoardFact term="Left" value="Main Gate, 8:18 PM" />
             <BoardFact term="Back by" value="9:30 PM" />
           </dl>

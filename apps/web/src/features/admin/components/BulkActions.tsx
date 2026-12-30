@@ -97,7 +97,7 @@ export function SelectAllShown(): ReactNode {
   }, [ticked, every]);
   if (!ready || ticked.shown === 0) return null;
   return (
-    <label className="flex min-h-11 cursor-pointer items-center gap-3 self-start rounded-control px-3 text-sm font-bold text-ink ring-1 ring-line hover:bg-accent-soft">
+    <label className="flex min-h-12 cursor-pointer items-center gap-2 self-start rounded-control px-4 text-small font-bold text-ink ring-1 ring-line hover:bg-accent-soft">
       <input
         ref={box}
         type="checkbox"
@@ -155,18 +155,18 @@ export function BulkActions({
     name ?? names[who] ?? "Someone no longer listed";
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {/* Above the list, not in the bar: the bar hides once the ticks are cleared. */}
       <div id={`${BULK_FORM}-error`} className="empty:hidden">
         {state.error ? <FormError message={state.error} /> : null}
       </div>
       <div role="status" aria-label="What happened" className="empty:hidden">
         {state.summary ? (
-          <div className="flex flex-col gap-2 rounded-sheet border border-line bg-surface px-4 py-3">
+          <div className="flex flex-col gap-2 rounded-sheet border border-line bg-surface p-4">
             <p ref={summary} tabIndex={-1} className="font-bold text-ink">
               {state.summary}
             </p>
-            <ul className="flex flex-col gap-1 text-sm">
+            <ul className="flex flex-col gap-1 text-small">
               {state.outcomes?.map((o) => (
                 <li key={o.id} className="flex flex-wrap gap-x-2">
                   <span className="font-bold text-ink">{named(o.id, o.name)}</span>
@@ -188,8 +188,8 @@ export function BulkActions({
         aria-labelledby={`${id}-title`}
         className="people-bulk-bar"
       >
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
-          <h2 id={`${id}-title`} className="text-sm font-bold text-ink">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
+          <h2 id={`${id}-title`} className="text-small font-bold text-ink">
             {js ? `${ticked.all} ticked` : "With the people ticked:"}
           </h2>
           {isAdmin && hostels.length > 1 && (!js || ticked.move > 0) ? (
@@ -201,7 +201,7 @@ export function BulkActions({
                 id={`${id}-hostel`}
                 name="hostel_id"
                 defaultValue=""
-                className="min-h-11 min-w-0 rounded-control border border-field bg-page px-3 text-sm text-ink"
+                className="min-h-12 min-w-0 rounded-control border border-field bg-page px-4 text-small text-ink"
               >
                 <option value="">Move to…</option>
                 {hostels.map((h) => (
@@ -215,7 +215,7 @@ export function BulkActions({
                 value="move"
                 variant="secondary"
                 pendingLabel="Moving…"
-                className="min-h-11 text-sm"
+                className="text-small"
               >
                 {label("Move", ticked.move)}
               </SubmitButton>
@@ -227,13 +227,13 @@ export function BulkActions({
               value="link"
               variant="secondary"
               pendingLabel="Sending…"
-              className="min-h-11 text-sm"
+              className="text-small"
             >
               {label("Send set-up link again", ticked.link)}
             </SubmitButton>
           ) : null}
           {isAdmin && js && ticked.link > BULK_LINK_MAX ? (
-            <p className="w-full text-sm text-muted">
+            <p className="w-full text-small text-muted">
               Links go to {BULK_LINK_MAX} people an hour; the rest will say not tried.
             </p>
           ) : null}
@@ -241,7 +241,7 @@ export function BulkActions({
             <button
               type="button"
               onClick={() => dialog.current?.showModal()}
-              className="inline-flex min-h-11 items-center rounded-control px-3.5 text-sm font-bold text-danger ring-1 ring-line hover:bg-accent-soft"
+              className="inline-flex min-h-12 items-center rounded-control px-4 text-small font-bold text-danger ring-1 ring-line hover:bg-accent-soft"
             >
               {label("Turn off", ticked.off)}
             </button>
@@ -251,14 +251,14 @@ export function BulkActions({
         <dialog
           ref={dialog}
           aria-labelledby={`${id}-off-title`}
-          className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-5 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6"
+          className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-4 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6"
         >
           <div className="flex flex-col gap-4">
-            <h2 id={`${id}-off-title`} className="font-display text-xl text-ink">
+            <h2 id={`${id}-off-title`} className="font-display text-subtitle text-ink">
               Turn off {ticked.all} {ticked.all === 1 ? "account" : "accounts"}?
             </h2>
             <input type="hidden" name="confirm_count" value={String(ticked.all)} />
-            <ul className="flex list-disc flex-col gap-1.5 pl-5 text-ink">
+            <ul className="flex list-disc flex-col gap-2 pl-6 text-ink">
               <li>They&apos;re signed out on every phone and browser, and live shares end.</li>
               <li>They can&apos;t sign in until an account is turned back on.</li>
               <li>Their outings and history are kept.</li>
@@ -271,7 +271,7 @@ export function BulkActions({
               <button
                 type="button"
                 onClick={() => dialog.current?.close()}
-                className="min-h-12 rounded-control px-5 font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
+                className="min-h-12 rounded-control px-6 font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
               >
                 Keep them on
               </button>

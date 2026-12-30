@@ -43,7 +43,7 @@ export function OutView({
   return (
     <section aria-labelledby="out-heading" className="flex flex-col gap-6">
       <div>
-        <p className="font-display text-lg text-muted">{eyebrow}</p>
+        <p className="font-display text-headline text-muted">{eyebrow}</p>
         <h1 id="out-heading" className="font-display text-title text-ink">
           {outing.destination ?? (leave ? "Home" : "Your outing")}
         </h1>
@@ -64,7 +64,7 @@ export function OutView({
       </LedStage>
 
       {leave ? (
-        <p role="status" className="rounded-control bg-accent-soft px-4 py-3 text-ink">
+        <p role="status" className="rounded-control bg-accent-soft p-4 text-ink">
           <strong>On home leave, back by {when(outing.expected_return_at)}.</strong> Scan in at the
           gate when you&apos;re back. Delayed? Call the hostel office: only they can change your
           return day.
@@ -75,14 +75,14 @@ export function OutView({
           once used) moves it. */}
       <div aria-live="polite" className="empty:hidden">
         {moved ? (
-          <p className="rounded-control bg-accent-soft px-4 py-3 text-ink">
+          <p className="rounded-control bg-accent-soft p-4 text-ink">
             <strong>{moved}.</strong> You told the hostel office you&apos;re running late.
           </p>
         ) : null}
       </div>
 
       {overdue && (
-        <p role="status" className="rounded-control bg-danger-soft px-4 py-3 text-danger">
+        <p role="status" className="rounded-control bg-danger-soft p-4 text-danger">
           You&apos;re {formatMinutes(outing.late_minutes)} late.
         </p>
       )}
@@ -91,7 +91,7 @@ export function OutView({
       <div className="glass-pane flex flex-col gap-6 rounded-sheet p-4 sm:p-6">
         {overdue ? (
           outing.late_reply ? (
-            <p role="status" className="rounded-control bg-accent-soft px-4 py-3 text-ink">
+            <p role="status" className="rounded-control bg-accent-soft p-4 text-ink">
               Thanks. You said you&apos;re {outing.late_reply === "safe" ? "safe" : "on your way"};
               the hostel office can see your answer.
             </p>
@@ -105,13 +105,13 @@ export function OutView({
         <SafeReturnNote sessionId={outing.safe_return_session_id ?? null} state={safeReturn} />
         {leave ? null : <ReturnButton />}
         {outing.correction?.status === "pending" ? (
-          <p className="text-center text-sm text-muted">
+          <p className="text-center text-small text-muted">
             You asked the hostel office to correct this outing. Waiting for their answer.
           </p>
         ) : (
           <Link
             href={`/history?fix=${encodeURIComponent(outing.id)}#outing-${encodeURIComponent(outing.id)}`}
-            className="flex min-h-11 items-center justify-center self-center px-2 text-sm font-bold text-accent underline-offset-4 hover:underline"
+            className="flex min-h-12 items-center justify-center self-center px-2 text-small font-bold text-accent underline-offset-4 hover:underline"
           >
             Forgot to tap in?
           </Link>

@@ -11,7 +11,17 @@ import {
   type ThemeName,
 } from "../src/lib/theme";
 
-import { axeProblems, ensureIn, l0Problems, watchForErrors } from "./helpers";
+import {
+  allowLocation,
+  axeProblems,
+  ensureIn,
+  l0Problems,
+  newJoinCode,
+  startSharing,
+  stopSharing,
+  stubMapTiles,
+  watchForErrors,
+} from "./helpers";
 
 /**
  * Ambient light and layered glass in the browser (.claude/specs/redesign.md 2.4 to 2.6, section 6
@@ -23,12 +33,41 @@ test.skip(({ browserName }) => browserName !== "chromium", "CDP media emulation"
 
 const ORIGIN = "http://localhost:3000";
 const SIGNED_OUT = { cookies: [], origins: [] };
+/** Any unknown path: the not-found page, the AuthShell with no form. */
+const NOT_FOUND = "/no-such-page";
+/** A gate code scanned with a phone's own camera lands on /g/<code> (design.spec.ts uses it too). */
+const GATE_CODE = "/g/00000000-0000-4000-8000-000000000000.1.AAAAAAAAAA";
 
-/** The pages Phase 1 moved: [path, signed in]. */
+/** The student pages besides Today, all on ambient light since Phase 2 group 2. */
+const STUDENT_PAGES = [
+  "/history",
+  "/share",
+  "/share/contacts",
+  "/board",
+  "/account",
+  "/account/password",
+];
+
+/**
+ * The pages moved so far: [path, signed in]. Phase 1's exemplars, then Phase 2 group 1 (the
+ * AuthShell family, with not-found for the shell's non-form pages, and the public reading pages),
+ * then group 2 (the student pages).
+ */
 const PAGES: [string, boolean][] = [
   ["/sign-in", false],
   ["/home", true],
+  ...STUDENT_PAGES.map((path): [string, boolean] => [path, true]),
   ["/", false],
+  ["/register", false],
+  ["/join", false],
+  ["/forgot-password", false],
+  ["/verify", false],
+  ["/set-password", false],
+  [NOT_FOUND, false],
+  ["/privacy", false],
+  ["/whats-new", false],
+  ["/download", false],
+  [GATE_CODE, false],
 ];
 
 type Feature = { name: string; value: string };
@@ -136,7 +175,10 @@ test.describe("fallbacks", () => {
         } else {
           expect(await axeProblems(page)).toEqual([]);
         }
-        expect(errors).toEqual([]);
+        // The not-found page answers 404 on purpose, and Chromium logs that as a console error.
+        const expected = (e: string) =>
+          path === NOT_FOUND && (e === `404 ${ORIGIN}${NOT_FOUND}` || /status of 404/.test(e));
+        expect(errors.filter((e) => !expected(e))).toEqual([]);
         await context.close();
       });
     }
@@ -146,14 +188,19 @@ test.describe("fallbacks", () => {
 /**
  * The L0 rule (2.4): on ambient light, form controls and good, warn or danger text sit on an L1
  * pane or an opaque surface. A control's own fill does not count (its border meets what is
- * around it); a tone's own fill does (a soft pill behind its words). Pages that have not moved
- * to ambient light yet (Phase 2) have nothing to check and say so.
+ * around it); a tone's own fill does (a soft pill behind its words). Every student page is on
+ * ambient light since Phase 2 group 2; a live share is checked on its own below.
  */
 const L0_PAGES: [string, boolean][] = [
   ["/sign-in", false],
   ["/register", false],
+  ["/join", false],
+  ["/forgot-password", false],
+  ["/verify", false],
+  // Without the emailed link: the page's "doesn't work" state, with its danger-tinted alert.
+  ["/set-password", false],
   ["/home", true],
-  ["/share", true],
+  ...STUDENT_PAGES.map((path): [string, boolean] => [path, true]),
   ["/", false],
 ];
 
@@ -178,6 +225,22 @@ for (const theme of THEME_NAMES) {
   }
 }
 
+for (const scheme of ["light", "dark"] as const) {
+  test(`L0 rule on a live share (${scheme}): its lists, code and Stop sit on L1 cards`, async ({
+    page,
+  }) => {
+    await allowLocation(page.context());
+    await stubMapTiles(page.context());
+    await page.emulateMedia({ colorScheme: scheme });
+    await startSharing(page);
+    // The live share's lists, its Invite card with a code, and the Stop card are on screen now.
+    await newJoinCode(page);
+    expect(await page.locator(".ambient").count(), "the share page has ambient light").toBe(1);
+    expect(await l0Problems(page), `live share in ${scheme}`).toEqual([]);
+    await stopSharing(page);
+  });
+}
+
 test("the Tour's backdrop stays clear: no blur, no tint", async ({ page }) => {
   const setup = await page.context().newPage();
   await ensureIn(setup);
@@ -192,6 +255,18 @@ test("the Tour's backdrop stays clear: no blur, no tint", async ({ page }) => {
   });
   expect(backdrop.filter).toBe("none");
   expect(backdrop.background).toBe("rgba(0, 0, 0, 0)");
+  // The student card takes the L3 panel fill only (2.5): --glass-bar, nothing blurred.
+  const card = await page.locator(".tour-card").evaluate((el) => {
+    const s = getComputedStyle(el);
+    const probe = document.createElement("span");
+    probe.style.color = getComputedStyle(document.documentElement).getPropertyValue("--glass-bar");
+    document.body.append(probe);
+    const bar = getComputedStyle(probe).color;
+    probe.remove();
+    return { fill: s.backgroundColor, bar, filter: s.backdropFilter };
+  });
+  expect(card.fill).toBe(card.bar);
+  expect(card.filter).toBe("none");
   await page.keyboard.press("Escape");
 });
 

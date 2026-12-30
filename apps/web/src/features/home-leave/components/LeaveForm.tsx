@@ -51,8 +51,8 @@ export function LeaveForm({ today }: { today: string }): ReactNode {
           defaultValue={value("start", today)}
           hint="Today, or up to 30 days ahead."
         />
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${id}-nights`} className="text-sm font-bold text-ink">
+        <div className="flex flex-col gap-2">
+          <label htmlFor={`${id}-nights`} className="text-small font-bold text-ink">
             Nights away
           </label>
           <select
@@ -60,7 +60,7 @@ export function LeaveForm({ today }: { today: string }): ReactNode {
             name="nights"
             required
             defaultValue={value("nights", "2")}
-            className="min-h-12 rounded-control border border-line bg-surface px-3 text-base text-ink focus:border-focus focus:outline-none"
+            className="min-h-12 rounded-control border border-line bg-surface px-4 text-body text-ink focus:border-focus focus:outline-none"
           >
             {NIGHTS.map((n) => (
               <option key={n} value={String(n)}>
@@ -87,7 +87,7 @@ export function LeaveForm({ today }: { today: string }): ReactNode {
         placeholder="Diwali with family"
         defaultValue={value("reason")}
       />
-      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-ink">
+      <label className="flex min-h-12 cursor-pointer items-center gap-4 text-ink">
         <input
           type="checkbox"
           name="parent_knows"

@@ -63,11 +63,11 @@ export function LeaveCard({
   return (
     <article
       aria-labelledby={headingId}
-      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-5 sm:p-6"
+      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6"
     >
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 id={headingId} className="font-display text-xl text-ink">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id={headingId} className="font-display text-subtitle text-ink">
             {leave.student_id ? (
               <Link
                 href={recordHref(leave.student_id, "leave")}
@@ -80,23 +80,23 @@ export function LeaveCard({
               leave.name
             )}
           </h2>
-          <p className="truncate text-sm text-muted">
+          <p className="truncate text-small text-muted">
             {[leave.roll_no, leave.hostel ?? "No hostel", leave.email].filter(Boolean).join(DOT)}
           </p>
         </div>
-        <span className="flex flex-wrap gap-1.5">
+        <span className="flex flex-wrap gap-2">
           {leave.waiting_on === "head_office" ? (
-            <span className="rounded-full border border-line px-2.5 py-0.5 text-sm font-bold text-ink">
+            <span className="rounded-full border border-line px-2 py-1 text-small font-bold text-ink">
               With the head wardens
             </span>
           ) : null}
           <span
-            className={`rounded-full px-2.5 py-0.5 text-sm font-bold ${chipClass(leave.status, leave.phase)}`}
+            className={`rounded-full px-2 py-1 text-small font-bold ${chipClass(leave.status, leave.phase)}`}
           >
             {leavePhaseLabel(leave)}
           </span>
           {leave.phase === "overdue" && outing ? (
-            <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-sm font-bold text-danger">
+            <span className="rounded-full bg-danger-soft px-2 py-1 text-small font-bold text-danger">
               {formatMinutes(outing.late_minutes)} late
             </span>
           ) : null}
@@ -108,24 +108,24 @@ export function LeaveCard({
           <strong>{datesText(leave)}</strong> to {leave.destination}
         </p>
         {leave.reason ? <p className="break-words text-ink">{leave.reason}</p> : null}
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Parent or guardian knows (declared {formatWhen(leave.parent_knows_at)}). Booked{" "}
           {formatWhen(leave.created_at)}.
         </p>
         {leave.original_end_day ? (
-          <p className="text-sm text-muted">
+          <p className="text-small text-muted">
             Return day moved from {dayText(leave.original_end_day)}.
           </p>
         ) : null}
         {outing ? (
-          <p className="flex flex-wrap gap-x-2 text-sm text-ink">
+          <p className="flex flex-wrap gap-x-2 text-small text-ink">
             <span>Left {formatWhen(outing.left_at)}</span>
             <Via via={outing.out_via} gate={outing.out_gate} />
           </p>
         ) : null}
         {away && leave.expected_return_at ? (
           <p
-            className={`text-sm font-bold ${leave.phase === "overdue" ? "text-danger" : "text-ink"}`}
+            className={`text-small font-bold ${leave.phase === "overdue" ? "text-danger" : "text-ink"}`}
           >
             Due back {formatWhen(leave.expected_return_at)}
           </p>
@@ -133,7 +133,7 @@ export function LeaveCard({
       </div>
 
       {leave.emergency_phone || leave.emergency_name ? (
-        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+        <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
           <Contact
             label={
               leave.emergency_relation
@@ -164,9 +164,9 @@ function Decide({ leave }: { leave: AdminLeave }): ReactNode {
   const [state, action] = useActionState(decideLeave, EMPTY);
   const id = useId();
   return (
-    <form action={action} className="flex flex-col gap-3 border-t border-line pt-4">
+    <form action={action} className="flex flex-col gap-4 border-t border-line pt-4">
       <input type="hidden" name="leave_id" value={leave.id} />
-      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-ink">
+      <label className="flex min-h-12 cursor-pointer items-center gap-4 text-ink">
         <input
           type="checkbox"
           name="called_parent"
@@ -175,7 +175,7 @@ function Decide({ leave }: { leave: AdminLeave }): ReactNode {
         />
         I called their parent or guardian (optional)
       </label>
-      <label htmlFor={`${id}-note`} className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+      <label htmlFor={`${id}-note`} className="flex flex-col gap-2 text-small font-bold text-ink">
         Note to the student
         <span className="font-normal text-muted">Needed when declining.</span>
         <input
@@ -193,7 +193,7 @@ function Decide({ leave }: { leave: AdminLeave }): ReactNode {
         <SubmitButton name="decision" value="decline" variant="secondary" pendingLabel={SAVING}>
           Decline
         </SubmitButton>
-        <p role="alert" className="text-sm font-bold text-danger">
+        <p role="alert" className="text-small font-bold text-danger">
           {state.error ?? ""}
         </p>
       </div>
@@ -205,12 +205,12 @@ function Decided({ leave }: { leave: AdminLeave }): ReactNode {
   if (!leave.decided_by && !leave.decided_at) {
     if (leave.status === "cancelled") {
       return (
-        <p className="border-t border-line pt-3 text-sm text-muted">Cancelled by the student.</p>
+        <p className="border-t border-line pt-4 text-small text-muted">Cancelled by the student.</p>
       );
     }
     if (leave.status === "expired") {
       return (
-        <p className="border-t border-line pt-3 text-sm text-muted">
+        <p className="border-t border-line pt-4 text-small text-muted">
           Nobody decided it before its dates.
         </p>
       );
@@ -219,7 +219,7 @@ function Decided({ leave }: { leave: AdminLeave }): ReactNode {
   }
   const verb = leave.status === "declined" ? "Declined" : "Approved";
   return (
-    <p className="border-t border-line pt-3 text-sm text-muted">
+    <p className="border-t border-line pt-4 text-small text-muted">
       {verb}
       {leave.decided_by ? ` by ${leave.decided_by}` : ""}
       {leave.decided_at ? `, ${formatWhen(leave.decided_at)}` : ""}
@@ -257,25 +257,25 @@ function ChangeEndDialog({
       <button
         type="button"
         onClick={() => dialog.current?.showModal()}
-        className="inline-flex min-h-11 items-center rounded-control px-3 text-sm font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
+        className="inline-flex min-h-12 items-center rounded-control px-4 text-small font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
       >
         Change return day
         <span className="sr-only">: {leave.name}</span>
       </button>
-      <p aria-live="polite" className="text-sm text-good empty:hidden">
+      <p aria-live="polite" className="text-small text-good empty:hidden">
         {state.notice ?? ""}
       </p>
       <dialog
         ref={dialog}
         aria-labelledby={titleId}
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-5 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6"
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-4 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6"
       >
         <form action={action} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <h2 id={titleId} className="font-display text-xl text-ink">
+            <h2 id={titleId} className="font-display text-subtitle text-ink">
               Change return day: {leave.name}
             </h2>
-            <p className="text-sm text-muted">
+            <p className="text-small text-muted">
               {datesText(leave)}. At most {MAX_NIGHTS} nights from {dayText(leave.start_day)}.
               {away ? " The late alert follows the new return time." : ""} The student is told.
             </p>
@@ -308,7 +308,7 @@ function ChangeEndDialog({
             <button
               type="button"
               onClick={() => dialog.current?.close()}
-              className="min-h-12 rounded-control px-5 font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
+              className="min-h-12 rounded-control px-6 font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
             >
               Close
             </button>

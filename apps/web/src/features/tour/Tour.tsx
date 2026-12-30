@@ -178,6 +178,7 @@ export function Tour({
           key={plan.steps.map((s) => s.id).join()}
           plan={plan}
           current={current}
+          glass={audience === "student"}
           onClosing={markSeen}
           onFinish={finish}
         />
@@ -189,11 +190,17 @@ export function Tour({
 function TourDialog({
   plan,
   current,
+  glass,
   onClosing,
   onFinish,
 }: {
   plan: TourPlan;
   current: string;
+  /**
+   * The student tour's card takes the L3 panel fill (glass-sheet: --glass-bar, no blur). Its
+   * backdrop stays clear for the spotlight (redesign.md 2.5). The office's card stays opaque.
+   */
+  glass: boolean;
   /** Runs the moment the tour starts closing: someone leaving mid-animation has still seen it. */
   onClosing: () => void;
   onFinish: () => void;
@@ -379,28 +386,32 @@ function TourDialog({
       <div
         ref={card}
         data-placement={placement}
-        className="tour-card flex flex-col gap-3 rounded-card border border-line bg-surface p-5 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.45)]"
+        className={`tour-card flex flex-col gap-4 rounded-card p-4 sm:p-6 ${
+          glass
+            ? "glass-sheet"
+            : "border border-line bg-surface shadow-[0_24px_48px_-24px_rgba(0,0,0,0.45)]"
+        }`}
         style={{ top, left, width, visibility: ready ? "visible" : "hidden" }}
       >
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex items-center gap-2 text-small">
           <p className="flex-1 font-bold text-accent">{tourLabel(plan.kind, current)}</p>
           <p className="tabular-nums text-muted">
             {index + 1} of {plan.steps.length}
           </p>
         </div>
-        <div key={step.id} className="tour-step-text flex flex-col gap-1.5">
-          <h2 id={titleId} className="font-display text-xl text-ink">
+        <div key={step.id} className="tour-step-text flex flex-col gap-2">
+          <h2 id={titleId} className="font-display text-headline text-ink">
             {step.title}
           </h2>
-          <p id={bodyId} className="text-muted">
+          <p id={bodyId} className="text-body text-muted">
             {text}
           </p>
         </div>
-        <div aria-hidden="true" className="flex gap-1.5">
+        <div aria-hidden="true" className="flex gap-2">
           {plan.steps.map((s, i) => (
             <span
               key={s.id}
-              className={`h-1 rounded-full ${i === index ? "flex-[2]" : "flex-1"} ${
+              className={`h-2 rounded-full ${i === index ? "flex-[2]" : "flex-1"} ${
                 i <= index ? "bg-accent" : "bg-line"
               }`}
             />
@@ -411,7 +422,7 @@ function TourDialog({
             type="button"
             onClick={close}
             aria-label={last ? "Close the tour" : "Skip the tour"}
-            className="min-h-11 rounded-control px-3 font-bold text-accent underline-offset-4 hover:underline"
+            className="min-h-12 rounded-control px-4 font-bold text-accent underline-offset-4 hover:underline"
           >
             {last ? "Close" : "Skip"}
           </button>
@@ -420,7 +431,7 @@ function TourDialog({
             <button
               type="button"
               onClick={() => setIndex((i) => Math.max(0, i - 1))}
-              className="press min-h-11 rounded-control bg-surface px-4 font-bold text-accent ring-1 ring-line hover:ring-accent/40"
+              className="press min-h-12 rounded-control bg-surface px-4 font-bold text-accent ring-1 ring-line hover:ring-accent/40"
             >
               Back
             </button>
@@ -429,7 +440,7 @@ function TourDialog({
             type="button"
             data-tour-primary=""
             onClick={next}
-            className="press min-h-11 rounded-control bg-accent px-5 font-bold text-on-accent shadow-[0_2px_0_rgba(0,0,0,0.12)] hover:brightness-105"
+            className="press min-h-12 rounded-control bg-accent px-6 font-bold text-on-accent shadow-[0_2px_0_rgba(0,0,0,0.12)] hover:brightness-105"
           >
             {last ? "Done" : "Next"}
           </button>

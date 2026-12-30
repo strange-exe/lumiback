@@ -15,6 +15,10 @@ interface PageProps {
   searchParams: Promise<{ before?: string; fix?: string }>;
 }
 
+/**
+ * The student's outings. The title and the three counts sit on the ambient light; the ledger,
+ * with its on time and late words and its correction forms, is an L1 card (redesign.md 2.4).
+ */
 export default async function HistoryPage({ searchParams }: PageProps): Promise<ReactNode> {
   const { token } = await requireUser();
   const { before, fix } = await searchParams;
@@ -28,8 +32,13 @@ export default async function HistoryPage({ searchParams }: PageProps): Promise<
       <section className="flex flex-col items-center gap-4 py-10 text-center">
         <Lantern lit={false} className="h-24 w-20" />
         <h1 className="font-display text-title text-ink">No outings yet</h1>
-        <p className="max-w-xs text-muted">Your trips will appear here once you check out.</p>
-        <Link href="/home" className="font-bold text-accent underline-offset-4 hover:underline">
+        <p className="max-w-xs text-body text-muted">
+          Your trips will appear here once you check out.
+        </p>
+        <Link
+          href="/home"
+          className="flex min-h-12 items-center font-bold text-accent underline-offset-4 hover:underline"
+        >
           Go to Today
         </Link>
       </section>
@@ -51,8 +60,8 @@ export default async function HistoryPage({ searchParams }: PageProps): Promise<
           { label: "Back on time", value: onTime },
           { label: "Late returns", value: String(summary.returned_late) },
         ].map((stat) => (
-          <div key={stat.label} className="flex flex-col-reverse gap-0.5 px-3 first:pl-0">
-            <dt className="text-sm text-muted">{stat.label}</dt>
+          <div key={stat.label} className="flex flex-col-reverse gap-1 px-4 first:pl-0">
+            <dt className="text-small text-muted">{stat.label}</dt>
             <dd className="font-display text-title tabular-nums text-ink">{stat.value}</dd>
           </div>
         ))}
@@ -65,7 +74,7 @@ export default async function HistoryPage({ searchParams }: PageProps): Promise<
             <Link
               key={link.href}
               href={link.href}
-              className="flex min-h-11 items-center font-bold text-accent underline-offset-4 hover:underline"
+              className="flex min-h-12 items-center font-bold text-accent underline-offset-4 hover:underline"
             >
               {link.label}
             </Link>

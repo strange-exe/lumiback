@@ -7,10 +7,10 @@ export default function ScansLoading(): ReactNode {
   return (
     <Loading>
       <TitleBones />
-      <div className="flex flex-wrap items-end gap-3">
-        <Bone className="h-11 w-44 rounded-control" />
-        <Bone className="h-11 w-44 rounded-control" />
-        <Bone className="h-11 w-20 rounded-control" />
+      <div className="flex flex-wrap items-end gap-4">
+        <Bone className="h-12 w-32 rounded-control" />
+        <Bone className="h-12 w-32 rounded-control" />
+        <Bone className="h-12 w-20 rounded-control" />
       </div>
       <RowBones rows={8} />
     </Loading>

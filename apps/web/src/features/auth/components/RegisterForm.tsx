@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { AuthCard } from "@/components/ui/AuthShell";
 import { Field, FormError } from "@/components/ui/Field";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
@@ -58,11 +59,13 @@ export function RegisterForm(): ReactNode {
     <>
       <div>
         <h1 className="font-display text-title text-ink">Create your account</h1>
-        <p className="mt-2 text-muted">
+        <p className="mt-2 text-body text-muted">
           Sign up with your university email. We&apos;ll send a code to confirm it.
         </p>
       </div>
-      <SignUpFields state={state} action={action} onSend={setPassword} />
+      <AuthCard>
+        <SignUpFields state={state} action={action} onSend={setPassword} />
+      </AuthCard>
     </>
   );
 }
@@ -131,14 +134,14 @@ function SignUpFields({
       />
       <FormError message={formLevelError(state, ["name", "email", "password", "roll_no"])} />
       <SubmitButton pendingLabel="Creating account…">Create account</SubmitButton>
-      <p className="text-center text-sm text-muted">
+      <p className="text-center text-small text-muted">
         By creating an account you agree to how we handle your data, described in our{" "}
         <Link href="/privacy" className="font-bold text-accent underline-offset-4 hover:underline">
           privacy notice
         </Link>
         .
       </p>
-      <p className="text-center text-sm text-muted">
+      <p className="text-center text-small text-muted">
         Already registered?{" "}
         <Link href="/sign-in" className="font-bold text-accent underline-offset-4 hover:underline">
           Sign in

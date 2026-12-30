@@ -56,9 +56,9 @@ export default async function ReportsPage({ searchParams }: PageProps): Promise<
 
   return (
     <div className="flex flex-col gap-8">
-      <section aria-labelledby="reports-heading" className="flex flex-col gap-5">
+      <section aria-labelledby="reports-heading" className="flex flex-col gap-6">
         <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <h1 id="reports-heading" className="font-display text-title text-ink">
               Reports
             </h1>
@@ -83,7 +83,7 @@ export default async function ReportsPage({ searchParams }: PageProps): Promise<
       {report === null ? null : isEmptyReport(report) ? (
         <p
           data-state="empty"
-          className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted"
+          className="rounded-sheet border border-dashed border-line px-4 py-10 text-center text-muted"
         >
           Nothing to count between {dayText(report.start)} and {dayText(report.end)}: no trips, home
           leave, escalations or decided requests. Try a longer range.
@@ -116,16 +116,16 @@ function RangeForm({
   today: string;
   problem: ReportProblem | null;
 }): ReactNode {
-  const input = "min-h-12 rounded-control border border-line bg-page px-3 font-normal text-ink";
+  const input = "min-h-12 rounded-control border border-line bg-page px-4 font-normal text-ink";
   return (
     <form
       method="get"
       action="/admin/reports"
       aria-label="Choose the dates"
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-4"
     >
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+      <div className="flex flex-wrap items-end gap-4">
+        <label className="flex flex-col gap-2 text-small font-bold text-ink">
           From
           <input
             type="date"
@@ -137,7 +137,7 @@ function RangeForm({
             className={input}
           />
         </label>
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+        <label className="flex flex-col gap-2 text-small font-bold text-ink">
           To
           <input
             type="date"
@@ -151,12 +151,12 @@ function RangeForm({
         </label>
         <button
           type="submit"
-          className="press min-h-12 rounded-control bg-ink px-5 font-bold text-page hover:opacity-90"
+          className="press min-h-12 rounded-control bg-ink px-6 font-bold text-page hover:opacity-90"
         >
           Show
         </button>
       </div>
-      <p className="text-sm text-muted">Up to {MAX_REPORT_DAYS} days, both dates included.</p>
+      <p className="text-small text-muted">Up to {MAX_REPORT_DAYS} days, both dates included.</p>
       <FormError message={problem ? reportMessage(problem) : null} />
     </form>
   );
@@ -165,8 +165,8 @@ function RangeForm({
 function Summary({ report }: { report: Report }): ReactNode {
   const t = report.total;
   return (
-    <section aria-labelledby="summary-heading" className="flex flex-col gap-3">
-      <h2 id="summary-heading" className="font-display text-xl text-ink">
+    <section aria-labelledby="summary-heading" className="flex flex-col gap-4">
+      <h2 id="summary-heading" className="font-display text-subtitle text-ink">
         {dayText(report.start)} to {dayText(report.end)}
       </h2>
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-sheet border border-line bg-line md:grid-cols-4">
@@ -183,7 +183,7 @@ function Summary({ report }: { report: Report }): ReactNode {
           {t.running_late} running late notices used
         </Figure>
       </dl>
-      <p className="text-sm text-muted">
+      <p className="text-small text-muted">
         Requests: {t.requests_approved} approved, {t.requests_declined} declined.
       </p>
     </section>
@@ -201,9 +201,9 @@ function Figure({
 }): ReactNode {
   return (
     <div className="flex flex-col gap-1 bg-surface p-4">
-      <dt className="text-sm text-muted">{term}</dt>
-      <dd className="font-display text-2xl tabular-nums text-ink">{value}</dd>
-      <dd className="text-sm text-muted">{children}</dd>
+      <dt className="text-small text-muted">{term}</dt>
+      <dd className="font-display text-subtitle tabular-nums text-ink">{value}</dd>
+      <dd className="text-small text-muted">{children}</dd>
     </div>
   );
 }
@@ -232,8 +232,8 @@ function cell(row: ReportStats, column: (typeof COLUMNS)[number]): string {
 
 function HostelTable({ report }: { report: Report }): ReactNode {
   return (
-    <section aria-labelledby="hostels-heading" className="flex flex-col gap-3">
-      <h2 id="hostels-heading" className="font-display text-xl text-ink">
+    <section aria-labelledby="hostels-heading" className="flex flex-col gap-4">
+      <h2 id="hostels-heading" className="font-display text-subtitle text-ink">
         By hostel
       </h2>
       {/* Wider than a phone: the table scrolls inside its own box, which takes focus so a
@@ -244,14 +244,14 @@ function HostelTable({ report }: { report: Report }): ReactNode {
         tabIndex={0}
         className="overflow-x-auto rounded-sheet border border-line bg-surface"
       >
-        <table className="w-full min-w-[56rem] text-left text-sm">
+        <table className="w-full min-w-4xl text-left text-small">
           <thead className="border-b border-line text-muted">
             <tr>
-              <th scope="col" className="sticky left-0 bg-surface px-4 py-3 font-normal">
+              <th scope="col" className="sticky left-0 bg-surface px-4 py-2 font-normal">
                 Hostel
               </th>
               {COLUMNS.map((column) => (
-                <th key={column.key} scope="col" className="px-3 py-3 text-right font-normal">
+                <th key={column.key} scope="col" className="px-4 py-2 text-right font-normal">
                   {column.label}
                 </th>
               ))}
@@ -266,12 +266,12 @@ function HostelTable({ report }: { report: Report }): ReactNode {
             <tr>
               <th
                 scope="row"
-                className="sticky left-0 whitespace-nowrap bg-surface px-4 py-3 text-ink"
+                className="sticky left-0 whitespace-nowrap bg-surface px-4 py-2 text-ink"
               >
                 {totalLabel(report)}
               </th>
               {COLUMNS.map((column) => (
-                <td key={column.key} className="px-3 py-3 text-right tabular-nums text-ink">
+                <td key={column.key} className="px-4 py-2 text-right tabular-nums text-ink">
                   {cell(report.total, column)}
                 </td>
               ))}
@@ -288,12 +288,12 @@ function HostelRow({ row }: { row: ReportHostel }): ReactNode {
     <tr>
       <th
         scope="row"
-        className="sticky left-0 whitespace-nowrap bg-surface px-4 py-3 font-bold text-ink"
+        className="sticky left-0 whitespace-nowrap bg-surface px-4 py-2 font-bold text-ink"
       >
         {row.hostel}
       </th>
       {COLUMNS.map((column) => (
-        <td key={column.key} className="px-3 py-3 text-right tabular-nums text-ink">
+        <td key={column.key} className="px-4 py-2 text-right tabular-nums text-ink">
           {cell(row, column)}
         </td>
       ))}
@@ -315,14 +315,14 @@ const LEAVE_COLUMNS: { key: keyof ReportLeaveStats; label: string }[] = [
 function HomeLeave({ report }: { report: Report }): ReactNode {
   const t = report.total.leave;
   if (!t || !hasHomeLeave(report)) return null;
-  const cell = "px-3 py-3 text-right tabular-nums text-ink";
+  const cell = "px-4 py-2 text-right tabular-nums text-ink";
   return (
-    <section aria-labelledby="home-leave-heading" className="flex flex-col gap-3">
+    <section aria-labelledby="home-leave-heading" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 id="home-leave-heading" className="font-display text-xl text-ink">
+        <h2 id="home-leave-heading" className="font-display text-subtitle text-ink">
           Home leave
         </h2>
-        <p className="text-sm text-muted">Leave that starts between these dates.</p>
+        <p className="text-small text-muted">Leave that starts between these dates.</p>
       </div>
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-sheet border border-line bg-line md:grid-cols-4">
         <Figure term="Booked" value={String(t.booked)}>
@@ -344,14 +344,14 @@ function HomeLeave({ report }: { report: Report }): ReactNode {
         tabIndex={0}
         className="overflow-x-auto rounded-sheet border border-line bg-surface"
       >
-        <table className="w-full min-w-[40rem] text-left text-sm">
+        <table className="w-full min-w-2xl text-left text-small">
           <thead className="border-b border-line text-muted">
             <tr>
-              <th scope="col" className="sticky left-0 bg-surface px-4 py-3 font-normal">
+              <th scope="col" className="sticky left-0 bg-surface px-4 py-2 font-normal">
                 Hostel
               </th>
               {LEAVE_COLUMNS.map((column) => (
-                <th key={column.key} scope="col" className="px-3 py-3 text-right font-normal">
+                <th key={column.key} scope="col" className="px-4 py-2 text-right font-normal">
                   {column.label}
                 </th>
               ))}
@@ -362,7 +362,7 @@ function HomeLeave({ report }: { report: Report }): ReactNode {
               <tr key={row.hostel_id ?? "none"}>
                 <th
                   scope="row"
-                  className="sticky left-0 whitespace-nowrap bg-surface px-4 py-3 font-bold text-ink"
+                  className="sticky left-0 whitespace-nowrap bg-surface px-4 py-2 font-bold text-ink"
                 >
                   {row.hostel}
                 </th>
@@ -378,7 +378,7 @@ function HomeLeave({ report }: { report: Report }): ReactNode {
             <tr>
               <th
                 scope="row"
-                className="sticky left-0 whitespace-nowrap bg-surface px-4 py-3 text-ink"
+                className="sticky left-0 whitespace-nowrap bg-surface px-4 py-2 text-ink"
               >
                 {totalLabel(report)}
               </th>
@@ -399,12 +399,12 @@ function HomeLeave({ report }: { report: Report }): ReactNode {
 function WeekBars({ weeks }: { weeks: ReportWeek[] }): ReactNode {
   const most = Math.max(0, ...weeks.map((w) => w.outings));
   return (
-    <section aria-labelledby="weeks-heading" className="flex flex-col gap-3">
+    <section aria-labelledby="weeks-heading" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 id="weeks-heading" className="font-display text-xl text-ink">
+        <h2 id="weeks-heading" className="font-display text-subtitle text-ink">
           Week by week
         </h2>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Trips that started each week (Monday to Sunday). The red part came back late.
         </p>
       </div>
@@ -412,10 +412,10 @@ function WeekBars({ weeks }: { weeks: ReportWeek[] }): ReactNode {
         {weeks.map((week) => (
           <li
             key={week.week_start}
-            className="grid grid-cols-1 gap-x-4 gap-y-1.5 py-3 sm:grid-cols-[15rem_minmax(0,1fr)_11rem] sm:items-center"
+            className="grid grid-cols-1 gap-x-4 gap-y-2 py-2 sm:grid-cols-[15rem_minmax(0,1fr)_11rem] sm:items-center"
           >
-            <p className="text-sm font-bold text-ink">{weekLabel(week)}</p>
-            <div aria-hidden="true" className="flex h-3 overflow-hidden rounded-full bg-page">
+            <p className="text-small font-bold text-ink">{weekLabel(week)}</p>
+            <div aria-hidden="true" className="flex h-4 overflow-hidden rounded-full bg-page">
               <div
                 className="flex h-full justify-end bg-ink"
                 style={{ width: `${barPercent(week.outings, most)}%` }}
@@ -426,7 +426,7 @@ function WeekBars({ weeks }: { weeks: ReportWeek[] }): ReactNode {
                 />
               </div>
             </div>
-            <p className="text-sm tabular-nums text-muted sm:text-right">
+            <p className="text-small tabular-nums text-muted sm:text-right">
               {week.outings} {week.outings === 1 ? "trip" : "trips"}, {week.returned_late} late
             </p>
           </li>
@@ -449,19 +449,19 @@ function Download({
     <section
       id="report-download"
       aria-labelledby="report-download-heading"
-      className="flex flex-col gap-3 rounded-sheet border border-line bg-surface p-5 sm:p-6"
+      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6"
     >
       <div className="flex flex-col gap-1">
-        <h2 id="report-download-heading" className="font-display text-xl text-ink">
+        <h2 id="report-download-heading" className="font-display text-subtitle text-ink">
           Download this report
         </h2>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           The table above as a spreadsheet, one row per hostel and a total. No names.
         </p>
       </div>
       <a
         href={reportExportHref(from, to)}
-        className="press flex min-h-12 items-center self-start rounded-control bg-ink px-5 font-bold text-page hover:opacity-90"
+        className="press flex min-h-12 items-center self-start rounded-control bg-ink px-6 font-bold text-page hover:opacity-90"
       >
         Download CSV
       </a>

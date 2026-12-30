@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Card } from "@/components/ui/Card";
 import { AskCorrection } from "@/features/outings/components/AskCorrection";
 import { canAsk, correctionLine, inViaLabel, isCancelled } from "@/features/outings/corrections";
 import { formatDay, formatMinutes, formatTime } from "@/features/outings/time";
@@ -52,7 +53,7 @@ function CorrectionStatus({ outing }: { outing: Outing }): ReactNode {
   if (!line) return null;
   const tone = { waiting: "text-accent", done: "text-ink", refused: "text-danger" }[line.tone];
   return (
-    <div className="flex flex-col gap-0.5 text-sm">
+    <div className="flex flex-col gap-1 text-small">
       <p className={`font-bold ${tone}`}>
         {line.label}
         {line.was ? (
@@ -79,7 +80,11 @@ function byDay(items: Outing[]): { day: string; iso: string; outings: Outing[] }
   return groups;
 }
 
-/** A dated ledger, not a stack of cards: each day once on the left, its trips on the right. */
+/**
+ * A dated ledger, not a stack of cards: each day once on the left, its trips on the right. The
+ * whole ledger is one L1 card, since its on time and late words (good and danger) and its
+ * correction forms may not sit on the ambient light itself (redesign.md 2.4).
+ */
 export function HistoryLedger({
   items,
   nowIso,
@@ -93,14 +98,14 @@ export function HistoryLedger({
 }): ReactNode {
   const now = Date.parse(nowIso);
   return (
-    <div className="border-t border-line">
+    <Card pad="none" className="px-4 sm:px-6">
       {byDay(items).map((group) => (
         <section
           key={group.iso}
           aria-label={group.day}
-          className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 border-b border-line py-4"
+          className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 border-b border-line py-4 last:border-b-0"
         >
-          <h2 className="pt-0.5 font-display text-base text-muted">
+          <h2 className="font-display text-body text-muted">
             <time dateTime={group.iso}>{group.day}</time>
           </h2>
           <ol className="flex flex-col gap-4">
@@ -112,13 +117,13 @@ export function HistoryLedger({
                 <li
                   key={outing.id}
                   id={`outing-${outing.id}`}
-                  className="flex min-w-0 scroll-mt-24 flex-col gap-0.5"
+                  className="flex min-w-0 scroll-mt-24 flex-col gap-1"
                 >
                   <p className="truncate font-bold text-ink">{outing.destination ?? "Outing"}</p>
-                  <p className="font-display text-sm tabular-nums text-muted">
+                  <p className="font-display text-small tabular-nums text-muted">
                     <Times outing={outing} />
                   </p>
-                  <p className="flex flex-wrap gap-x-3 text-sm font-bold">
+                  <p className="flex flex-wrap gap-x-4 text-small font-bold">
                     <Outcome outing={outing} />
                     {outing.home_leave ? <span className="text-ink">Home leave</span> : null}
                     <span className="font-normal text-muted">
@@ -136,6 +141,6 @@ export function HistoryLedger({
           </ol>
         </section>
       ))}
-    </div>
+    </Card>
   );
 }

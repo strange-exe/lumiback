@@ -8,7 +8,7 @@ export default function HostelLoading(): ReactNode {
     <Loading>
       <div className="flex max-w-2xl flex-col gap-6">
         <TitleBones lines={3} />
-        <div className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-5">
+        <div className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6">
           <Bone className="h-6 w-32 rounded-control" />
           <Bone className="h-12 w-full rounded-control" />
           <Bone className="h-12 w-full rounded-control" />

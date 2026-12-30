@@ -34,7 +34,7 @@ export function ScanRow({
           scan.accuracy_m === null ? "" : ` (GPS ±${Math.round(scan.accuracy_m)} m)`
         }`;
   return (
-    <li className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3.5 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]">
+    <li className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-4 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]">
       <div className="min-w-0">
         <p className="truncate font-bold text-ink">
           {linkName && scan.student_id ? (
@@ -49,18 +49,18 @@ export function ScanRow({
             scan.name
           )}
         </p>
-        <p className="truncate text-sm text-muted">
+        <p className="truncate text-small text-muted">
           {scan.direction === "out" ? "Tapping out" : "Tapping in"}
           {scan.gate ? ` · ${scan.gate}` : ""}
           {scan.roll_no ? ` · ${scan.roll_no}` : ""}
         </p>
       </div>
-      <p className="col-start-2 row-start-1 text-right text-sm tabular-nums text-muted sm:col-start-3">
+      <p className="col-start-2 row-start-1 text-right text-small tabular-nums text-muted sm:col-start-3">
         {formatWhen(scan.scanned_at)}
       </p>
-      <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:col-span-1 sm:col-start-2 sm:row-start-1">
+      <div className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-small sm:col-span-1 sm:col-start-2 sm:row-start-1">
         <span
-          className={`inline-flex rounded-full px-2.5 py-0.5 font-bold ${
+          className={`inline-flex rounded-full px-2 py-1 font-bold ${
             accepted ? "bg-good-soft text-good" : "bg-danger-soft text-danger"
           }`}
         >

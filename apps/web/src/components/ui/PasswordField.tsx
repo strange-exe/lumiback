@@ -27,8 +27,8 @@ export function PasswordField({
   const hintId = hint ? `${inputId}-hint` : undefined;
   const errorId = error ? `${inputId}-error` : undefined;
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={inputId} className="text-sm font-bold text-ink">
+    <div className="flex flex-col gap-2">
+      <label htmlFor={inputId} className="text-small font-bold text-ink">
         {label}
       </label>
       <div
@@ -45,7 +45,7 @@ export function PasswordField({
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          className="min-h-12 min-w-0 flex-1 rounded-control bg-transparent px-4 text-base text-ink placeholder:text-muted/70 focus:outline-none"
+          className="min-h-12 min-w-0 flex-1 rounded-control bg-transparent px-4 text-body text-ink placeholder:text-muted/70 focus:outline-none"
           {...input}
         />
         {/* The label says what a press does now; no aria-pressed, which would pair "Hide
@@ -54,7 +54,7 @@ export function PasswordField({
           type="button"
           onClick={() => setVisible((v) => !v)}
           aria-label={visible ? "Hide password" : "Show password"}
-          className="mr-1 flex size-11 shrink-0 items-center justify-center rounded-control text-muted hover:text-ink"
+          className="flex size-12 shrink-0 items-center justify-center rounded-control text-muted hover:text-ink"
         >
           {visible ? (
             <EyeSlash size={22} aria-hidden="true" />
@@ -64,7 +64,7 @@ export function PasswordField({
         </button>
       </div>
       {hint && (
-        <p id={hintId} className="text-sm text-muted">
+        <p id={hintId} className="text-small text-muted">
           {hint}
         </p>
       )}

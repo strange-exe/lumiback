@@ -15,8 +15,9 @@ const INITIAL: FormState = { error: null };
 export function DeleteAccountForm(): ReactNode {
   const [state, action] = useActionState(deleteAccount, INITIAL);
   return (
-    <details className="group rounded-sheet border border-line bg-surface">
-      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 font-bold text-danger">
+    // The L1 card (redesign.md section 3): its summary is danger text and it holds a form.
+    <details className="glass-pane group rounded-sheet">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 px-4 font-bold text-danger sm:px-6">
         Delete account
         <CaretDown
           size={18}
@@ -25,8 +26,11 @@ export function DeleteAccountForm(): ReactNode {
           className="text-muted transition-transform group-open:rotate-180"
         />
       </summary>
-      <form action={action} className="flex flex-col gap-4 border-t border-line px-5 pb-5 pt-4">
-        <p className="leading-relaxed text-ink">
+      <form
+        action={action}
+        className="flex flex-col gap-4 border-t border-line px-4 pb-4 pt-4 sm:px-6 sm:pb-6"
+      >
+        <p className="text-body text-ink">
           This erases your account, shares and everything tied to them, right away. Anyone following
           you loses access. It can&apos;t be undone. The hostel keeps your outing records, with your
           name and roll number, for its retention period (180 days by default), then deletes them.

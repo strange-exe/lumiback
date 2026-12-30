@@ -140,7 +140,7 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
 
   if (phase === "pending") {
     return (
-      <section aria-labelledby="watch-heading" className="flex flex-col items-start gap-5">
+      <section aria-labelledby="watch-heading" className="flex flex-col items-start gap-6">
         <Lantern lit={false} className="w-20" />
         <h1 id="watch-heading" className="font-display text-title text-ink">
           Waiting for approval
@@ -154,7 +154,7 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
 
   if (phase === "ended" || phase === "gone") {
     return (
-      <section aria-labelledby="watch-heading" className="flex flex-col items-start gap-5">
+      <section aria-labelledby="watch-heading" className="flex flex-col items-start gap-6">
         <Lantern lit={false} className="w-20" />
         <h1 id="watch-heading" className="font-display text-title text-ink">
           {phase === "ended" ? endedText(reason, name) : "This share isn't available"}
@@ -184,7 +184,7 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
             setPhase("connecting");
             setConnection((n) => n + 1);
           }}
-          className="min-h-12 rounded-control bg-accent px-5 font-bold text-on-accent hover:brightness-110"
+          className="min-h-12 rounded-control bg-accent px-6 font-bold text-on-accent hover:brightness-110"
         >
           Try again
         </button>
@@ -201,14 +201,14 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
         : `Live · updated ${now ? ago(recordedAt ?? 0, now) : "just now"}`;
 
   return (
-    <section aria-labelledby="watch-heading" className="flex flex-col gap-5">
+    <section aria-labelledby="watch-heading" className="flex flex-col gap-6">
       <div>
         <p
-          className={`flex items-center gap-2 text-sm font-bold ${fake ? "text-danger" : "text-accent"}`}
+          className={`flex items-center gap-2 text-small font-bold ${fake ? "text-danger" : "text-accent"}`}
         >
           <span
             aria-hidden="true"
-            className={`size-2.5 rounded-full ${fake ? "bg-danger" : location && !paused ? "bg-accent" : "bg-muted"}`}
+            className={`size-2 rounded-full ${fake ? "bg-danger" : location && !paused ? "bg-accent" : "bg-muted"}`}
           />
           <span aria-live="polite">{status}</span>
         </p>
@@ -238,9 +238,9 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
           .join(" ")}
       />
       {mock.kind === "now" && (
-        <div role="alert" className="flex flex-col gap-1 rounded-control bg-danger-soft px-4 py-3">
+        <div role="alert" className="flex flex-col gap-1 rounded-control bg-danger-soft p-4">
           <p className="font-bold text-danger">Location is being faked</p>
-          <p className="text-sm leading-relaxed text-ink">
+          <p className="text-small text-ink">
             {mock.real
               ? `${first ? `${first}'s` : "Their"} phone is using an app that fakes its location. Red is the faked position; the other dot is the last real one, from ${now ? ago(Date.parse(mock.real.recorded_at), now) : "earlier"}${mock.apartM === null ? "" : `, ${formatDistance(mock.apartM)} away`}.`
               : `${first ? `${first}'s` : "Their"} phone has used an app that fakes its location since this share began, so there's no real position to show. Red is the faked one.`}
@@ -248,7 +248,7 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
         </div>
       )}
       {mock.kind === "earlier" && (
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           <strong className="text-danger">Heads up:</strong> {first ? `${first}'s` : "Their"} phone
           used a mock-location app at {formatTime(mock.at)}. Positions since then aren&apos;t
           flagged as fake.
@@ -264,7 +264,7 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
           Open in Google Maps
         </a>
       )}
-      <p className="text-sm text-muted">
+      <p className="text-small text-muted">
         They can see that you&apos;re following, and can stop it at any time.
       </p>
     </section>

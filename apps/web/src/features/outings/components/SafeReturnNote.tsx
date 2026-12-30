@@ -28,7 +28,7 @@ export function SafeReturnNote({
   if (state === "off") return null;
   if (state === "failed") {
     return (
-      <p role="status" className="rounded-control bg-danger-soft px-4 py-3 text-ink">
+      <p role="status" className="rounded-control bg-danger-soft p-4 text-ink">
         <strong>Your emergency contact wasn&apos;t emailed.</strong> Too many safe-return emails
         went out today. You can still{" "}
         <Link href="/share" className={LINK}>
@@ -40,7 +40,7 @@ export function SafeReturnNote({
   }
   if (state === "stopped") {
     return (
-      <p role="status" className="rounded-control bg-accent-soft px-4 py-3 text-sm text-ink">
+      <p role="status" className="rounded-control bg-accent-soft p-4 text-small text-ink">
         You stopped sharing with your emergency contact. Their link no longer works, and they
         won&apos;t be emailed about this outing again.
       </p>
@@ -49,11 +49,11 @@ export function SafeReturnNote({
 
   const here = session?.id === sessionId && sendingHere;
   return (
-    <div role="status" className="flex flex-col gap-1 rounded-control bg-accent-soft px-4 py-3">
+    <div role="status" className="flex flex-col gap-1 rounded-control bg-accent-soft p-4">
       <p className="font-bold text-ink">
         Your emergency contact can follow you until you&apos;re back
       </p>
-      <p className="text-sm leading-relaxed text-ink">
+      <p className="text-small text-ink">
         {here
           ? problem
             ? `Your location isn't coming through. ${problem}`

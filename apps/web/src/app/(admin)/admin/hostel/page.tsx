@@ -27,7 +27,7 @@ export default async function MyHostelPage(): Promise<ReactNode> {
         </p>
       </div>
       {hostels.length === 0 ? (
-        <p className="rounded-sheet border border-dashed border-line px-5 py-8 text-center text-muted">
+        <p className="rounded-sheet border border-dashed border-line px-4 py-8 text-center text-muted">
           No hostels are assigned to you yet. Ask an admin to add you as a hostel&apos;s warden.
         </p>
       ) : (

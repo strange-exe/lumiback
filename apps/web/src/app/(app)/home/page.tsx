@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { LedBoard, LedStage } from "@/components/led/LedBoard";
 import { LedFigure } from "@/components/led/LedFigure";
+import { Card } from "@/components/ui/Card";
 import { studentBoardApi } from "@/features/board/api";
 import { HomeBoard } from "@/features/board/components/HomeBoard";
 import { istToday } from "@/features/admin/format";
@@ -37,14 +38,6 @@ function Notice({
       {children}
     </p>
   );
-}
-
-/**
- * An L1 glass pane (redesign.md 2.5): Today has ambient light, so forms and status-tone text sit
- * on one of these, never on the page itself.
- */
-function Pane({ children }: { children: ReactNode }): ReactNode {
-  return <div className="glass-pane rounded-sheet p-4 sm:p-6">{children}</div>;
 }
 
 /** Whether the emergency contact is following this outing (see SafeReturnNote). */
@@ -128,9 +121,9 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
     body = (
       <>
         <Notice tone="danger">Couldn&apos;t load today&apos;s rules. Reload to try again.</Notice>
-        <Pane>
+        <Card>
           <CheckOutForm profile={profile} />
-        </Pane>
+        </Card>
       </>
     );
   } else if (!rules) {
@@ -151,9 +144,9 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
           </Notice>
         ) : null}
         {formNeeded && request !== undefined ? (
-          <Pane>
+          <Card>
             <RequestPanel rules={rules} request={request} profile={profile} now={now.getTime()} />
-          </Pane>
+          </Card>
         ) : null}
         {/* On form days, checking out needs the approval first: the panel above comes first. */}
         {closed === "before" && (!formNeeded || approved) ? (
@@ -163,9 +156,9 @@ export default async function HomePage({ searchParams }: PageProps): Promise<Rea
           </Notice>
         ) : null}
         {closed === null && (!formNeeded || approved) ? (
-          <Pane>
+          <Card>
             <CheckOutForm profile={profile} />
-          </Pane>
+          </Card>
         ) : null}
       </>
     );

@@ -66,11 +66,11 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
   const olderHref = olderEscalationsHref(all, { from, to, hostel }, older);
   const filtered = Boolean(from || to || hostel);
   const today = istToday();
-  const control = "min-h-11 rounded-control border border-line bg-surface px-3 text-sm text-ink";
+  const control = "min-h-12 rounded-control border border-line bg-surface px-4 text-small text-ink";
 
   return (
     <section aria-labelledby="escalations-heading" className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 id="escalations-heading" className="font-display text-title text-ink">
             Escalations
@@ -82,7 +82,7 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
             warden.
           </p>
         </div>
-        <nav aria-label="Filter" className="flex gap-1 rounded-control bg-accent-soft p-1">
+        <nav aria-label="Filter" className="flex gap-1 rounded-control bg-accent-soft p-2">
           {[
             { href: filterHref("escalations", {}), label: "Open", current: !all },
             { href: filterHref("escalations", { state: "all" }), label: "All", current: all },
@@ -92,7 +92,7 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
               key={tab.href}
               href={tab.href}
               aria-current={tab.current ? "page" : undefined}
-              className={`flex min-h-10 items-center rounded-[10px] px-3 text-sm font-bold ${
+              className={`flex min-h-12 items-center rounded-control px-4 text-small font-bold ${
                 tab.current ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
               }`}
             >
@@ -101,18 +101,18 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
           ))}
         </nav>
       </div>
-      <section aria-labelledby="help-heading" className="flex flex-col gap-3">
+      <section aria-labelledby="help-heading" className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h2 id="help-heading" className="font-display text-xl text-ink">
+          <h2 id="help-heading" className="font-display text-subtitle text-ink">
             Asked for help
           </h2>
-          <p className="max-w-[65ch] text-sm text-muted">
+          <p className="max-w-[65ch] text-small text-muted">
             Students who pressed Help while out. Their phone sent one location with it; Lumiback
             doesn&apos;t track them.
           </p>
         </div>
         {help.length === 0 ? (
-          <p className="rounded-sheet border border-dashed border-line px-5 py-6 text-center text-muted">
+          <p className="rounded-sheet border border-dashed border-line px-4 py-6 text-center text-muted">
             Nobody has asked for help.
           </p>
         ) : (
@@ -124,7 +124,7 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
         )}
       </section>
       {all && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
           <DateRangePresets path="/admin/escalations" params={kept} from={from} to={to} />
           {/* The page itself, with these dates and hostel: nothing here is remembered. Keyed
               by the dates, so a quick range shows in the inputs after a client navigation. */}
@@ -133,10 +133,10 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
             method="get"
             action="/admin/escalations"
             aria-label="Filter escalations"
-            className="flex flex-wrap items-end gap-3"
+            className="flex flex-wrap items-end gap-4"
           >
             <input type="hidden" name="state" value="all" />
-            <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+            <label className="flex flex-col gap-2 text-small font-bold text-ink">
               From
               <input
                 type="date"
@@ -147,7 +147,7 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
                 className={`${control} font-normal`}
               />
             </label>
-            <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+            <label className="flex flex-col gap-2 text-small font-bold text-ink">
               To
               <input
                 type="date"
@@ -159,7 +159,7 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
               />
             </label>
             {mine.length > 1 && (
-              <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+              <label className="flex flex-col gap-2 text-small font-bold text-ink">
                 Hostel
                 <select name="hostel" defaultValue={hostel ?? ""} className={control}>
                   <option value="">All hostels</option>
@@ -173,7 +173,7 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
             )}
             <button
               type="submit"
-              className="min-h-11 rounded-control bg-ink px-4 text-sm font-bold text-page hover:opacity-90"
+              className="min-h-12 rounded-control bg-ink px-4 text-small font-bold text-page hover:opacity-90"
             >
               Filter
             </button>
@@ -181,21 +181,21 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
               <Link
                 href="/admin/escalations?state=all"
                 prefetch={false}
-                className="flex min-h-11 items-center text-sm font-bold text-link underline-offset-4 hover:underline"
+                className="flex min-h-12 items-center text-small font-bold text-link underline-offset-4 hover:underline"
               >
                 Clear
               </Link>
             )}
           </form>
           {backwards && (
-            <p role="alert" className="text-sm font-bold text-danger">
+            <p role="alert" className="text-small font-bold text-danger">
               The end date is before the start date.
             </p>
           )}
         </div>
       )}
       {before && (
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Showing older escalations.{" "}
           <Link
             href={here}
@@ -207,7 +207,7 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
         </p>
       )}
       {escalations.length === 0 ? (
-        <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">
+        <p className="rounded-sheet border border-dashed border-line px-4 py-10 text-center text-muted">
           {before
             ? "No older escalations."
             : !all
@@ -227,7 +227,7 @@ export default async function EscalationsPage({ searchParams }: PageProps): Prom
         <Link
           href={olderHref}
           prefetch={false}
-          className="flex min-h-11 items-center self-center font-bold text-link underline-offset-4 hover:underline"
+          className="flex min-h-12 items-center self-center font-bold text-link underline-offset-4 hover:underline"
         >
           Older escalations
         </Link>

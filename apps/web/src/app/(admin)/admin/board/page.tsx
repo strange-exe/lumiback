@@ -81,7 +81,7 @@ export default async function BoardPage({ searchParams }: PageProps): Promise<Re
       </div>
 
       {noHostel ? (
-        <p className="rounded-sheet border border-dashed border-line px-5 py-8 text-center text-muted">
+        <p className="rounded-sheet border border-dashed border-line px-4 py-8 text-center text-muted">
           You don&apos;t look after a hostel yet. Ask an admin to assign one.
         </p>
       ) : (
@@ -96,11 +96,11 @@ export default async function BoardPage({ searchParams }: PageProps): Promise<Re
         />
       )}
 
-      <section aria-labelledby="board-list-heading" className="flex flex-col gap-3">
+      <section aria-labelledby="board-list-heading" className="flex flex-col gap-4">
         <h2
           id="board-list-heading"
           tabIndex={-1}
-          className="font-display text-xl text-ink focus:outline-none"
+          className="font-display text-subtitle text-ink focus:outline-none"
         >
           On the board for your hostels
         </h2>

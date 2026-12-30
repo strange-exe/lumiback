@@ -40,7 +40,7 @@ export default async function ErrorsPage(): Promise<ReactNode> {
       {items.length === 0 ? (
         <p
           data-state="empty"
-          className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted"
+          className="rounded-sheet border border-dashed border-line px-4 py-10 text-center text-muted"
         >
           No errors in the last 30 days.
         </p>
@@ -68,32 +68,32 @@ function ErrorRow({ group }: { group: ErrorGroup }): ReactNode {
     group.signed_in ? "signed in" : "signed out",
   ].filter(Boolean);
   return (
-    <li className="flex flex-col gap-1.5 py-4">
+    <li className="flex flex-col gap-2 py-4">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4">
         <p className="min-w-0 break-words font-bold text-ink">{group.message}</p>
-        <p className="text-sm font-bold tabular-nums text-ink">{seen}</p>
+        <p className="text-small font-bold tabular-nums text-ink">{seen}</p>
       </div>
-      <p className="min-w-0 break-words text-sm text-muted">{facts.join(", ")}</p>
-      <p className="text-sm tabular-nums text-muted">
+      <p className="min-w-0 break-words text-small text-muted">{facts.join(", ")}</p>
+      <p className="text-small tabular-nums text-muted">
         Last seen <time dateTime={group.last_seen_at}>{formatWhen(group.last_seen_at)}</time>, first
         seen <time dateTime={group.first_seen_at}>{formatWhen(group.first_seen_at)}</time>
       </p>
       {group.stack ? (
         <details>
-          <summary className="flex min-h-11 cursor-pointer items-center self-start text-sm font-bold text-link">
+          <summary className="flex min-h-12 cursor-pointer items-center self-start text-small font-bold text-link">
             Stack
           </summary>
           {/* Scrolls inside itself; focusable so a keyboard can scroll it too. */}
           <pre
             tabIndex={0}
             aria-label="Stack"
-            className="max-h-80 overflow-auto rounded-control border border-line bg-surface p-3 text-xs text-ink"
+            className="max-h-[50vh] overflow-auto rounded-control border border-line bg-surface p-4 text-caption text-ink"
           >
             {group.stack}
           </pre>
         </details>
       ) : group.top_frame ? (
-        <p className="min-w-0 break-all font-mono text-xs text-muted">{group.top_frame}</p>
+        <p className="min-w-0 break-all font-mono text-caption text-muted">{group.top_frame}</p>
       ) : null}
     </li>
   );

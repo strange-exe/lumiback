@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { AuthShell } from "@/components/ui/AuthShell";
+import { AuthCard, AuthShell } from "@/components/ui/AuthShell";
 import { SignInForm } from "@/features/auth/components/SignInForm";
 import { safeNext } from "@/lib/safe-next";
 import { currentUser } from "@/lib/session";
@@ -32,7 +32,7 @@ export default async function SignInPage({ searchParams }: PageProps): Promise<R
   if (await currentUser()) redirect(returnTo ?? "/home");
 
   return (
-    <AuthShell ambient>
+    <AuthShell>
       <section aria-labelledby="sign-in-heading" className="flex flex-col gap-6">
         <div>
           <h1 id="sign-in-heading" className="font-display text-title text-ink">
@@ -62,9 +62,9 @@ export default async function SignInPage({ searchParams }: PageProps): Promise<R
           </p>
         )}
         {/* The form's fields and its error text sit on an L1 pane, never on the ambient page. */}
-        <div className="glass-pane rounded-sheet p-4 sm:p-6">
+        <AuthCard>
           <SignInForm next={returnTo} />
-        </div>
+        </AuthCard>
       </section>
     </AuthShell>
   );

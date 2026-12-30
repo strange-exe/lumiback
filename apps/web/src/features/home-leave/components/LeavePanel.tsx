@@ -68,7 +68,7 @@ function CancelForm({ leave, label }: { leave: LeaveOut; label: string }): React
       <SubmitButton
         variant="quiet"
         pendingLabel={`Cancelling${ELLIPSIS}`}
-        className="min-h-11 text-sm"
+        className="min-h-12 text-small"
       >
         {label}
       </SubmitButton>
@@ -81,7 +81,7 @@ function Waiting({ leave }: { leave: LeaveOut }): ReactNode {
   return (
     <section
       aria-labelledby="leave-heading"
-      className="flex flex-col gap-2 rounded-control bg-accent-soft px-4 py-3"
+      className="flex flex-col gap-2 rounded-control bg-accent-soft p-4"
     >
       <h2 id="leave-heading" className="font-bold text-accent">
         Home leave: waiting for approval
@@ -117,7 +117,7 @@ function Booked({
   return (
     <section
       aria-labelledby="leave-heading"
-      className="flex flex-col gap-3 rounded-control bg-good-soft px-4 py-3"
+      className="flex flex-col gap-4 rounded-control bg-good-soft p-4"
     >
       <h2 id="leave-heading" className="font-bold text-good">
         Home leave approved
@@ -150,12 +150,12 @@ function Book({
   const contactMissing = profile !== null && (!profile.emergency_phone || !profile.hostel_id);
   return (
     <details
-      className="group rounded-sheet border border-line bg-surface p-5"
+      className="group rounded-sheet border border-line bg-surface p-4 sm:p-6"
       // Open while there is news to read about the last request.
       open={news !== null || undefined}
     >
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3">
-        <span className="font-display text-xl text-ink">Going home for a few nights?</span>
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4">
+        <span className="font-display text-headline text-ink">Going home for a few nights?</span>
         <CaretRight
           size={20}
           weight="bold"
@@ -163,21 +163,21 @@ function Book({
           className="shrink-0 text-accent transition-transform group-open:rotate-90 motion-reduce:transition-none"
         />
       </summary>
-      <div className="mt-3 flex flex-col gap-4">
-        <p className="text-sm text-muted">
+      <div className="mt-4 flex flex-col gap-4">
+        <p className="text-small text-muted">
           Book home leave for your hostel&apos;s wardens to approve. Once approved, scan out at the
           gate when you leave and scan in when you&apos;re back. To change your return day, call the
           hostel office.
         </p>
         {news ? (
-          <p role="status" className="text-sm font-bold text-danger">
+          <p role="status" className="text-small font-bold text-danger">
             {news.status === "declined"
               ? `Your leave for ${dayText(news.start_day)} was declined${news.note ? `: ${sentence(news.note)}` : "."}`
               : `Your leave for ${dayText(news.start_day)} wasn't approved in time.`}{" "}
             You can book again.
           </p>
         ) : null}
-        <div className="flex flex-col gap-1 rounded-control bg-page px-4 py-3 text-sm">
+        <div className="flex flex-col gap-1 rounded-control bg-page p-4 text-small">
           <p className="text-muted">Your emergency contact (the office may call them)</p>
           {profile?.emergency_phone ? (
             <p className="text-ink">
@@ -195,7 +195,7 @@ function Book({
           ) : null}
           <Link
             href={ACCOUNT}
-            className="flex min-h-11 items-center self-start font-bold text-accent underline-offset-4 hover:underline"
+            className="flex min-h-12 items-center self-start font-bold text-accent underline-offset-4 hover:underline"
           >
             Edit in Account
           </Link>

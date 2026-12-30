@@ -91,6 +91,21 @@ test("the L3 backdrop blurs everything but the Tour's clear spotlight", () => {
   }
 });
 
+test("a card that is a link or button fills with --accent-soft on hover, outranking the fallbacks", () => {
+  // rules() splits selectors on commas, including the ones inside :is().
+  const [hover] = ALL.filter(
+    (r) => r.selectors.join(",").replace(/\s/g, "") === ".glass-pane:is(a,button,summary):hover",
+  );
+  assert.ok(hover, "the hover rule exists");
+  assert.equal(hover.at.length, 0, "in every mode");
+  assert.match(hover.body, /background-color:\s*var\(--accent-soft\)/);
+  // It beats `[data-solid] .glass-pane` (0,2,0) by specificity, so an opaque fill must win
+  // there: --accent-soft has no alpha in any theme block.
+  for (const m of CSS.matchAll(/--accent-soft:\s*([^;]+);/g)) {
+    assert.match(m[1].trim(), /^#[0-9a-f]{6}$/i, `--accent-soft ${m[1]} is opaque`);
+  }
+});
+
 test("no backdrop-filter support: bars and sheets turn opaque", () => {
   const rows = ALL.filter((r) => r.at.some((a) => /@supports not .*backdrop-filter/.test(a)));
   for (const layer of [".glass-bar", ".glass-sheet"]) {
@@ -235,7 +250,7 @@ test("the office's section tabs are 48 px targets and use the tab row's fade", (
   );
   assert.match(nav, /className=\{`tab-strip /);
   assert.match(nav, /const FADE = "32px";/);
-  assert.match(nav, /className=\{`flex min-h-12 items-center gap-1\.5 whitespace-nowrap/);
+  assert.match(nav, /className=\{`flex min-h-12 items-center gap-2 whitespace-nowrap/);
   assert.doesNotMatch(nav, /min-h-11/);
   // A keyboard reveal centres the tab, a snap point: in Chromium a reveal that stopped just
   // 48 px clear snapped back and left a tab under the far fade (static copy, 2026-12-29).

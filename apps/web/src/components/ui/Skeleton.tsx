@@ -24,7 +24,7 @@ export function Bone({ className }: { className: string }): ReactNode {
 export function TitleBones({ lines = 2 }: { lines?: number }): ReactNode {
   return (
     <div className="flex flex-col gap-2">
-      <Bone className="h-9 w-56 rounded-control bg-line" />
+      <Bone className="h-10 w-3xs max-w-full rounded-control bg-line" />
       {Array.from({ length: lines }, (_, i) => (
         <Bone
           key={i}
@@ -40,12 +40,12 @@ export function RowBones({ rows = 5 }: { rows?: number }): ReactNode {
   return (
     <div className="flex flex-col divide-y divide-line border-y border-line">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex items-center justify-between gap-4 py-3.5">
+        <div key={i} className="flex items-center justify-between gap-4 py-4">
           <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <Bone className="h-4 w-40 rounded-control" />
-            <Bone className="h-3.5 w-56 max-w-full rounded-control" />
+            <Bone className="h-4 w-32 rounded-control" />
+            <Bone className="h-4 w-3xs max-w-full rounded-control" />
           </div>
-          <Bone className="h-7 w-20 rounded-full" />
+          <Bone className="h-8 w-20 rounded-full" />
         </div>
       ))}
     </div>
@@ -65,13 +65,13 @@ export function CardBones({
       {Array.from({ length: cards }, (_, i) => (
         <div
           key={i}
-          className="flex flex-col gap-3 rounded-sheet border border-line bg-surface p-5"
+          className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6"
         >
-          <Bone className="h-5 w-44 rounded-control" />
-          <Bone className="h-4 w-64 max-w-full rounded-control" />
-          <div className="flex gap-2 pt-1">
-            <Bone className="h-11 w-28 rounded-control" />
-            <Bone className="h-11 w-28 rounded-control" />
+          <Bone className="h-6 w-1/2 max-w-3xs rounded-control" />
+          <Bone className="h-4 w-3xs max-w-full rounded-control" />
+          <div className="flex gap-2">
+            <Bone className="h-12 w-32 rounded-control" />
+            <Bone className="h-12 w-32 rounded-control" />
           </div>
         </div>
       ))}

@@ -399,9 +399,11 @@
 
   /* The type scale (redesign.md 2.2): Major Third (1.25) from 16 px, rounded to whole px, plus
      small (14), the one off-ratio step. Every line height is a multiple of 4 apart from the
-     fluid hero (39 px at 429 px wide and below, 61 px from 1057 px). Tailwind's own sizes
-     (text-sm, text-xl...) still generate until Phase 2 has moved every file; then
-     `--text-*: initial` goes here. Until then type-scale.test.ts guards the moved files. */
+     fluid hero (39 px at 429 px wide and below, 61 px from 1057 px). Every file is on the
+     steps now, so Tailwind's own sizes (text-sm, text-xl...) are switched off: a stray one
+     makes no CSS, and type-scale.test.ts names it. The accent text colour above is in its
+     own namespace (--text-color-*) and stays. */
+  --text-*: initial;
   --text-caption: 0.8125rem;
   --text-caption--line-height: 1.25rem;
   --text-caption--letter-spacing: 0.01em;
@@ -750,6 +752,15 @@ h1[tabindex="-1"]:focus {
   animation-fill-mode: forwards;
 }
 
+/* Reduced motion stops the animation (the kill switch below), which used to freeze the bar at
+   full. Instead it is drawn from the seconds left, one step a second with no transition
+   (KioskScreen sets --kiosk-left), and the seconds show as text beside it (redesign.md 3). */
+@media (prefers-reduced-motion: reduce) {
+  .kiosk-countdown {
+    transform: scaleX(var(--kiosk-left, 1));
+  }
+}
+
 /* ---------- guided tour (features/tour/Tour.tsx) ---------- */
 
 /* The dialog covers the viewport; what it shows is drawn by its children. */
@@ -886,6 +897,17 @@ h1[tabindex="-1"]:focus {
 }
 
 /* ---------- live map (Leaflet) ---------- */
+
+/* A fixed box Leaflet can size its tiles to: 288 px, 320 px from sm. Both sit on the 8-point
+   grid, but past the spacing steps the class checks allow, so the height lives here. */
+.live-map {
+  height: 18rem;
+}
+@media (width >= 40rem) {
+  .live-map {
+    height: 20rem;
+  }
+}
 
 .live-map.leaflet-container {
   font-family: var(--font-body);
@@ -1131,6 +1153,14 @@ body:has(input[data-bulk]:checked) main {
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     var(--shadow);
+}
+
+/* A whole card that is a link or a button (Share contacts, Change password): it fills with
+   --accent-soft on hover, as the opaque cards did. Utilities can't do it (this file's classes
+   are unlayered and win over hover:bg-*), and :is() outranks the solid fallbacks below, which
+   is fine: --accent-soft is opaque. */
+.glass-pane:is(a, button, summary):hover {
+  background-color: var(--accent-soft);
 }
 
 /* L2 bar: a sticky or overlapping bar. At most two blurred elements are painted at once (one
