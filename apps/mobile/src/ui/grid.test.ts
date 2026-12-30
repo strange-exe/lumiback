@@ -13,6 +13,7 @@ const TOUCHED = [
   "app/(auth)/register.tsx",
   "app/(auth)/sign-in.tsx",
   "app/(auth)/verify.tsx",
+  "app/onboarding.tsx",
   "screens/share-panel.tsx",
   "screens/sign-in-hero.tsx",
   "ui/backdrop.tsx",
