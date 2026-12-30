@@ -243,8 +243,8 @@ test.describe("as an admin", () => {
     await expect(added.getByText(name, { exact: true })).toBeVisible();
     await expect(page.locator("img[src='x']")).toHaveCount(0);
     // An admin may change the email.
-    await added.getByRole("button", { name: `Edit details: ${name}` }).click();
     const adminEdit = page.getByRole("dialog", { name: `Edit details: ${name}` });
+    await openDialog(added.getByRole("button", { name: `Edit details: ${name}` }), adminEdit);
     await expect(adminEdit.getByLabel("University email")).toHaveValue(`${id}@geu.ac.in`);
     await adminEdit.getByRole("button", { name: "Close" }).click();
 
@@ -264,8 +264,8 @@ test.describe("as an admin", () => {
       await expect(theirs.getByRole("button", { name: /cancel invite/i })).toHaveCount(0);
       await expect(theirs.getByRole("button", { name: "Send password link" })).toHaveCount(0);
       await expect(warden.page.getByRole("button", { name: "Add a person" })).toHaveCount(0);
-      await theirs.getByRole("button", { name: `Edit details: ${name}` }).click();
       const edit = warden.page.getByRole("dialog", { name: `Edit details: ${name}` });
+      await openDialog(theirs.getByRole("button", { name: `Edit details: ${name}` }), edit);
       await expect(edit.getByLabel("Name", { exact: true })).toHaveValue(name);
       await expect(edit.getByLabel("University email")).toHaveCount(0);
       await expect(edit.getByLabel("Phone (optional)")).toHaveValue("+919876543210");
