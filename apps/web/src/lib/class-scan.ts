@@ -19,6 +19,23 @@ export const TOUCHED: readonly string[] = [
   "app/(app)/home/page.tsx",
   "components/ui/AmbientRegion.tsx",
   "app/(admin)/admin/(register)/page.tsx",
+  // Phase 2, group 1: the AuthShell family.
+  "components/ui/AuthShell.tsx",
+  "components/ui/SiteFooter.tsx",
+  "components/ui/ErrorPanel.tsx",
+  "app/register/page.tsx",
+  "app/join/page.tsx",
+  "app/forgot-password/page.tsx",
+  "app/set-password/page.tsx",
+  "app/verify/page.tsx",
+  "app/not-found.tsx",
+  "app/error.tsx",
+  "features/auth/components/RegisterForm.tsx",
+  "features/auth/components/VerifyForm.tsx",
+  "features/auth/components/VerifyHeading.tsx",
+  "features/auth/components/ForgotPasswordForm.tsx",
+  "features/auth/components/SetPasswordForm.tsx",
+  "features/watch/components/JoinForm.tsx",
 ];
 
 /** Every class-like token in the file's string and template literals, variants included. */

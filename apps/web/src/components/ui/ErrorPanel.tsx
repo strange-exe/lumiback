@@ -35,7 +35,7 @@ export function ErrorPanel({ error, retry, away }: ErrorPanelProps): ReactNode {
     <section
       aria-labelledby="error-heading"
       data-state="error"
-      className="flex max-w-lg flex-col gap-5 py-6"
+      className="flex max-w-lg flex-col gap-6 py-6"
     >
       <div className="flex flex-col gap-2">
         <h1
@@ -46,9 +46,9 @@ export function ErrorPanel({ error, retry, away }: ErrorPanelProps): ReactNode {
         >
           {copy.title}
         </h1>
-        <p className="text-muted">{copy.body}</p>
+        <p className="text-body text-muted">{copy.body}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-4">
         <button
           type="button"
           onClick={() => startRetry(() => retry())}
@@ -59,12 +59,12 @@ export function ErrorPanel({ error, retry, away }: ErrorPanelProps): ReactNode {
         </button>
         <Link
           href={away.href}
-          className="flex min-h-12 items-center rounded-control px-3 font-bold text-accent hover:bg-accent-soft"
+          className="flex min-h-12 items-center rounded-control px-4 font-bold text-accent hover:bg-accent-soft"
         >
           {away.label}
         </Link>
       </div>
-      <p className="text-sm text-muted">
+      <p className="text-small text-muted">
         Still not working?{" "}
         <a
           href={supportHref(error.digest)}

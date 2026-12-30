@@ -25,7 +25,7 @@ export function JoinForm({ signedInAs }: { signedInAs: string | null }): ReactNo
   }, []);
 
   return (
-    <form action={action} className="flex flex-col gap-5">
+    <form action={action} className="flex flex-col gap-4">
       <Field
         label="Join code"
         name="code"
@@ -35,10 +35,10 @@ export function JoinForm({ signedInAs }: { signedInAs: string | null }): ReactNo
         spellCheck={false}
         placeholder="7KQ2M-XW4PD"
         required
-        className="font-mono text-lg tracking-widest"
+        className="font-mono text-headline tracking-widest"
       />
       {signedInAs ? (
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           You&apos;re joining as <strong className="text-ink">{signedInAs}</strong>.
         </p>
       ) : (
@@ -53,7 +53,7 @@ export function JoinForm({ signedInAs }: { signedInAs: string | null }): ReactNo
         />
       )}
       <FormError message={state.error} />
-      <SubmitButton pendingLabel="Checking the code…" className="w-full text-lg">
+      <SubmitButton pendingLabel="Checking the code…" className="w-full">
         Ask to follow along
       </SubmitButton>
     </form>

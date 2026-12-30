@@ -5,7 +5,8 @@ import { ADMIN_STATE } from "../playwright.config";
 import { expect, test } from "./fixtures";
 
 /**
- * Standalone controls on the Phase 1 exemplar screens are 48 px tall targets on a phone
+ * Standalone controls on the redesigned screens (Phase 1's exemplars, then the AuthShell family)
+ * are 48 px tall targets on a phone
  * (.claude/specs/redesign.md 2.1 and 5; 40 px is only for office controls inside table rows at
  * md and up).
  */
@@ -23,6 +24,26 @@ test.describe("signed out", () => {
   test("sign-in: Forgot password? is a 48 px target", async ({ page }) => {
     await page.goto("/sign-in");
     await expectTall(page.getByRole("link", { name: "Forgot password?" }), "Forgot password?");
+  });
+
+  for (const path of ["/register", "/forgot-password"]) {
+    test(`${path}: the wordmark and the footer links are 48 px targets`, async ({ page }) => {
+      await page.goto(path);
+      await expectTall(
+        page.getByRole("banner").getByRole("link", { name: "Lumiback" }),
+        "wordmark",
+      );
+      const links = page.getByRole("contentinfo").getByRole("link");
+      await expect(links).toHaveCount(4);
+      for (const link of await links.all()) {
+        await expectTall(link, `footer ${await link.textContent()}`);
+      }
+    });
+  }
+
+  test("forgot-password: Back to sign in is a 48 px target", async ({ page }) => {
+    await page.goto("/forgot-password");
+    await expectTall(page.getByRole("link", { name: "Back to sign in" }), "Back to sign in");
   });
 
   test("landing: the follow section's join link is a 48 px target", async ({ page }) => {

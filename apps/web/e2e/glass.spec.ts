@@ -23,12 +23,23 @@ test.skip(({ browserName }) => browserName !== "chromium", "CDP media emulation"
 
 const ORIGIN = "http://localhost:3000";
 const SIGNED_OUT = { cookies: [], origins: [] };
+/** Any unknown path: the not-found page, the AuthShell with no form. */
+const NOT_FOUND = "/no-such-page";
 
-/** The pages Phase 1 moved: [path, signed in]. */
+/**
+ * The pages moved so far: [path, signed in]. Phase 1's exemplars, then Phase 2 group 1 (the
+ * AuthShell family, with not-found for the shell's non-form pages).
+ */
 const PAGES: [string, boolean][] = [
   ["/sign-in", false],
   ["/home", true],
   ["/", false],
+  ["/register", false],
+  ["/join", false],
+  ["/forgot-password", false],
+  ["/verify", false],
+  ["/set-password", false],
+  [NOT_FOUND, false],
 ];
 
 type Feature = { name: string; value: string };
@@ -136,7 +147,10 @@ test.describe("fallbacks", () => {
         } else {
           expect(await axeProblems(page)).toEqual([]);
         }
-        expect(errors).toEqual([]);
+        // The not-found page answers 404 on purpose, and Chromium logs that as a console error.
+        const expected = (e: string) =>
+          path === NOT_FOUND && (e === `404 ${ORIGIN}${NOT_FOUND}` || /status of 404/.test(e));
+        expect(errors.filter((e) => !expected(e))).toEqual([]);
         await context.close();
       });
     }
@@ -152,6 +166,11 @@ test.describe("fallbacks", () => {
 const L0_PAGES: [string, boolean][] = [
   ["/sign-in", false],
   ["/register", false],
+  ["/join", false],
+  ["/forgot-password", false],
+  ["/verify", false],
+  // Without the emailed link: the page's "doesn't work" state, with its danger-tinted alert.
+  ["/set-password", false],
   ["/home", true],
   ["/share", true],
   ["/", false],
