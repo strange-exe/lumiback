@@ -45,8 +45,10 @@ export default async function AdminLayout({
         <header className="office-header flex flex-col gap-2 border-b border-line py-4">
           {/* One row whenever it fits. Below sm nothing shrinks, so wider text (text spacing, a
               bigger default font) wraps the actions under the name instead of off the screen;
-              from sm the signed-in name truncates instead, so the row never wraps there. */}
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:flex-nowrap sm:gap-x-4">
+              from sm the signed-in name truncates instead, so the row never wraps there. At
+              320 px the 48 px actions leave under a pixel with an 8 px gap on CI's Linux fonts,
+              so a phone gets the 4 px half step (Tour's own padding still spaces the words). */}
+          <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-1 sm:flex-nowrap sm:gap-x-4">
             {/* On a phone the role goes under the name (no room beside it); a pill beside it from sm. */}
             <Link
               href="/admin"
