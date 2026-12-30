@@ -11,8 +11,8 @@ import { useNow } from "@/lib/use-now";
 import { allowNotifications } from "@/notify/notify";
 import { LeaveSheet } from "@/screens/leave-sheet";
 import { haptic } from "@/ui/haptics";
-import { Button, FormError, StatusChip, T } from "@/ui/kit";
-import { radius, space, useColors } from "@/ui/theme";
+import { Button, Card, FormError, StatusChip, T } from "@/ui/kit";
+import { space, useColors } from "@/ui/theme";
 
 /** How long a declined or expired leave stays on the card, so the student sees the answer. */
 const RECENT_MS = 7 * 86_400_000;
@@ -76,17 +76,8 @@ export function LeaveCard({
   };
 
   return (
-    <View
-      style={{
-        gap: space(3),
-        backgroundColor: c.surface,
-        borderColor: c.line,
-        borderWidth: 1,
-        borderRadius: radius.card,
-        borderCurve: "continuous",
-        padding: space(4),
-      }}
-    >
+    // An L1 pane on Today's ambient light: its chip, danger line and buttons need one (spec 2.4).
+    <Card>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
         <Ionicons name="home-outline" size={18} color={c.muted} />
         <T tone="label" accessibilityRole="header" style={{ flex: 1 }}>
@@ -144,6 +135,6 @@ export function LeaveCard({
       ) : null}
       <FormError message={error} />
       <LeaveSheet open={booking} onClose={() => setBooking(false)} onBooked={onChange} />
-    </View>
+    </Card>
   );
 }
