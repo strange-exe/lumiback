@@ -300,32 +300,37 @@ class Feed(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
+    def current_build(self):
+        # The copied feed is the live one, which moves forward with every release.
+        return json.loads(self.feed.read_text())["production"]["build"]
+
     def test_both_channels_point_at_the_new_build(self):
-        rel.update_feed(self.feed, 6, "New notes.", self.apks, "strange-exe/lumiback")
+        new = self.current_build() + 1
+        rel.update_feed(self.feed, new, "New notes.", self.apks, "strange-exe/lumiback")
         feed = json.loads(self.feed.read_text())
         md5 = hashlib.md5(b"universal").hexdigest()
         for channel in ("preview", "production"):
             info = feed[channel]
-            self.assertEqual(info["build"], 6)
+            self.assertEqual(info["build"], new)
             self.assertEqual(info["min_build"], 1)  # kept, never raised here
             self.assertEqual(info["url"], "https://lumiback.abhinesh.codes/download")
             self.assertEqual(info["notes"], "New notes.")
             self.assertEqual((info["size"], info["md5"]), (9, md5))
             self.assertEqual(info["apks"]["universal"], {
-                "url": "https://github.com/strange-exe/lumiback/releases/download/build-6/lumiback.apk",
+                "url": f"https://github.com/strange-exe/lumiback/releases/download/build-{new}/lumiback.apk",
                 "size": 9,
                 "md5": md5,
             })
             self.assertEqual(
                 info["apks"]["arm64-v8a"]["url"],
-                "https://github.com/strange-exe/lumiback/releases/download/build-6/lumiback-arm64-v8a.apk",
+                f"https://github.com/strange-exe/lumiback/releases/download/build-{new}/lumiback-arm64-v8a.apk",
             )
             self.assertEqual(info["apks"]["armeabi-v7a"]["size"], len(b"thirty-two"))
         self.assertTrue(self.feed.read_text().endswith("}\n"))
 
     def test_an_older_build_than_the_feed_is_refused(self):
         with self.assertRaisesRegex(rel.ReleaseError, "older"):
-            rel.update_feed(self.feed, 4, "x", self.apks, "strange-exe/lumiback")
+            rel.update_feed(self.feed, self.current_build() - 1, "x", self.apks, "strange-exe/lumiback")
 
     def test_the_written_file_keeps_the_feeds_formatting(self):
         original = self.feed.read_text()
