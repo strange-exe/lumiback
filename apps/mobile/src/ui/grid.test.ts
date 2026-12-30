@@ -8,6 +8,18 @@ import { join } from "path";
  */
 const TOUCHED = [
   "app/(app)/history/index.tsx",
+  "app/(app)/profile/announce.tsx",
+  "app/(app)/profile/appearance.tsx",
+  "app/(app)/profile/contacts.tsx",
+  "app/(app)/profile/delete-account.tsx",
+  "app/(app)/profile/devices.tsx",
+  "app/(app)/profile/help.tsx",
+  "app/(app)/profile/index.tsx",
+  "app/(app)/profile/notifications.tsx",
+  "app/(app)/profile/outing-details.tsx",
+  "app/(app)/profile/password.tsx",
+  "app/(app)/profile/view-as.tsx",
+  "app/(app)/profile/whats-new.tsx",
   "app/(app)/live/[id].tsx",
   "app/(app)/live/index.tsx",
   "app/(app)/today/board.tsx",
@@ -38,7 +50,9 @@ const TOUCHED = [
   "ui/glass.tsx",
   "ui/kit.tsx",
   "ui/surfaces.ts",
+  "ui/tab-stack.tsx",
   "ui/view-as-banner.tsx",
+  "updates/ReleaseNotes.tsx",
 ];
 
 /** space(n) steps on the grid: 0 to 128 dp. n = 1 (4 dp) is the half step for small gaps. */

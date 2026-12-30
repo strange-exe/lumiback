@@ -45,7 +45,7 @@ import {
   Screen,
   T,
 } from "@/ui/kit";
-import { fonts, radius, space, useColors } from "@/ui/theme";
+import { radius, space, type, useColors } from "@/ui/theme";
 
 const fmt = (iso: string): string => formatStamp(new Date(iso));
 const DRAFT = announceDraft(CURRENT);
@@ -81,7 +81,7 @@ export default function Announce(): ReactNode {
 
   if (!allowedHere) {
     return (
-      <Screen edges={["bottom"]}>
+      <Screen edges={["bottom"]} ambient>
         <T tone="muted">This is for developers only.</T>
       </Screen>
     );
@@ -139,7 +139,8 @@ export default function Announce(): ReactNode {
   };
 
   return (
-    <Screen edges={["bottom"]}>
+    // Ambient light at the top; the form, the confirm step and the history on L1 cards.
+    <Screen edges={["bottom"]} ambient>
       <T tone="muted">
         A notification on every phone with Lumiback, or on the roles you choose, on the App updates
         channel. A newer one replaces the last one shown. Send it once the update is published.
@@ -292,9 +293,7 @@ function Ticks<V extends string>({
                   borderColor: on ? c.accent : c.line,
                 }}
               >
-                <Text style={{ fontFamily: fonts.semibold, fontSize: 15, color: c.ink }}>
-                  {option.label}
-                </Text>
+                <Text style={{ ...type.label, color: c.ink }}>{option.label}</Text>
               </Press>
             </View>
           );
@@ -320,14 +319,16 @@ function Preview({
   const c = useColors();
   const shownTitle = title.trim() || "Title";
   const shownBody = body.trim() || "What's new";
-  const text = { fontFamily: fonts.regular, fontSize: 14, color: c.boardMuted };
-  const strong = { fontFamily: fonts.semibold, fontSize: 14, color: c.onBoard };
+  // Android's notification text: the small step, its app line the caption step.
+  const text = { ...type.small, color: c.boardMuted };
+  const strong = { ...type.label, color: c.onBoard };
+  const meta = { ...type.caption, color: c.boardMuted };
   const shade = {
     borderWidth: 1,
     borderColor: c.boardLine,
     borderRadius: radius.card,
     borderCurve: "continuous" as const,
-    padding: space(3),
+    padding: space(4),
     gap: space(1),
   };
   return (
@@ -342,12 +343,12 @@ function Preview({
           backgroundColor: c.board,
           borderRadius: radius.board,
           borderCurve: "continuous",
-          padding: space(3),
-          gap: space(3),
+          padding: space(4),
+          gap: space(4),
         }}
       >
         <View style={shade}>
-          <AppLine style={{ ...text, fontSize: 12 }} />
+          <AppLine style={meta} />
           <Text numberOfLines={1} style={strong}>
             {shownTitle}
           </Text>
@@ -356,7 +357,7 @@ function Preview({
           </Text>
         </View>
         <View style={shade}>
-          <AppLine style={{ ...text, fontSize: 12 }} />
+          <AppLine style={meta} />
           <Text style={strong}>{shownTitle}</Text>
           <Text style={text}>{shownBody}</Text>
           {banner ? (
@@ -366,7 +367,7 @@ function Preview({
               style={{ width: "100%", aspectRatio: 2, borderRadius: 10, marginTop: space(1) }}
             />
           ) : null}
-          <View style={{ flexDirection: "row", gap: space(5), paddingTop: space(1) }}>
+          <View style={{ flexDirection: "row", gap: space(6), paddingTop: space(2) }}>
             <Text style={{ ...strong, color: c.led }}>Changelog</Text>
             <Text style={{ ...strong, color: c.led }}>Update</Text>
           </View>
@@ -396,7 +397,8 @@ function History({ state }: { state: AnnounceState }): ReactNode {
         <T tone="muted">Nothing announced yet.</T>
       ) : (
         history.map((h) => (
-          <View key={`${h.at}-${h.title}`} accessible style={{ gap: 2, paddingVertical: space(1) }}>
+          // A label-and-value stack: the 4 dp half step; the card's 16 dp gap between entries.
+          <View key={`${h.at}-${h.title}`} accessible style={{ gap: space(1) }}>
             <T tone="body">{h.title}</T>
             <T tone="muted">
               {[

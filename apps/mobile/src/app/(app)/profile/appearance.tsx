@@ -35,7 +35,7 @@ const OPTIONS: { value: Prefs["appearance"]; title: string; detail?: string }[] 
  * accent and LED dots. Decoration only: the row's name says which theme it is.
  */
 function Swatch({ colors }: { colors: Colors }): ReactNode {
-  const dot = { width: 10, height: 10, borderRadius: 5 };
+  const dot = { width: 8, height: 8, borderRadius: 4 };
   return (
     <View
       testID="theme-swatch"
@@ -50,9 +50,8 @@ function Swatch({ colors }: { colors: Colors }): ReactNode {
           borderWidth: 1,
           borderRadius: 8,
           flexDirection: "row",
-          gap: space(1),
-          paddingHorizontal: space(1.5),
-          paddingVertical: space(2),
+          gap: space(2),
+          padding: space(2),
         }}
       >
         <View testID="swatch-dot" style={{ ...dot, backgroundColor: colors.accent }} />
@@ -82,7 +81,8 @@ export default function Appearance(): ReactNode {
     void setPrefs({ solidSurfaces: on });
   };
   return (
-    <Screen edges={["bottom"]}>
+    // Ambient light at the top (off while Solid surfaces is on); each Section is an L1 pane.
+    <Screen edges={["bottom"]} ambient>
       <Section
         title="Colour theme"
         radiogroup

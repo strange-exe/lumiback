@@ -6,7 +6,18 @@ import { checkInviteEmail, contactName, COPY, removeQuestion, sections } from "@
 import type { Contacts, IncomingContact, OutgoingContact } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { haptic } from "@/ui/haptics";
-import { Button, Field, FormError, LoadFailed, LoadingRows, Screen, Section, T } from "@/ui/kit";
+import {
+  Button,
+  Card,
+  ErrorPane,
+  Field,
+  FormError,
+  LoadFailed,
+  LoadingRows,
+  Screen,
+  Section,
+  T,
+} from "@/ui/kit";
 import { Sheet } from "@/ui/sheet";
 import { fonts, space, type, useColors } from "@/ui/theme";
 
@@ -113,8 +124,10 @@ export default function ShareContacts(): ReactNode {
   const question = confirming ? removeQuestion(confirming) : null;
 
   return (
+    // Ambient light at the top; the invite form and each list on L1 panes (spec 2.4).
     <Screen
       edges={["bottom"]}
+      ambient
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -126,7 +139,7 @@ export default function ShareContacts(): ReactNode {
     >
       <T tone="muted">{COPY.intro}</T>
 
-      <View style={{ gap: space(3) }}>
+      <Card>
         <Field
           label={COPY.emailLabel}
           value={email}
@@ -154,7 +167,7 @@ export default function ShareContacts(): ReactNode {
             {COPY.saved}
           </T>
         ) : null}
-      </View>
+      </Card>
 
       {!lists && loading ? (
         <LoadingRows count={2} />
@@ -168,7 +181,7 @@ export default function ShareContacts(): ReactNode {
         />
       ) : (
         <>
-          <FormError message={error} />
+          <ErrorPane message={error} />
           {lists.invites.length > 0 ? (
             <Group title={COPY.invitesTitle}>
               {lists.invites.map((row) => (
@@ -308,7 +321,7 @@ function RemoveButton({
       variant="quiet"
       accessibilityLabel={`${COPY.remove} ${name}`}
       busy={busy}
-      style={{ minHeight: 48, minWidth: 48, paddingHorizontal: space(3) }}
+      style={{ minHeight: 48, minWidth: 48, paddingHorizontal: space(2) }}
       onPress={onPress}
     />
   );
@@ -335,16 +348,19 @@ function ContactRow({
   children: ReactNode;
 }): ReactNode {
   return (
-    <View style={{ padding: space(4), gap: space(3) }}>
+    <View style={{ padding: space(4), gap: space(4) }}>
       <View
         style={{
           flexDirection: below ? "column" : "row",
           flexWrap: "wrap",
           alignItems: below ? "stretch" : "center",
-          gap: space(3),
+          gap: space(4),
         }}
       >
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: below ? "auto" : 180, gap: 2 }}>
+        {/* A label-and-value stack: the 4 dp half step. */}
+        <View
+          style={{ flexGrow: 1, flexShrink: 1, flexBasis: below ? "auto" : 180, gap: space(1) }}
+        >
           <T tone="body" style={{ fontFamily: fonts.medium }}>
             {name}
           </T>
@@ -359,7 +375,7 @@ function ContactRow({
             </T>
           ))}
         </View>
-        <View style={{ flexDirection: "row", gap: space(3) }}>{children}</View>
+        <View style={{ flexDirection: "row", gap: space(2) }}>{children}</View>
       </View>
       <FormError message={error} />
     </View>

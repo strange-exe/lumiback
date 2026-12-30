@@ -1,14 +1,13 @@
 import { router } from "expo-router";
 import { useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, Alert, type TextInput, View } from "react-native";
+import { AccessibilityInfo, Alert, type TextInput } from "react-native";
 
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { changedMessage, changeError, formProblem } from "@/lib/password";
 import type { PasswordChanged } from "@/lib/types";
 import { haptic } from "@/ui/haptics";
-import { Button, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
-import { space } from "@/ui/theme";
+import { Button, Card, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
 
 /**
  * Change password while signed in, knowing the current one. Every other device is signed out;
@@ -66,21 +65,26 @@ export default function ChangePassword(): ReactNode {
 
   if (done) {
     return (
-      <Screen edges={["bottom"]}>
-        <Notice>{done}</Notice>
-        <T tone="muted">This phone stays signed in. Use the new password next time you sign in.</T>
-        <Button label="Back to Profile" onPress={() => router.back()} />
+      <Screen edges={["bottom"]} ambient>
+        <Card>
+          <Notice>{done}</Notice>
+          <T tone="muted">
+            This phone stays signed in. Use the new password next time you sign in.
+          </T>
+          <Button label="Back to Profile" onPress={() => router.back()} />
+        </Card>
       </Screen>
     );
   }
 
   return (
-    <Screen edges={["bottom"]}>
+    // Ambient light at the top; the fields, the error and the button on one L1 card (spec 2.4).
+    <Screen edges={["bottom"]} ambient>
       <T tone="muted">
         Enter the password you use now, then choose a new one. Every other device is signed out;
         this phone stays signed in.
       </T>
-      <View style={{ gap: space(4) }}>
+      <Card>
         <PasswordField
           label="Current password"
           value={current}
@@ -115,7 +119,7 @@ export default function ChangePassword(): ReactNode {
           busyLabel="Saving…"
           onPress={() => void submit()}
         />
-      </View>
+      </Card>
     </Screen>
   );
 }

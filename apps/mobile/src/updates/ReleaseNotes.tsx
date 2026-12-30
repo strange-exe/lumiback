@@ -20,7 +20,8 @@ export function ReleaseNotes({
   return (
     <View style={{ gap: space(2) }}>
       {heading ? (
-        <View style={{ gap: 2 }}>
+        // A label-and-value stack: the 4 dp half step.
+        <View style={{ gap: space(1) }}>
           <T tone="label">{release.title}</T>
           <T tone="caption">
             Version {release.version} · {formatDate(release.date)}
@@ -29,11 +30,12 @@ export function ReleaseNotes({
       ) : null}
       {release.points.map((point) => (
         <View key={point} style={{ flexDirection: "row", gap: space(2) }}>
+          {/* An 8 dp bullet, centred on the body's 24 dp first line. */}
           <View
             style={{
-              width: 6,
-              height: 6,
-              borderRadius: 3,
+              width: 8,
+              height: 8,
+              borderRadius: 4,
               marginTop: 8,
               backgroundColor: c.accent,
             }}
