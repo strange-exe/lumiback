@@ -36,6 +36,12 @@ export const TOUCHED: readonly string[] = [
   "features/auth/components/ForgotPasswordForm.tsx",
   "features/auth/components/SetPasswordForm.tsx",
   "features/watch/components/JoinForm.tsx",
+  // Phase 2, group 1: the public content pages.
+  "components/ui/PublicShell.tsx",
+  "app/privacy/page.tsx",
+  "app/whats-new/page.tsx",
+  "app/download/page.tsx",
+  "app/g/[code]/page.tsx",
 ];
 
 /** Every class-like token in the file's string and template literals, variants included. */

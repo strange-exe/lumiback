@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { SiteFooter } from "@/components/ui/SiteFooter";
+import { PublicShell } from "@/components/ui/PublicShell";
 import { SUPPORT_EMAIL } from "@/lib/support";
 
 export const metadata: Metadata = { title: "Privacy" };
@@ -110,44 +110,36 @@ const PARTS: Part[] = [
 
 export default function PrivacyPage(): ReactNode {
   return (
-    <div className="mx-auto flex min-h-dvh max-w-2xl flex-col px-5">
-      <header className="flex h-16 items-center">
-        <Link href="/" className="font-display text-xl text-accent">
-          Lumiback
-        </Link>
-      </header>
-      <main className="flex flex-1 flex-col gap-10 pb-16 pt-6">
-        <div>
-          <h1 className="font-display text-title text-ink">Privacy</h1>
-          <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">
-            Lumiback exists to share your location with people you choose, so this page says exactly
-            what is kept, who can see it, and for how long. Last updated 18 December 2026.
-          </p>
-        </div>
-        {PARTS.map((part) => (
-          <section key={part.heading} aria-labelledby={slug(part.heading)}>
-            <h2 id={slug(part.heading)} className="font-display text-xl text-ink">
-              {part.heading}
-            </h2>
-            <ul className="mt-3 flex list-disc flex-col gap-2 pl-5 leading-relaxed text-ink marker:text-accent [&_a]:font-bold [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-4">
-              {part.items.map((item, i) => (
-                <li key={i}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        ))}
-        <p className="leading-relaxed text-muted">
-          Questions or requests:{" "}
-          <a
-            href={`mailto:${CONTACT}`}
-            className="font-bold text-accent underline underline-offset-4"
-          >
-            {CONTACT}
-          </a>
+    <PublicShell>
+      <div>
+        <h1 className="font-display text-title text-ink">Privacy</h1>
+        <p className="mt-2 max-w-[60ch] text-body text-muted">
+          Lumiback exists to share your location with people you choose, so this page says exactly
+          what is kept, who can see it, and for how long. Last updated 18 December 2026.
         </p>
-      </main>
-      <SiteFooter />
-    </div>
+      </div>
+      {PARTS.map((part) => (
+        <section key={part.heading} aria-labelledby={slug(part.heading)}>
+          <h2 id={slug(part.heading)} className="font-display text-subtitle text-ink">
+            {part.heading}
+          </h2>
+          <ul className="mt-4 flex list-disc flex-col gap-2 pl-6 text-body text-ink marker:text-accent [&_a]:font-bold [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-4">
+            {part.items.map((item, i) => (
+              <li key={i}>{item}</li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="text-body text-muted">
+        Questions or requests:{" "}
+        <a
+          href={`mailto:${CONTACT}`}
+          className="font-bold text-accent underline underline-offset-4"
+        >
+          {CONTACT}
+        </a>
+      </p>
+    </PublicShell>
   );
 }
 

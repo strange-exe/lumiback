@@ -5,8 +5,8 @@ import { ADMIN_STATE } from "../playwright.config";
 import { expect, test } from "./fixtures";
 
 /**
- * Standalone controls on the redesigned screens (Phase 1's exemplars, then the AuthShell family)
- * are 48 px tall targets on a phone
+ * Standalone controls on the redesigned screens (Phase 1's exemplars, then the AuthShell family
+ * and the public pages) are 48 px tall targets on a phone
  * (.claude/specs/redesign.md 2.1 and 5; 40 px is only for office controls inside table rows at
  * md and up).
  */
@@ -26,7 +26,7 @@ test.describe("signed out", () => {
     await expectTall(page.getByRole("link", { name: "Forgot password?" }), "Forgot password?");
   });
 
-  for (const path of ["/register", "/forgot-password"]) {
+  for (const path of ["/register", "/forgot-password", "/privacy", "/download", "/whats-new"]) {
     test(`${path}: the wordmark and the footer links are 48 px targets`, async ({ page }) => {
       await page.goto(path);
       await expectTall(
@@ -44,6 +44,23 @@ test.describe("signed out", () => {
   test("forgot-password: Back to sign in is a 48 px target", async ({ page }) => {
     await page.goto("/forgot-password");
     await expectTall(page.getByRole("link", { name: "Back to sign in" }), "Back to sign in");
+  });
+
+  test("download: its text links are 48 px targets", async ({ page }) => {
+    await page.goto("/download");
+    await expectTall(
+      page.getByRole("link", { name: "Sign in on the website" }),
+      "Sign in on the website",
+    );
+    // public/app/android.json offers per-ABI builds besides the main one.
+    const others = page.locator("summary", { hasText: "Other versions" });
+    await expectTall(others, "Other versions");
+    await others.click();
+    const files = page.locator("details ul").getByRole("link");
+    await expect(files.first()).toBeVisible();
+    for (const file of await files.all()) {
+      await expectTall(file, `download ${await file.textContent()}`);
+    }
   });
 
   test("landing: the follow section's join link is a 48 px target", async ({ page }) => {

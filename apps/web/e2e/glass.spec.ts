@@ -25,10 +25,12 @@ const ORIGIN = "http://localhost:3000";
 const SIGNED_OUT = { cookies: [], origins: [] };
 /** Any unknown path: the not-found page, the AuthShell with no form. */
 const NOT_FOUND = "/no-such-page";
+/** A gate code scanned with a phone's own camera lands on /g/<code> (design.spec.ts uses it too). */
+const GATE_CODE = "/g/00000000-0000-4000-8000-000000000000.1.AAAAAAAAAA";
 
 /**
  * The pages moved so far: [path, signed in]. Phase 1's exemplars, then Phase 2 group 1 (the
- * AuthShell family, with not-found for the shell's non-form pages).
+ * AuthShell family, with not-found for the shell's non-form pages, and the public reading pages).
  */
 const PAGES: [string, boolean][] = [
   ["/sign-in", false],
@@ -40,6 +42,10 @@ const PAGES: [string, boolean][] = [
   ["/verify", false],
   ["/set-password", false],
   [NOT_FOUND, false],
+  ["/privacy", false],
+  ["/whats-new", false],
+  ["/download", false],
+  [GATE_CODE, false],
 ];
 
 type Feature = { name: string; value: string };
