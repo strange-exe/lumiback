@@ -1095,10 +1095,12 @@ body:has(input[data-bulk]:checked) main {
   pointer-events: none;
   /* Wide, soft fields (owner, 2026-12-30: "stronger ambient light"): each fades over its whole
      ellipse, so the light reads across the page, not as a corner smudge. B ends at the box's
-     bottom edge (40% + 55% < 100%), so it never shows a cut. */
+     bottom edge (40% + 55% < 100%), so it never shows a cut. B is listed first, so it paints over
+     A, as the app's DotBackground does: the token tests check B over A, and A over B would lift
+     dark `--muted` below AA (Gate night 3.69) if the peaks ever met (redesign.md 2.4). */
   background:
-    radial-gradient(90% 65% at 15% 0%, var(--ambient-a), transparent),
-    radial-gradient(75% 55% at 95% 40%, var(--ambient-b), transparent);
+    radial-gradient(75% 55% at 95% 40%, var(--ambient-b), transparent),
+    radial-gradient(90% 65% at 15% 0%, var(--ambient-a), transparent);
 }
 
 /* The landing hero: the dark --hero field (in every mode) with two hero-accent fields over a dot

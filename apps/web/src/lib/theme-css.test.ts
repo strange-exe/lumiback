@@ -206,7 +206,9 @@ for (const { id } of THEMES) {
 
       // L0: the page under each ambient field at its peak, alone and both together (the dot is
       // decorative texture). Alone counts too: in dark, field B is a deep tint that, laid over
-      // A, hides how far A alone lifts the page under muted text.
+      // A, hides how far A alone lifts the page under muted text. "A+B" is B painted over A,
+      // which is what `.ambient::before` draws (B is its first, so top, layer; glass-css.test
+      // pins that order).
       const fields = [
         ["A", [v("--ambient-a")]],
         ["B", [v("--ambient-b")]],

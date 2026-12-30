@@ -60,6 +60,12 @@ test("ambient light is two static fields on the wrapper's ::before, behind conte
   assert.match(base.body, /radial-gradient\(90% 65% at 15% 0%, var\(--ambient-a\), transparent\)/);
   // Field B fades out at the box's bottom edge or above it (40% + 55%), so it shows no cut.
   assert.match(base.body, /radial-gradient\(75% 55% at 95% 40%, var\(--ambient-b\), transparent\)/);
+  // The first background layer is drawn on top. B must be over A, the order the token test
+  // (theme-css.test.ts) composites and the app draws.
+  assert.ok(
+    base.body.indexOf("var(--ambient-b)") < base.body.indexOf("var(--ambient-a)"),
+    "field B is listed first, so it paints over field A",
+  );
   assert.match(base.body, /pointer-events:\s*none/);
   assert.match(base.body, /height:\s*min\(100%, 45rem\)/);
   assert.match(base.body, /position:\s*absolute/, "not fixed: scrolling repaints nothing");
