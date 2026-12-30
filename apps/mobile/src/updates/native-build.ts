@@ -50,6 +50,16 @@ export interface NativeUpdate {
 const isHttps = (url: unknown): url is string => typeof url === "string" && /^https:\/\//.test(url);
 
 /**
+ * An APK on this repo's GitHub releases, the only place the app downloads one from itself
+ * (the android release workflow publishes there). Exact segments, so no other host, repo, path
+ * climb or query gets through. A feed that points anywhere else can only open the browser.
+ */
+const RELEASE_APK =
+  /^https:\/\/github\.com\/strange-exe\/lumiback\/releases\/(?:latest\/download|download\/build-\d+)\/lumiback(?:-[a-z0-9_-]+)?\.apk$/;
+const isReleaseApk = (url: unknown): url is string =>
+  typeof url === "string" && RELEASE_APK.test(url);
+
+/**
  * The APK for this phone: the first of its ABIs (Android lists the preferred one first) that
  * has its own APK, else the universal one (else the top-level link, from older files).
  */
@@ -57,7 +67,7 @@ function pick(info: BuildInfo, abis: readonly string[] | null): { apk: Apk; abi:
   const apks = typeof info.apks === "object" && info.apks !== null ? info.apks : {};
   const listed = (key: string): Apk | null => {
     const apk = Object.prototype.hasOwnProperty.call(apks, key) ? apks[key] : undefined;
-    return apk && isHttps(apk.url) ? apk : null;
+    return apk && isReleaseApk(apk.url) ? apk : null;
   };
   for (const abi of abis ?? []) {
     if (abi === "universal") continue;
@@ -85,14 +95,19 @@ export function nativeUpdateFor(
   if (!info || !Number.isInteger(info.build) || !isHttps(info.url)) return null;
   if (info.build <= installed) return null;
   const { apk, abi } = pick(info, abis);
+  // Without a size and MD5 the app won't download it itself (canSelfUpdate): a link that isn't
+  // a release APK only ever opens in the browser.
+  const own = isReleaseApk(apk.url);
   return {
     build: info.build,
     url: apk.url,
     notes: typeof info.notes === "string" && info.notes ? info.notes : null,
     required: Number.isInteger(info.min_build) && installed < info.min_build,
-    size: Number.isInteger(apk.size) && (apk.size ?? 0) > 0 ? (apk.size as number) : null,
+    size: own && Number.isInteger(apk.size) && (apk.size ?? 0) > 0 ? (apk.size as number) : null,
     md5:
-      typeof apk.md5 === "string" && /^[0-9a-f]{32}$/i.test(apk.md5) ? apk.md5.toLowerCase() : null,
+      own && typeof apk.md5 === "string" && /^[0-9a-f]{32}$/i.test(apk.md5)
+        ? apk.md5.toLowerCase()
+        : null,
     abi,
   };
 }

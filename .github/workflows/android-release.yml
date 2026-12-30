@@ -101,8 +101,12 @@ jobs:
           stop() { if [ "$AUTO" = true ]; then echo "$1"; exit 0; fi; echo "::error::$1"; exit 1; }
           if [ "$AUTO" = true ]; then
             # If main has moved on with commits that started a mobile run of their own, that run
-            # decides. Commits that didn't (say web only, or this workflow's own feed commit) start
-            # no run, so this one must still release, or the build would never be released.
+            # decides. Commits that didn't (say web only) start no run, so this one must still
+            # release, or the build would never be released. This workflow's own feed commit never
+            # supersedes (the feed doesn't change what a build contains). Pushed with RELEASE_TOKEN
+            # it does start a mobile run and then this workflow, which stops at "already released".
+            # If this commit's run ended at "wait", that later run may build and tag the feed
+            # commit instead: the same app, apart from android.json.
             # Plain assignments, so a failed API call fails the step instead of passing as "no".
             compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main")
             status=$(jq -r .status <<< "$compare")
@@ -243,6 +247,14 @@ jobs:
           artifacts_url=$(read_build artifacts.buildArtifactsUrl); one_line "$artifacts_url" "the artifacts URL"
           python3 apps/mobile/scripts/release/android_release.py plan --runtime "$runtime" --mobile apps/mobile > "$RUNNER_TEMP/plan.json"
           field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$RUNNER_TEMP/plan.json" "$1"; }
+          # The plan reads main's NATIVE_BUILDS; the build's own commit must list its runtime as
+          # the same build, or its JS can't tell which build it is and never offers later ones.
+          mkdir -p "$RUNNER_TEMP/built/src/updates"
+          git show "$commit:apps/mobile/src/updates/changelog.ts" > "$RUNNER_TEMP/built/src/updates/changelog.ts" \
+            || { echo "::error::Commit ${commit::7} has no apps/mobile/src/updates/changelog.ts"; exit 1; }
+          listed=$(python3 apps/mobile/scripts/release/android_release.py known --runtime "$runtime" --mobile "$RUNNER_TEMP/built")
+          [ "$listed" = "$(field build)" ] \
+            || { echo "::error::Commit ${commit::7} lists runtime $runtime as build '${listed:-none}', not build $(field build): build from a commit that lists it"; exit 1; }
           mkdir -p "$RUNNER_TEMP/release"
           cp "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/release/plan.json"
           {
@@ -339,6 +351,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Record the git setup
+        # Before any of the repo's own code runs here: the token push refuses to run if
+        # .git/config changed since (a planted core.fsmonitor or filter would run inside it).
+        run: sha256sum .git/config > "$RUNNER_TEMP/git-config.sum"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -357,10 +373,12 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           dist="$RUNNER_TEMP/release"
+          # gh's output on one line, so no line of it can be read as a workflow command (::...).
+          flat() { printf '%s' "$1" | tr '\r\n' '  '; }
           # A refused token would otherwise read as "no release yet" below and fail later at the
           # create, so check it first and say so (an expired or revoked RELEASE_TOKEN gives HTTP 401).
           if ! out=$(gh api "repos/$GITHUB_REPOSITORY" --jq .full_name 2>&1); then
-            echo "::error::GitHub refused the release token: $out. If RELEASE_TOKEN is set, it may have expired or been revoked: make a new one and set it again."
+            echo "::error::GitHub refused the release token: $(flat "$out"). If RELEASE_TOKEN is set, it may have expired or been revoked: make a new one and set it again."
             exit 1
           fi
           # A rerun (say the feed push failed) finds the release made: it only re-checks the files.
@@ -382,14 +400,14 @@ jobs:
                 --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" --latest
             elif ! out=$(gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
                 --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" --latest 2>&1); then
-              echo "::error::GitHub refused to create $TAG at $COMMIT: $out"
+              echo "::error::GitHub refused to create $TAG at $COMMIT: $(flat "$out")"
               # Only a 403 can be the workflow-files rule above; other errors keep GitHub's own words.
               if [[ $out == *"HTTP 403"* ]]; then
                 echo "If the token can't tag a commit whose workflow files differ from main's, tag it yourself, then run this workflow again with build_id: git tag $TAG $COMMIT && git push origin $TAG"
               fi
               exit 1
             else
-              printf '%s\n' "$out"
+              echo "Released: $(flat "$out")"
             fi
           fi
           # What phones download must be what was checked.
@@ -420,35 +438,58 @@ jobs:
           EMAIL: ${{ steps.who.outputs.email }}
         run: |
           dist="$RUNNER_TEMP/release"
+          feed=apps/web/public/app/android.json
           notes=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["notes"])' "$dist/plan.json")
-          python3 apps/mobile/scripts/release/android_release.py feed --feed apps/web/public/app/android.json \
+          python3 apps/mobile/scripts/release/android_release.py feed --feed "$feed" \
             --build "$BUILD" --notes "$notes" --apks "$dist" --repo "$GITHUB_REPOSITORY"
-          # A push with github.token starts no workflows, so the feed is tested here either way.
+          # Tested here before the push: a push with github.token starts no workflows at all, and
+          # one with RELEASE_TOKEN starts them only after the feed is live.
           (cd apps/web && node --test src/lib/app-builds.test.ts)
-          if git diff --quiet; then
+          # The owner's token pushes exactly the feed change, nothing else the steps above touched.
+          other=$(git status --porcelain --untracked-files=no -- . ":(exclude)$feed")
+          if [ -n "$other" ]; then
+            echo "::error::Only the feed may change before the push, but other files did too:"
+            printf '%s\n' "$other"
+            exit 1
+          fi
+          if git diff --quiet -- "$feed"; then
             echo "The feed already offers build $BUILD"
           else
-            git diff --stat
-            git config user.name "$NAME"
-            git config user.email "$EMAIL"
-            git commit -am "chore(app): Offer build $BUILD in the update feed" -m "Released as $TITLE by the android release workflow (run $GITHUB_RUN_ID)."
+            git diff --stat -- "$feed"
+            git add -- "$feed"
+            # Author by -c, not git config: .git/config stays as checkout left it (see the push).
+            git -c core.hooksPath=/dev/null -c user.name="$NAME" -c user.email="$EMAIL" commit -m "chore(app): Offer build $BUILD in the update feed" -m "Released as $TITLE by the android release workflow (run $GITHUB_RUN_ID)."
             echo "push=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Offer it to installed apps
         if: steps.feed.outputs.push == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          NAME: ${{ steps.who.outputs.name }}
+          EMAIL: ${{ steps.who.outputs.email }}
         run: |
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          sha256sum --check --quiet "$RUNNER_TEMP/git-config.sum" \
+            || { echo "::error::.git/config changed after checkout; not pushing with the token"; exit 1; }
+          # The token reaches git through its environment config (git-scm.com/docs/git-config,
+          # ENVIRONMENT), not the command line other processes can read. The header goes only to
+          # github.com, so a rewritten remote URL can't carry it elsewhere, and no git hook runs.
+          # The identity is for the rebase below, when main moved during the release.
+          export GIT_CONFIG_COUNT=4
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          export GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null
+          export GIT_CONFIG_KEY_2=user.name GIT_CONFIG_VALUE_2="$NAME"
+          export GIT_CONFIG_KEY_3=user.email GIT_CONFIG_VALUE_3="$EMAIL"
           for attempt in 1 2 3; do
-            if git -c http.extraheader="$auth" push origin HEAD:main; then
+            if git push origin HEAD:main; then
               # Pushed only if main now holds this commit (a stopped rebase would push nothing).
-              git -c http.extraheader="$auth" fetch origin main
+              git fetch origin main
               git merge-base --is-ancestor HEAD origin/main && git log -1 --format='%H %s' HEAD && exit 0
               echo "::error::main does not hold the feed commit"
               exit 1
             fi
-            if ! git -c http.extraheader="$auth" pull --rebase origin main; then
+            if ! git pull --rebase origin main; then
               git rebase --abort || true
               echo "::error::The feed change conflicts with main; update android.json by hand"
               exit 1

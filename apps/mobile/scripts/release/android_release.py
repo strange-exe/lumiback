@@ -93,9 +93,10 @@ def existing(builds: list[dict], now: str, robot: str = "") -> tuple[str, str | 
     return "build", None
 
 
-# The paths that start a mobile run on a push to main (mobile.yml), less the feed: this
-# workflow's own feed commit, pushed with github.token, starts no run, and the feed never
-# changes what a build contains.
+# The paths that start a mobile run on a push to main (mobile.yml), less the feed. The feed
+# never changes what a build contains, so this workflow's own feed commit never supersedes the
+# run it came from. Pushed with RELEASE_TOKEN it does start a mobile run (and then this
+# workflow again, which stops at "already released"); pushed with github.token it starts none.
 MOBILE_PATHS = re.compile(r"^(apps/mobile/|apps/web/src/lib/changelog\.json$|\.github/workflows/mobile\.yml$)")
 COMPARE_FILES_MAX = 300  # GitHub's compare API lists at most this many changed files
 
@@ -235,14 +236,24 @@ def _file(path: Path) -> tuple[int, str]:
 def update_feed(feed: Path, build: int, notes: str, apks: Path, repo: str) -> None:
     """Point both channels of android.json at the release's APKs. min_build and the download
     page stay as they are; the top-level size and MD5 are the universal APK's, which builds
-    that download it themselves check."""
+    that download it themselves check. Refuses an older build, and the same build with other
+    APKs; a rerun with the same files rewrites the file unchanged."""
     data = json.loads(feed.read_text(encoding="utf-8"))
     base = f"https://github.com/{repo}/releases/download/build-{build}"
     files = {abi: _file(apks / name) for abi, name in FEED_APKS.items()}
+    apks_entry = {
+        abi: {"url": f"{base}/{FEED_APKS[abi]}", "size": s, "md5": m} for abi, (s, m) in files.items()
+    }
     for channel in ("preview", "production"):
         old = data.get(channel) or {}
         if old.get("build", 0) > build:
             raise ReleaseError(f"build {build} is older than {channel}'s build {old['build']}")
+        # A build number names one set of APKs: phones already on it are never offered it again,
+        # so a rerun may rewrite the same files but never swap in others.
+        if old.get("build") == build and old.get("apks") != apks_entry:
+            raise ReleaseError(
+                f"{channel} already offers build {build} with other files: release a new build number"
+            )
         size, md5 = files["universal"]
         data[channel] = {
             "build": build,
@@ -251,10 +262,7 @@ def update_feed(feed: Path, build: int, notes: str, apks: Path, repo: str) -> No
             "notes": notes,
             "size": size,
             "md5": md5,
-            "apks": {
-                abi: {"url": f"{base}/{FEED_APKS[abi]}", "size": s, "md5": m}
-                for abi, (s, m) in files.items()
-            },
+            "apks": apks_entry,
         }
     # LF on every OS, like the rest of the repo (prettier's endOfLine).
     feed.write_bytes((json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))

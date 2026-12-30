@@ -135,6 +135,61 @@ test("quiet whenever something is unknown", () => {
   expect(nativeUpdateFor({ preview: { build: "2", url: URL } }, "preview", 1)).toBeNull();
 });
 
+test("downloads in the app only from this repo's GitHub releases", () => {
+  // A feed edited to point elsewhere: those APKs are skipped like malformed ones.
+  const elsewhere = [
+    "https://example.com/lumiback-arm64-v8a.apk",
+    "https://github.com.evil.example/strange-exe/lumiback/releases/download/build-3/lumiback.apk",
+    "https://github.com/strange-exe/lumiback-evil/releases/download/build-3/lumiback.apk",
+    "https://github.com/someone/lumiback/releases/download/build-3/lumiback.apk",
+    "https://github.com/strange-exe/lumiback/releases/download/../../../someone/x/releases/download/build-3/lumiback.apk",
+    "https://github.com/strange-exe/lumiback/releases/download/build-3/lumiback.apk?x=https://example.com",
+    "https://user@github.com/strange-exe/lumiback/releases/download/build-3/lumiback.apk",
+  ];
+  for (const url of elsewhere) {
+    const feed = {
+      production: {
+        ...split.production,
+        apks: { "arm64-v8a": { url, size: 1, md5: "d".repeat(32) } },
+      },
+    };
+    expect(nativeUpdateFor(feed, "production", 2, ["arm64-v8a"])).toMatchObject({
+      url: URL,
+      abi: null,
+    });
+  }
+  // With no release APK at all, the link only opens in the browser: no size or MD5, so
+  // canSelfUpdate is false and the person sees where it goes.
+  const page = {
+    production: {
+      build: 3,
+      min_build: 1,
+      url: "https://example.com/app.apk",
+      size: 124_000_000,
+      md5: "a".repeat(32),
+    },
+  };
+  expect(nativeUpdateFor(page, "production", 2)).toMatchObject({
+    url: "https://example.com/app.apk",
+    size: null,
+    md5: null,
+  });
+});
+
+test("the published feed's APKs are ones the app downloads itself", () => {
+  // The release workflow writes this file; a URL the pin refuses would quietly send every phone
+  // to the browser instead.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const feed = require("../../../web/public/app/android.json");
+  for (const channel of ["preview", "production"]) {
+    for (const abis of [["arm64-v8a"], ["armeabi-v7a"], ["x86_64"]]) {
+      const update = nativeUpdateFor(feed, channel, feed[channel].build - 1, abis);
+      expect(update?.size).toBeGreaterThan(0);
+      expect(update?.md5).toMatch(/^[0-9a-f]{32}$/);
+    }
+  }
+});
+
 test("only opens https links", () => {
   expect(nativeUpdateFor(file(2, 1, "http://example.com/app.apk"), "preview", 1)).toBeNull();
   expect(nativeUpdateFor(file(2, 1, "javascript:alert(1)"), "preview", 1)).toBeNull();
