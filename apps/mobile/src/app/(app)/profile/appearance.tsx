@@ -139,7 +139,7 @@ export default function Appearance(): ReactNode {
             <Switch
               value={solidSurfaces}
               onValueChange={toggleSolid}
-              trackColor={{ true: c.accent, false: c.line }}
+              trackColor={{ true: c.accent, false: c.field }}
               thumbColor={c.surface}
             />
           }

@@ -110,7 +110,7 @@ export default function NotificationSettings(): ReactNode {
                 <Switch
                   value={prefs[t.key]}
                   onValueChange={(v) => toggle(t.key, v)}
-                  trackColor={{ true: c.accent, false: c.line }}
+                  trackColor={{ true: c.accent, false: c.field }}
                   thumbColor={c.surface}
                 />
               }

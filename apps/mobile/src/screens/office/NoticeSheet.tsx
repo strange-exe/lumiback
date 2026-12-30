@@ -92,7 +92,7 @@ export function NoticeSheet({
               value={recall}
               onValueChange={setRecall}
               accessibilityLabel={RECALL}
-              trackColor={{ true: c.accent, false: c.line }}
+              trackColor={{ true: c.accent, false: c.field }}
               thumbColor={c.surface}
             />
           }
