@@ -16,6 +16,7 @@ import {
   API,
   checkOut,
   ensureIn,
+  expectSheet,
   newJoinCode,
   startSharing,
   stopSharing,
@@ -84,6 +85,7 @@ test.describe("running late", () => {
 
       const choose = page.getByRole("dialog", { name: "How much later will you be?" });
       await openDialog(page.getByRole("button", { name: "Running late?" }), choose);
+      await expectSheet(choose);
       await choose.getByText("30 min", { exact: true }).click();
       await choose.getByLabel("Reason (optional)").fill("Bus is stuck in traffic");
       await choose.getByRole("button", { name: "Next" }).click();

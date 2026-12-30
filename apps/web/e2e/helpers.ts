@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type BrowserContext, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 import { STUDENT_TWO_STATE } from "../playwright.config";
 
@@ -256,4 +256,26 @@ export async function l0Problems(page: Page): Promise<string[]> {
     }
     return out;
   });
+}
+
+/**
+ * Checks that an open student dialog is an L3 sheet (redesign.md 2.5): the --glass-bar fill and
+ * a tinted backdrop blurred 4 px. Under reduced transparency, more contrast or Solid surfaces the
+ * sheet is opaque and unblurred instead, so call this with the defaults only.
+ */
+export async function expectSheet(dialog: Locator): Promise<void> {
+  const sheet = await dialog.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.color = getComputedStyle(document.documentElement).getPropertyValue("--glass-bar");
+    document.body.append(probe);
+    const bar = getComputedStyle(probe).color;
+    probe.remove();
+    return {
+      fill: getComputedStyle(el).backgroundColor,
+      bar,
+      backdrop: getComputedStyle(el, "::backdrop").backdropFilter,
+    };
+  });
+  expect(sheet.fill).toBe(sheet.bar);
+  expect(sheet.backdrop).toBe("blur(4px)");
 }

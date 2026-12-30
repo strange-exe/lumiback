@@ -3,7 +3,15 @@ import { readFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Locator } from "./fixtures";
 
 import { ADMIN_STATE, STUDENT_STATE } from "../playwright.config";
-import { allowLocation, API, AS_STUDENT_TWO, checkOut, ensureIn, watchForErrors } from "./helpers";
+import {
+  allowLocation,
+  API,
+  AS_STUDENT_TWO,
+  checkOut,
+  ensureIn,
+  expectSheet,
+  watchForErrors,
+} from "./helpers";
 
 // Wave 2 alerts on the website: the follow-up timings in Settings, a student who is out
 // reaching the hostel office and sending Help, and the office handling the help request.
@@ -101,6 +109,7 @@ test.describe("as a student who is out", () => {
       const dialog = page.getByRole("dialog", { name: "Send a help alert?" });
       await openDialog(office.getByRole("button", { name: "Help", exact: true }), dialog);
       await expect(dialog).toContainText("One location is sent, not tracking.");
+      await expectSheet(dialog);
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();
 

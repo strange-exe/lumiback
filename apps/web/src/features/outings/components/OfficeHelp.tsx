@@ -24,7 +24,7 @@ const EMPTY: FormState = { error: null };
 const NO_HELP_YET: HelpState = { error: null, sent: null };
 
 const DIALOG =
-  "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-4 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
+  "glass-sheet m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet p-4 text-left text-ink sm:p-6";
 const CLOSE =
   "min-h-12 rounded-control px-6 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
 
