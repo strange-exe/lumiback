@@ -10,7 +10,7 @@ import { addLabel, csvFileProblem, importSummary } from "@/features/admin/studen
 import { ROLE_LABEL, type StudentImportRow } from "@/lib/types";
 
 const BUTTON =
-  "press min-h-12 rounded-control px-5 text-base font-bold disabled:cursor-not-allowed disabled:opacity-50";
+  "press min-h-12 rounded-control px-6 text-body font-bold disabled:cursor-not-allowed disabled:opacity-50";
 const PRIMARY = `${BUTTON} bg-accent text-on-accent shadow-[0_2px_0_rgba(0,0,0,0.12)] enabled:hover:brightness-105`;
 const SECONDARY = `${BUTTON} bg-surface text-accent ring-1 ring-line enabled:hover:ring-accent/40`;
 
@@ -18,15 +18,15 @@ const SECONDARY = `${BUTTON} bg-surface text-accent ring-1 ring-line enabled:hov
 function Status({ row }: { row: StudentImportRow }): ReactNode {
   if (row.status === "error") {
     return (
-      <span className="inline-flex items-start gap-1.5 font-bold text-danger">
-        <Warning size={18} weight="bold" aria-hidden="true" className="mt-0.5 shrink-0" />
+      <span className="inline-flex items-start gap-2 font-bold text-danger">
+        <Warning size={18} weight="bold" aria-hidden="true" className="h-lh shrink-0" />
         <span>Problem: {row.error ?? "this row can't be added"}</span>
       </span>
     );
   }
   if (row.status === "added") {
     return (
-      <span className="inline-flex items-center gap-1.5 font-bold text-good">
+      <span className="inline-flex items-center gap-2 font-bold text-good">
         <CheckCircle size={18} weight="bold" aria-hidden="true" className="shrink-0" />
         Added
       </span>
@@ -40,7 +40,7 @@ function RowsTable({ rows, caption }: { rows: StudentImportRow[]; caption: strin
   return (
     <table className="block w-full text-left md:table">
       <caption className="sr-only">{caption}</caption>
-      <thead className="hidden border-b border-line text-sm text-muted md:table-header-group">
+      <thead className="hidden border-b border-line text-small text-muted md:table-header-group">
         <tr>
           <th scope="col" className="py-2 pr-4 font-normal">
             Line
@@ -69,30 +69,30 @@ function RowsTable({ rows, caption }: { rows: StudentImportRow[]; caption: strin
         {rows.map((r) => (
           <tr
             key={r.line}
-            className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 py-3 text-sm md:table-row"
+            className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 py-2 text-small md:table-row"
           >
-            <td className="tabular-nums text-muted md:py-3 md:pr-4">
+            <td className="tabular-nums text-muted md:py-2 md:pr-4">
               <span className="md:hidden">Line </span>
               {r.line}
             </td>
-            <td className="min-w-0 break-words font-mono text-ink md:py-3 md:pr-4">
+            <td className="min-w-0 break-words font-mono text-ink md:py-2 md:pr-4">
               {r.student_id || <span className="font-sans text-muted">(none)</span>}
             </td>
-            <td className="col-span-2 min-w-0 break-words font-bold text-ink md:py-3 md:pr-4 md:font-normal">
+            <td className="col-span-2 min-w-0 break-words font-bold text-ink md:py-2 md:pr-4 md:font-normal">
               {r.name || <span className="font-normal text-muted">(no name)</span>}
             </td>
-            <td className="col-span-2 min-w-0 break-all text-muted md:py-3 md:pr-4">{r.email}</td>
-            <td className="col-span-2 min-w-0 text-ink md:py-3 md:pr-4">
+            <td className="col-span-2 min-w-0 break-all text-muted md:py-2 md:pr-4">{r.email}</td>
+            <td className="col-span-2 min-w-0 text-ink md:py-2 md:pr-4">
               <span className="text-muted md:hidden">Role: </span>
               {ROLE_LABEL[r.role ?? "student"]}
             </td>
-            <td className="col-span-2 min-w-0 break-words text-muted md:py-3 md:pr-4">
+            <td className="col-span-2 min-w-0 break-words text-muted md:py-2 md:pr-4">
               <span className="md:hidden">
                 {r.role === "warden" ? "Looks after: " : "Hostel: "}
               </span>
               {r.hostel ?? "Not set"}
             </td>
-            <td className="col-span-2 min-w-0 md:py-3">
+            <td className="col-span-2 min-w-0 md:py-2">
               <Status row={r} />
             </td>
           </tr>
@@ -184,11 +184,11 @@ export function StudentImport(): ReactNode {
           event.preventDefault();
           send(false);
         }}
-        className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-5"
+        className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6"
         noValidate
       >
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${id}-file`} className="text-sm font-bold text-ink">
+        <div className="flex flex-col gap-2">
+          <label htmlFor={`${id}-file`} className="text-small font-bold text-ink">
             CSV file
           </label>
           <input
@@ -199,20 +199,20 @@ export function StudentImport(): ReactNode {
             onChange={(event) => void choose(event)}
             aria-describedby={`${id}-file-hint`}
             aria-invalid={fileError ? true : undefined}
-            className="min-h-12 min-w-0 rounded-control border border-line bg-page px-3 py-2 text-base text-ink file:mr-3 file:min-h-9 file:cursor-pointer file:rounded-control file:border-0 file:bg-accent-soft file:px-3 file:font-bold file:text-accent"
+            className="min-h-12 min-w-0 rounded-control border border-line bg-page px-4 py-2 text-body text-ink file:mr-4 file:min-h-8 file:cursor-pointer file:rounded-control file:border-0 file:bg-accent-soft file:px-4 file:font-bold file:text-accent"
           />
-          <p id={`${id}-file-hint`} className="text-sm text-muted">
+          <p id={`${id}-file-hint`} className="text-small text-muted">
             Up to 512 KB. The file is read on this device and only its text is sent.
           </p>
         </div>
         <FormError message={fileError} />
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <button type="submit" disabled={pending} className={PRIMARY}>
             <span aria-live="polite">
               {pending && step === "check" ? "Checking…" : "Check file"}
             </span>
           </button>
-          {file ? <p className="min-w-0 break-all text-sm text-muted">{file.name}</p> : null}
+          {file ? <p className="min-w-0 break-all text-small text-muted">{file.name}</p> : null}
         </div>
       </form>
 
@@ -221,7 +221,7 @@ export function StudentImport(): ReactNode {
       {result ? (
         <section aria-labelledby={`${id}-result`} className="flex flex-col gap-4">
           <div role="status" className="flex flex-col gap-1">
-            <h2 id={`${id}-result`} className="font-display text-xl text-ink">
+            <h2 id={`${id}-result`} className="font-display text-subtitle text-ink">
               {added ? `Added ${result.added}.` : "Checked. Nothing is added yet."}
             </h2>
             <p className="text-ink">
@@ -237,20 +237,20 @@ export function StudentImport(): ReactNode {
           </div>
 
           {added ? (
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-4">
               <button type="button" onClick={startOver} className={SECONDARY}>
                 Add another file
               </button>
               <Link
                 href="/admin/people"
-                className="flex min-h-11 items-center font-bold text-accent underline-offset-4 hover:underline"
+                className="flex min-h-12 items-center font-bold text-accent underline-offset-4 hover:underline"
               >
                 Back to People
               </Link>
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-4">
                 <button
                   type="button"
                   onClick={() => send(true)}
@@ -263,7 +263,7 @@ export function StudentImport(): ReactNode {
                   </span>
                 </button>
               </div>
-              <p id={`${id}-add-hint`} className="text-sm text-muted">
+              <p id={`${id}-add-hint`} className="text-small text-muted">
                 {result.new === 0
                   ? "Nothing new to add. Fix the rows with problems and check the file again."
                   : "Rows with a problem and people who already have an account are skipped. Fix a row and check the file again to include it."}
@@ -272,7 +272,7 @@ export function StudentImport(): ReactNode {
           )}
 
           {result.errors > 0 && result.errors < result.rows.length ? (
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 self-start text-sm font-bold text-ink">
+            <label className="flex min-h-12 cursor-pointer items-center gap-2 self-start text-small font-bold text-ink">
               <input
                 type="checkbox"
                 checked={onlyProblems}

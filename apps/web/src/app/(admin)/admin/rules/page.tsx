@@ -30,7 +30,7 @@ export default async function RulesPage(): Promise<ReactNode> {
 
   return (
     <div className="flex flex-col gap-12">
-      <section aria-labelledby="rules-heading" className="flex flex-col gap-5">
+      <section aria-labelledby="rules-heading" className="flex flex-col gap-6">
         <div className="flex flex-col gap-1">
           <h1 id="rules-heading" className="font-display text-title text-ink">
             Outing rules
@@ -42,7 +42,7 @@ export default async function RulesPage(): Promise<ReactNode> {
           </p>
         </div>
         {sets.length === 0 ? (
-          <p role="status" className="rounded-control bg-danger-soft px-4 py-3 text-ink">
+          <p role="status" className="rounded-control bg-danger-soft p-4 text-ink">
             <strong>No outing rules yet.</strong> Students can&apos;t check out until you add a set
             below.
           </p>
@@ -54,10 +54,10 @@ export default async function RulesPage(): Promise<ReactNode> {
             <div key={set.id} className="flex flex-col gap-2">
               <RuleSetForm ruleSet={set} />
               {announce ? (
-                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+                <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-muted">
                   <Link
                     href={announce}
-                    className="inline-flex min-h-11 items-center rounded-control px-3.5 font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
+                    className="inline-flex min-h-12 items-center rounded-control px-4 font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
                   >
                     Announce this change<span className="sr-only">: {set.name}</span>
                   </Link>
@@ -76,19 +76,21 @@ export default async function RulesPage(): Promise<ReactNode> {
         <NewRuleSetForm sets={sets} />
       </section>
 
-      <section aria-labelledby="hostels-heading" className="flex flex-col gap-3">
+      <section aria-labelledby="hostels-heading" className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h2 id="hostels-heading" className="font-display text-xl text-ink">
+          <h2 id="hostels-heading" className="font-display text-subtitle text-ink">
             Hostels
           </h2>
-          <p className="max-w-[65ch] text-sm text-muted">
+          <p className="max-w-[65ch] text-small text-muted">
             Students choose their hostel from a list grouped like this. The warden&apos;s number is
             shown to the office when a late student doesn&apos;t answer, to students while
             they&apos;re out, and in the email their emergency contact gets when they press Help.
           </p>
         </div>
         {sets.length === 0 ? (
-          <p className="text-sm text-muted">Add a set of rules first: every hostel follows one.</p>
+          <p className="text-small text-muted">
+            Add a set of rules first: every hostel follows one.
+          </p>
         ) : null}
         {sets.map((set) => {
           const inSet = hostels.filter((h) => h.rule_set_id === set.id);
@@ -99,7 +101,7 @@ export default async function RulesPage(): Promise<ReactNode> {
               aria-labelledby={`hostels-${set.id}`}
               className="flex flex-col gap-1"
             >
-              <h3 id={`hostels-${set.id}`} className="mt-3 font-bold text-ink">
+              <h3 id={`hostels-${set.id}`} className="mt-4 font-bold text-ink">
                 {set.name}{" "}
                 <span className="font-normal text-muted">
                   · {inSet.length} {inSet.length === 1 ? "hostel" : "hostels"}
@@ -110,7 +112,7 @@ export default async function RulesPage(): Promise<ReactNode> {
                   <HostelForm key={h.id} hostel={h} sets={sets} />
                 ))}
               </div>
-              <h4 className="mt-3 text-sm font-bold text-muted">
+              <h4 className="mt-4 text-small font-bold text-muted">
                 Add a hostel that follows {set.name}
               </h4>
               <HostelForm sets={sets} group={set.id} />
@@ -119,12 +121,12 @@ export default async function RulesPage(): Promise<ReactNode> {
         })}
       </section>
 
-      <section aria-labelledby="holidays-heading" className="flex flex-col gap-3">
+      <section aria-labelledby="holidays-heading" className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h2 id="holidays-heading" className="font-display text-xl text-ink">
+          <h2 id="holidays-heading" className="font-display text-subtitle text-ink">
             Holidays
           </h2>
-          <p className="max-w-[65ch] text-sm text-muted">
+          <p className="max-w-[65ch] text-small text-muted">
             On these dates the holiday rules apply instead of the weekday, Saturday or Sunday ones.
           </p>
         </div>
@@ -135,7 +137,7 @@ export default async function RulesPage(): Promise<ReactNode> {
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted">No upcoming holidays.</p>
+          <p className="text-small text-muted">No upcoming holidays.</p>
         )}
         <NewHolidayForm today={today} />
       </section>

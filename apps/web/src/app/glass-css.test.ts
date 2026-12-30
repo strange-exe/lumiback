@@ -250,7 +250,7 @@ test("the office's section tabs are 48 px targets and use the tab row's fade", (
   );
   assert.match(nav, /className=\{`tab-strip /);
   assert.match(nav, /const FADE = "32px";/);
-  assert.match(nav, /className=\{`flex min-h-12 items-center gap-1\.5 whitespace-nowrap/);
+  assert.match(nav, /className=\{`flex min-h-12 items-center gap-2 whitespace-nowrap/);
   assert.doesNotMatch(nav, /min-h-11/);
   // A keyboard reveal centres the tab, a snap point: in Chromium a reveal that stopped just
   // 48 px clear snapped back and left a tab under the far fade (static copy, 2026-12-29).

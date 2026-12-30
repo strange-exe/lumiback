@@ -25,21 +25,21 @@ export function HelpCard({ help: h }: { help: HelpRequest }): ReactNode {
   return (
     <article
       aria-labelledby={headingId}
-      className="flex flex-col gap-4 rounded-sheet border border-danger/50 bg-surface p-5 sm:p-6"
+      className="flex flex-col gap-4 rounded-sheet border border-danger/50 bg-surface p-4 sm:p-6"
     >
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h3 id={headingId} className="font-display text-xl text-ink">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h3 id={headingId} className="font-display text-headline text-ink">
             {h.name}
           </h3>
-          <p className="truncate text-sm text-muted">
+          <p className="truncate text-small text-muted">
             {[h.roll_no, h.hostel ?? "No hostel chosen", `asked ${formatWhen(h.created_at)}`]
               .filter(Boolean)
               .join(" · ")}
           </p>
         </div>
         <span
-          className={`rounded-full px-2.5 py-0.5 text-sm font-bold ${
+          className={`rounded-full px-2 py-1 text-small font-bold ${
             h.returned ? "bg-good-soft text-good" : "bg-danger-soft text-danger"
           }`}
         >
@@ -47,14 +47,14 @@ export function HelpCard({ help: h }: { help: HelpRequest }): ReactNode {
         </span>
       </header>
 
-      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
+      <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-3">
         <Contact label="Student" phone={h.phone} />
       </dl>
 
       {map ? (
-        <div className="flex flex-col gap-2 rounded-control bg-accent-soft px-4 py-3 text-sm text-ink">
+        <div className="flex flex-col gap-2 rounded-control bg-accent-soft p-4 text-small text-ink">
           <p className="flex gap-2">
-            <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" />
+            <MapPin aria-hidden="true" className="h-lh w-4 shrink-0 text-accent" />
             <span>
               Location sent with the alert, {accuracyText(h.accuracy_m)}.{" "}
               <a
@@ -69,21 +69,21 @@ export function HelpCard({ help: h }: { help: HelpRequest }): ReactNode {
           </p>
           {h.mocked ? (
             <p className="flex gap-2 font-bold text-danger">
-              <Warning aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <Warning aria-hidden="true" className="h-lh w-4 shrink-0" />
               <span>Their phone marked this as a mock location. It may be faked.</span>
             </p>
           ) : null}
         </div>
       ) : (
-        <p className="rounded-control bg-accent-soft px-4 py-3 text-sm text-ink">
+        <p className="rounded-control bg-accent-soft p-4 text-small text-ink">
           No location: their phone didn&apos;t give one, or it was more than a day ago.
         </p>
       )}
 
-      <form action={action} className="flex flex-col gap-3 border-t border-line pt-4">
+      <form action={action} className="flex flex-col gap-4 border-t border-line pt-4">
         <input type="hidden" name="help_id" value={h.id} />
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={noteId} className="text-sm font-bold text-ink">
+        <div className="flex flex-col gap-2">
+          <label htmlFor={noteId} className="text-small font-bold text-ink">
             What happened (optional)
           </label>
           <input
@@ -95,7 +95,7 @@ export function HelpCard({ help: h }: { help: HelpRequest }): ReactNode {
             className="min-h-12 rounded-control border border-line bg-page px-4 text-ink focus:border-focus focus:outline-none"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <SubmitButton pendingLabel="Saving…">Mark handled</SubmitButton>
         </div>
         <FormError message={state.error} />

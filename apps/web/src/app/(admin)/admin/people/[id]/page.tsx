@@ -110,22 +110,22 @@ export default async function StudentRecordPage({
     <div className="flex max-w-3xl flex-col gap-8">
       <Link
         href="/admin/people"
-        className="flex min-h-11 items-center self-start text-sm font-bold text-link underline-offset-4 hover:underline"
+        className="flex min-h-12 items-center self-start text-small font-bold text-link underline-offset-4 hover:underline"
       >
         People
       </Link>
 
-      <section aria-labelledby="record-heading" className="flex flex-col gap-5">
+      <section aria-labelledby="record-heading" className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <h1 id="record-heading" className="font-display text-title text-ink">
               {student.name}
             </h1>
-            <span className={`rounded-full px-2.5 py-0.5 text-sm font-bold ${status.className}`}>
+            <span className={`rounded-full px-2 py-1 text-small font-bold ${status.className}`}>
               {status.label}
             </span>
             {student.account === "off" && (
-              <span className="rounded-full border border-danger px-2.5 py-0.5 text-sm font-bold text-danger">
+              <span className="rounded-full border border-danger px-2 py-1 text-small font-bold text-danger">
                 Account turned off
               </span>
             )}
@@ -141,7 +141,7 @@ export default async function StudentRecordPage({
           </p>
         </div>
 
-        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+        <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
           <Contact label="Student" phone={student.phone} />
           <Contact
             label={
@@ -161,9 +161,9 @@ export default async function StudentRecordPage({
             { label: "Open late follow-ups", value: record.open_escalations },
             { label: "Requests", value: record.requests },
           ].map((stat) => (
-            <div key={stat.label} className="flex flex-col-reverse gap-1 bg-surface px-4 py-3">
-              <dt className="text-sm text-muted">{stat.label}</dt>
-              <dd className="font-display text-2xl tabular-nums text-ink">{stat.value}</dd>
+            <div key={stat.label} className="flex flex-col-reverse gap-1 bg-surface p-4">
+              <dt className="text-small text-muted">{stat.label}</dt>
+              <dd className="font-display text-subtitle tabular-nums text-ink">{stat.value}</dd>
             </div>
           ))}
         </dl>
@@ -174,14 +174,14 @@ export default async function StudentRecordPage({
           History
         </h2>
         <nav aria-label="Record">
-          <ul className="flex flex-wrap gap-1 rounded-control bg-accent-soft p-1">
+          <ul className="flex flex-wrap gap-1 rounded-control bg-accent-soft p-2">
             {tabs.map((t) => (
               <li key={t}>
                 <Link
                   href={recordHref(id, t)}
                   prefetch={false}
                   aria-current={t === tab ? "page" : undefined}
-                  className={`flex min-h-11 items-center rounded-[10px] px-3 text-sm font-bold ${
+                  className={`flex min-h-12 items-center rounded-control px-4 text-small font-bold ${
                     t === tab ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
                   }`}
                 >
@@ -192,7 +192,7 @@ export default async function StudentRecordPage({
           </ul>
         </nav>
         {before && (
-          <p className="text-sm text-muted">
+          <p className="text-small text-muted">
             Showing older entries.{" "}
             <Link
               href={recordHref(id, tab)}
@@ -223,7 +223,7 @@ export default async function StudentRecordPage({
           <Link
             href={older}
             prefetch={false}
-            className="flex min-h-11 items-center self-center font-bold text-link underline-offset-4 hover:underline"
+            className="flex min-h-12 items-center self-center font-bold text-link underline-offset-4 hover:underline"
           >
             Older {RECORD_TAB_LABELS[tab].toLowerCase()}
           </Link>
@@ -235,7 +235,7 @@ export default async function StudentRecordPage({
 
 function Empty({ children }: { children: ReactNode }): ReactNode {
   return (
-    <p className="rounded-sheet border border-dashed border-line px-5 py-8 text-center text-muted">
+    <p className="rounded-sheet border border-dashed border-line px-4 py-8 text-center text-muted">
       {children}
     </p>
   );
@@ -244,7 +244,7 @@ function Empty({ children }: { children: ReactNode }): ReactNode {
 function OutingList({ outings }: { outings: RecordOuting[] }): ReactNode {
   if (outings.length === 0) return <Empty>No outings in your hostels yet.</Empty>;
   return (
-    <ol aria-label="Outings" className="flex flex-col gap-3">
+    <ol aria-label="Outings" className="flex flex-col gap-4">
       {outings.map((o) => (
         <li key={o.id}>
           <OutingCard outing={o} />
@@ -258,51 +258,51 @@ function OutingCard({ outing: o }: { outing: RecordOuting }): ReactNode {
   const backLate = o.status === "returned" && o.late_minutes > 0;
   const late = officeLateNote(o, formatWhen);
   return (
-    <article className="flex flex-col gap-3 rounded-sheet border border-line bg-surface p-4 sm:p-5">
+    <article className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6">
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-col gap-1">
           <h3 className="font-bold text-ink">{o.destination ? `To ${o.destination}` : "Outing"}</h3>
-          <p className="text-sm text-muted">{[o.hostel, o.purpose].filter(Boolean).join(" · ")}</p>
+          <p className="text-small text-muted">
+            {[o.hostel, o.purpose].filter(Boolean).join(" · ")}
+          </p>
         </div>
-        <span className="flex flex-wrap gap-1.5 text-sm font-bold">
+        <span className="flex flex-wrap gap-2 text-small font-bold">
           {o.status === "returned" ? (
-            <span className="rounded-full bg-line px-2.5 py-0.5 text-ink">Back</span>
+            <span className="rounded-full bg-line px-2 py-1 text-ink">Back</span>
           ) : o.status === "overdue" ? (
-            <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-danger">
+            <span className="rounded-full bg-danger-soft px-2 py-1 text-danger">
               Out, {formatMinutes(o.late_minutes)} late
             </span>
           ) : (
-            <span className="rounded-full bg-out-soft px-2.5 py-0.5 text-out">Out</span>
+            <span className="rounded-full bg-out-soft px-2 py-1 text-out">Out</span>
           )}
           {backLate ? (
-            <span className="rounded-full bg-warn-soft px-2.5 py-0.5 text-warn">
+            <span className="rounded-full bg-warn-soft px-2 py-1 text-warn">
               {formatMinutes(o.late_minutes)} late
             </span>
           ) : null}
           {o.on_request ? (
-            <span className="rounded-full bg-good-soft px-2.5 py-0.5 text-good">Approved form</span>
+            <span className="rounded-full bg-good-soft px-2 py-1 text-good">Approved form</span>
           ) : null}
           {o.home_leave ? (
-            <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-accent">
-              Home leave
-            </span>
+            <span className="rounded-full bg-accent-soft px-2 py-1 text-accent">Home leave</span>
           ) : null}
         </span>
       </header>
 
-      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
-        <div className="flex flex-col gap-0.5">
+      <dl className="grid gap-x-6 gap-y-2 text-small sm:grid-cols-3">
+        <div className="flex flex-col gap-1">
           <dt className="text-muted">Left</dt>
           <dd className="tabular-nums text-ink">{formatWhen(o.left_at)}</dd>
           <dd>
             <Via via={o.out_via} gate={o.out_gate} />
           </dd>
         </div>
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-1">
           <dt className="text-muted">Due back</dt>
           <dd className="tabular-nums text-ink">{formatWhen(o.expected_return_at)}</dd>
         </div>
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-1">
           <dt className="text-muted">Back</dt>
           <dd className="tabular-nums text-ink">
             {o.returned_at ? formatWhen(o.returned_at) : "Not back yet"}
@@ -312,20 +312,20 @@ function OutingCard({ outing: o }: { outing: RecordOuting }): ReactNode {
       </dl>
 
       {late ? (
-        <div className="flex flex-col gap-0.5 text-sm">
+        <div className="flex flex-col gap-1 text-small">
           <p className="text-ink">{late.moved}</p>
           {late.reason ? <p className="break-words text-muted">Reason: {late.reason}</p> : null}
         </div>
       ) : null}
 
       {o.late_reply ? (
-        <p className="text-sm text-ink">
+        <p className="text-small text-ink">
           Answered the late alert: {o.late_reply === "safe" ? "says they're safe" : "on the way"}
         </p>
       ) : null}
 
       {o.escalation ? (
-        <div className="flex flex-col gap-0.5 border-t border-line pt-3 text-sm">
+        <div className="flex flex-col gap-1 border-t border-line pt-4 text-small">
           <p className="font-bold text-ink">
             Late follow-up {o.escalation.resolved_at ? "handled" : "open"}
           </p>
@@ -342,13 +342,13 @@ function OutingCard({ outing: o }: { outing: RecordOuting }): ReactNode {
       ) : null}
 
       {o.corrections.length > 0 ? (
-        <div className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
+        <div className="flex flex-col gap-2 border-t border-line pt-4 text-small">
           <p className="font-bold text-ink">Corrections</p>
           <ul className="flex flex-col gap-2">
             {o.corrections.map((c) => {
               const text = correctionText(c, o.left_at);
               return (
-                <li key={c.id} className="flex flex-col gap-0.5">
+                <li key={c.id} className="flex flex-col gap-1">
                   <p className="text-ink">
                     {text.title}
                     <span className="text-muted">
@@ -377,11 +377,11 @@ function LeaveList({ leaves }: { leaves: AdminLeave[] }): ReactNode {
   return (
     <ol aria-label="Home leave" className="divide-y divide-line border-y border-line">
       {leaves.map((l) => (
-        <li key={l.id} className="flex flex-col gap-1 py-3.5">
+        <li key={l.id} className="flex flex-col gap-1 py-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <p className="font-bold text-ink">{datesText(l)}</p>
             <span
-              className={`rounded-full px-2.5 py-0.5 text-sm font-bold ${
+              className={`rounded-full px-2 py-1 text-small font-bold ${
                 l.status === "declined" || l.phase === "overdue"
                   ? "bg-danger-soft text-danger"
                   : l.status === "approved"
@@ -396,17 +396,17 @@ function LeaveList({ leaves }: { leaves: AdminLeave[] }): ReactNode {
             To {l.destination}
             {l.reason ? `: ${l.reason}` : ""}
           </p>
-          <p className="text-sm text-muted">
+          <p className="text-small text-muted">
             Booked {formatWhen(l.created_at)}, parent or guardian knows
             {l.hostel ? `, from ${l.hostel}` : ""}
           </p>
           {l.original_end_day ? (
-            <p className="text-sm text-muted">
+            <p className="text-small text-muted">
               Return day moved from {dayText(l.original_end_day)}.
             </p>
           ) : null}
           {l.decided_by || l.decided_at ? (
-            <p className="text-sm text-muted">
+            <p className="text-small text-muted">
               {l.status === "declined" ? "Declined" : "Approved"}
               {l.decided_by ? ` by ${l.decided_by}` : ""}
               {l.decided_at ? `, ${formatWhen(l.decided_at)}` : ""}
@@ -435,21 +435,21 @@ function RequestList({ requests }: { requests: AdminRequest[] }): ReactNode {
         const status = REQUEST_STATUS[r.status];
         const minutes = r.requested_minutes ?? r.max_minutes;
         return (
-          <li key={r.id} className="flex flex-col gap-1 py-3.5">
+          <li key={r.id} className="flex flex-col gap-1 py-4">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <p className="font-bold text-ink">{formatDay(`${r.day}T12:00:00+05:30`)}</p>
-              <span className={`rounded-full px-2.5 py-0.5 text-sm font-bold ${status.className}`}>
+              <span className={`rounded-full px-2 py-1 text-small font-bold ${status.className}`}>
                 {status.label}
                 {r.used ? ", used" : ""}
               </span>
             </div>
             <p className="break-words text-ink">{r.purpose}</p>
-            <p className="text-sm text-muted">
+            <p className="text-small text-muted">
               {minutes ? `For ${formatHours(minutes)}` : "For the day's limit"} · asked{" "}
               {formatWhen(r.created_at)}
             </p>
             {r.decided_by ? (
-              <p className="text-sm text-muted">
+              <p className="text-small text-muted">
                 {r.status === "approved" ? "Approved" : "Declined"} by {r.decided_by}
                 {r.decided_at ? `, ${formatWhen(r.decided_at)}` : ""}
                 {r.note ? `: ${r.note}` : ""}

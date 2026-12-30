@@ -23,11 +23,11 @@ export interface AccountPerson {
 }
 
 const TRIGGER =
-  "inline-flex min-h-11 items-center rounded-control px-3.5 text-sm font-bold ring-1 ring-line hover:bg-accent-soft";
+  "inline-flex min-h-12 items-center rounded-control px-4 text-small font-bold ring-1 ring-line hover:bg-accent-soft";
 const CLOSE =
-  "min-h-12 rounded-control px-5 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
+  "min-h-12 rounded-control px-6 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
 const DIALOG =
-  "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-5 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
+  "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-4 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
 
 /** Closes the dialog it sits in, without sending its form. */
 function CloseButton({ children }: { children: ReactNode }): ReactNode {
@@ -82,7 +82,7 @@ function ActionDialog({
       </button>
       <dialog ref={dialog} aria-labelledby={titleId} className={DIALOG}>
         <div className="flex flex-col gap-4">
-          <h2 id={titleId} className="font-display text-xl text-ink">
+          <h2 id={titleId} className="font-display text-subtitle text-ink">
             {title}
           </h2>
           {children}
@@ -95,7 +95,7 @@ function ActionDialog({
 /** A control's result, after the buttons, announced to screen readers. */
 function Status({ state }: { state: FormState }): ReactNode {
   return (
-    <p aria-live="polite" className="order-last basis-full text-sm empty:hidden">
+    <p aria-live="polite" className="order-last basis-full text-small empty:hidden">
       {state.error ? (
         <span className="font-bold text-danger">{state.error}</span>
       ) : state.notice ? (
@@ -196,7 +196,7 @@ function TurnOnOff({ person }: { person: AccountPerson }): ReactNode {
         <input type="hidden" name="user_id" value={person.id} />
         <input type="hidden" name="on" value="true" />
         {/* Named by its row (the person's list item), like Move and Send password link. */}
-        <SubmitButton variant="secondary" pendingLabel="Turning on…" className="min-h-11 text-sm">
+        <SubmitButton variant="secondary" pendingLabel="Turning on…" className="text-small">
           Turn on
         </SubmitButton>
         <Status state={state} />
@@ -215,7 +215,7 @@ function TurnOnOff({ person }: { person: AccountPerson }): ReactNode {
         <form action={action} className="flex flex-col gap-4">
           <input type="hidden" name="user_id" value={person.id} />
           <input type="hidden" name="on" value="false" />
-          <ul className="flex list-disc flex-col gap-1.5 pl-5 text-ink">
+          <ul className="flex list-disc flex-col gap-2 pl-6 text-ink">
             <li>They&apos;re signed out on every phone and browser, and live shares end.</li>
             <li>They can&apos;t sign in until the account is turned back on.</li>
             {person.role !== "student" && (

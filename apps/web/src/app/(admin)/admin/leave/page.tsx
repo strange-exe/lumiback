@@ -96,7 +96,7 @@ export default async function LeavePage({ searchParams }: PageProps): Promise<Re
       </div>
 
       <nav aria-label="Leave" className="self-start">
-        <ul className="flex flex-wrap gap-1 rounded-control bg-accent-soft p-1">
+        <ul className="flex flex-wrap gap-1 rounded-control bg-accent-soft p-2">
           {LEAVE_VIEWS.map((v) => {
             const count = v.value === "waiting" ? waiting : 0;
             return (
@@ -106,7 +106,7 @@ export default async function LeavePage({ searchParams }: PageProps): Promise<Re
                   prefetch={false}
                   aria-current={v.value === view ? "page" : undefined}
                   aria-label={count ? `${v.label}, ${count} waiting` : undefined}
-                  className={`flex min-h-11 items-center gap-1.5 rounded-[10px] px-3 text-sm font-bold ${
+                  className={`flex min-h-12 items-center gap-2 rounded-control px-4 text-small font-bold ${
                     v.value === view ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
                   }`}
                 >
@@ -114,7 +114,7 @@ export default async function LeavePage({ searchParams }: PageProps): Promise<Re
                   {count ? (
                     <span
                       aria-hidden="true"
-                      className="rounded-full bg-accent px-1.5 text-xs leading-5 text-on-accent tabular-nums"
+                      className="rounded-full bg-accent px-2 text-caption text-on-accent tabular-nums"
                     >
                       {count}
                     </span>
@@ -138,7 +138,7 @@ export default async function LeavePage({ searchParams }: PageProps): Promise<Re
                   })}
                   prefetch={false}
                   aria-current={hostel?.id === h?.id ? "page" : undefined}
-                  className={`flex min-h-11 items-center rounded-control px-3 text-sm font-bold ${
+                  className={`flex min-h-12 items-center rounded-control px-4 text-small font-bold ${
                     hostel?.id === h?.id
                       ? "bg-accent-soft text-ink ring-1 ring-accent"
                       : "text-muted ring-1 ring-line hover:text-ink"
@@ -152,7 +152,7 @@ export default async function LeavePage({ searchParams }: PageProps): Promise<Re
         </nav>
       )}
 
-      <p className="text-sm text-muted">{INTRO[view]}</p>
+      <p className="text-small text-muted">{INTRO[view]}</p>
 
       {view === "past" ? (
         <Past
@@ -199,9 +199,9 @@ async function Current({
   const cutNotice = leaveCutNotice(view, leaves.length, narrowable); // null: the whole view
   return (
     <>
-      {cutNotice ? <p className="text-sm text-muted">{cutNotice}</p> : null}
+      {cutNotice ? <p className="text-small text-muted">{cutNotice}</p> : null}
       {leaves.length === 0 ? (
-        <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">
+        <p className="rounded-sheet border border-dashed border-line px-4 py-10 text-center text-muted">
           {EMPTY[view]}
         </p>
       ) : (
@@ -244,10 +244,10 @@ async function Past({
   const filtered = Boolean(hostel || from || to);
   const nowIso = new Date().toISOString(); // rendered per request: the server's clock
   const keep = { hostel: hostel?.id, from, to };
-  const input = "min-h-12 rounded-control border border-line bg-page px-3 font-normal text-ink";
+  const input = "min-h-12 rounded-control border border-line bg-page px-4 font-normal text-ink";
   return (
     <>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         <DateRangePresets
           path="/admin/leave"
           params={{ view: "past", hostel: hostel?.id }}
@@ -259,22 +259,22 @@ async function Past({
           method="get"
           action="/admin/leave"
           aria-label="Choose the dates"
-          className="flex flex-col gap-1.5"
+          className="flex flex-col gap-2"
         >
           <input type="hidden" name="view" value="past" />
           {hostel && <input type="hidden" name="hostel" value={hostel.id} />}
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="flex flex-col gap-2 text-small font-bold text-ink">
               From
               <input type="date" name="from" defaultValue={from} className={input} />
             </label>
-            <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+            <label className="flex flex-col gap-2 text-small font-bold text-ink">
               To
               <input type="date" name="to" defaultValue={to} className={input} />
             </label>
             <button
               type="submit"
-              className="press min-h-12 rounded-control bg-ink px-5 font-bold text-page hover:opacity-90"
+              className="press min-h-12 rounded-control bg-ink px-6 font-bold text-page hover:opacity-90"
             >
               Show
             </button>
@@ -282,19 +282,19 @@ async function Past({
               <Link
                 href={leaveHref("past", { hostel: hostel?.id })}
                 prefetch={false}
-                className="flex min-h-12 items-center px-1 text-sm font-bold text-link underline-offset-4 hover:underline"
+                className="flex min-h-12 items-center px-2 text-small font-bold text-link underline-offset-4 hover:underline"
               >
                 All dates
               </Link>
             ) : null}
           </div>
-          <p className="text-sm text-muted">Leave that starts between these dates.</p>
+          <p className="text-small text-muted">Leave that starts between these dates.</p>
           <FormError message={badDates ? "Choose a real start and end date." : null} />
         </form>
       </div>
 
       {page.items.length === 0 ? (
-        <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">
+        <p className="rounded-sheet border border-dashed border-line px-4 py-10 text-center text-muted">
           {filtered ? "No past leave for these filters." : "No past leave yet."}
         </p>
       ) : (
@@ -305,7 +305,7 @@ async function Past({
         <Link
           href={leaveHref("past", { ...keep, before: page.next_before })}
           prefetch={false}
-          className="flex min-h-11 items-center self-center font-bold text-link underline-offset-4 hover:underline"
+          className="flex min-h-12 items-center self-center font-bold text-link underline-offset-4 hover:underline"
         >
           Older leave
         </Link>
@@ -328,7 +328,7 @@ async function Past({
 }
 
 function PastTable({ leaves, nowIso }: { leaves: AdminLeave[]; nowIso: string }): ReactNode {
-  const th = "px-3 py-3 font-normal";
+  const th = "px-4 py-2 font-normal";
   return (
     <div
       role="region"
@@ -336,7 +336,7 @@ function PastTable({ leaves, nowIso }: { leaves: AdminLeave[]; nowIso: string })
       tabIndex={0}
       className="overflow-x-auto rounded-sheet border border-line bg-surface"
     >
-      <table className="w-full min-w-[60rem] text-left text-sm">
+      <table className="w-full min-w-5xl text-left text-small">
         <thead className="border-b border-line text-muted">
           <tr>
             <th scope="col" className={`${th} pl-4`}>
@@ -374,7 +374,7 @@ function PastTable({ leaves, nowIso }: { leaves: AdminLeave[]; nowIso: string })
 
 function PastRow({ leave, nowIso }: { leave: AdminLeave; nowIso: string }): ReactNode {
   const outing = leave.outing ?? null;
-  const cell = "px-3 py-3 align-top";
+  const cell = "px-4 py-2 align-top";
   const lateBack = outing?.returned_at && outing.late_minutes > 0;
   return (
     <tr>
@@ -422,12 +422,10 @@ function PastRow({ leave, nowIso }: { leave: AdminLeave; nowIso: string }): Reac
         ) : null}
       </td>
       <td className={cell}>
-        <span className="flex flex-wrap gap-1.5 font-bold">
-          <span className="rounded-full bg-line px-2.5 py-0.5 text-ink">
-            {leavePhaseLabel(leave)}
-          </span>
+        <span className="flex flex-wrap gap-2 font-bold">
+          <span className="rounded-full bg-line px-2 py-1 text-ink">{leavePhaseLabel(leave)}</span>
           {lateBack ? (
-            <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-accent">
+            <span className="rounded-full bg-accent-soft px-2 py-1 text-accent">
               {formatMinutes(outing.late_minutes)} late
             </span>
           ) : null}

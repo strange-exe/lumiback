@@ -12,7 +12,7 @@ export const DAY_LABEL: Record<DayType, string> = {
 };
 
 const input =
-  "min-h-11 w-full rounded-control border border-line bg-page px-3 text-ink focus:border-focus focus:outline-none";
+  "min-h-12 w-full rounded-control border border-line bg-page px-4 text-ink focus:border-focus focus:outline-none";
 
 /** "18:00" -> "6:00 PM" (no clock involved, so server and browser agree). */
 function clock(hhmm: string): string {
@@ -63,7 +63,7 @@ export function DayRuleRow({ setId, rule }: { setId: string; rule: DayRule }): R
   return (
     <fieldset
       aria-describedby={summaryId}
-      className="flex flex-col gap-3 border-t border-line py-4 first:border-t-0"
+      className="flex flex-col gap-4 border-t border-line py-4 first:border-t-0"
     >
       <legend className="sr-only">{label}</legend>
       {/* Stacked on phones so every day reads the same; side by side from sm up. */}
@@ -74,13 +74,13 @@ export function DayRuleRow({ setId, rule }: { setId: string; rule: DayRule }): R
         <span
           id={summaryId}
           aria-live="polite"
-          className={`text-sm ${invalid ? "font-bold text-danger" : "text-muted"}`}
+          className={`text-small ${invalid ? "font-bold text-danger" : "text-muted"}`}
         >
           {summary}
         </span>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <label className="flex flex-col gap-1.5 text-sm text-muted">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <label className="flex flex-col gap-2 text-small text-muted">
           Outings from
           <input
             type="time"
@@ -92,7 +92,7 @@ export function DayRuleRow({ setId, rule }: { setId: string; rule: DayRule }): R
             className={input}
           />
         </label>
-        <label className="flex flex-col gap-1.5 text-sm text-muted">
+        <label className="flex flex-col gap-2 text-small text-muted">
           Back by
           <input
             type="time"
@@ -104,7 +104,7 @@ export function DayRuleRow({ setId, rule }: { setId: string; rule: DayRule }): R
             className={input}
           />
         </label>
-        <label className="col-span-2 flex min-h-11 cursor-pointer items-center gap-3 self-end rounded-control border border-line bg-page px-3 text-sm font-bold text-ink has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus sm:col-span-1">
+        <label className="col-span-2 flex min-h-12 cursor-pointer items-center gap-2 self-end rounded-control border border-line bg-page px-4 text-small font-bold text-ink has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus sm:col-span-1">
           <input
             type="checkbox"
             name={`${day}.needs_form`}
@@ -117,8 +117,8 @@ export function DayRuleRow({ setId, rule }: { setId: string; rule: DayRule }): R
         </label>
       </div>
       {needsForm ? (
-        <div className="grid grid-cols-2 gap-3 rounded-control bg-accent-soft/40 p-3 sm:grid-cols-[1fr_1fr_auto]">
-          <label className="flex flex-col gap-1.5 text-sm text-muted">
+        <div className="grid grid-cols-2 gap-4 rounded-control bg-accent-soft/40 p-4 sm:grid-cols-[1fr_1fr_auto]">
+          <label className="flex flex-col gap-2 text-small text-muted">
             Longest outing (hours)
             <input
               type="number"
@@ -133,7 +133,7 @@ export function DayRuleRow({ setId, rule }: { setId: string; rule: DayRule }): R
               className={input}
             />
           </label>
-          <label className="flex flex-col gap-1.5 text-sm text-muted">
+          <label className="flex flex-col gap-2 text-small text-muted">
             No form needed from
             <input
               type="time"
@@ -144,7 +144,7 @@ export function DayRuleRow({ setId, rule }: { setId: string; rule: DayRule }): R
               className={input}
             />
           </label>
-          <p className="col-span-2 self-center text-xs text-muted sm:col-span-1 sm:max-w-[16ch]">
+          <p className="col-span-2 self-center text-caption text-muted sm:col-span-1 sm:max-w-[16ch]">
             Leave empty if not needed.
           </p>
         </div>

@@ -50,7 +50,7 @@ const HEADER_ACTIONS = [
 ] as const;
 
 /** The office header's name link and every action sit on one row (vertical centres within a
- * few px), each a 44 px tall target that ends on the screen, and the page never scrolls sideways. */
+ * few px), each a 48 px target that ends on the screen, and the page never scrolls sideways. */
 async function expectOneTitleRow(page: Page, width: number): Promise<void> {
   const header = page.getByRole("banner");
   const name = (await header.getByRole("link", { name: /^Lumiback/ }).boundingBox())!;
@@ -59,8 +59,8 @@ async function expectOneTitleRow(page: Page, width: number): Promise<void> {
     const box = (await header.getByRole(role, { name: label, exact: true }).boundingBox())!;
     const where = `${label} at ${width} px: ${JSON.stringify(box)}, name ${JSON.stringify(name)}`;
     expect(Math.abs(box.y + box.height / 2 - middle), `${where} (same row)`).toBeLessThanOrEqual(4);
-    expect(box.height, `${where} (44 px tall)`).toBeGreaterThanOrEqual(44);
-    expect(box.width, `${where} (24 px wide)`).toBeGreaterThanOrEqual(24);
+    expect(box.height, `${where} (48 px tall)`).toBeGreaterThanOrEqual(48);
+    expect(box.width, `${where} (48 px wide)`).toBeGreaterThanOrEqual(48);
     expect(box.x + box.width, `${where} (on screen)`).toBeLessThanOrEqual(width);
   }
   expect(name.x, "the name starts on the screen").toBeGreaterThanOrEqual(0);
@@ -73,7 +73,7 @@ async function expectOneTitleRow(page: Page, width: number): Promise<void> {
 const TEXT_SPACING =
   "* { letter-spacing: 0.12em !important; word-spacing: 0.16em !important; line-height: 1.5 !important; }";
 
-/** With wider text the title row may wrap, but every action stays a whole 44 px target on the
+/** With wider text the title row may wrap, but every action stays a whole 48 px target on the
  * screen and the page never scrolls sideways (WCAG 1.4.10 and 1.4.12). */
 async function expectHeaderFitsWithTextSpacing(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 800 });
@@ -88,7 +88,7 @@ async function expectHeaderFitsWithTextSpacing(page: Page, width: number): Promi
     const where = `${label} at ${width} px with text spacing: ${JSON.stringify(box)}`;
     expect(box.x, `${where} (starts on screen)`).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width, `${where} (ends on screen)`).toBeLessThanOrEqual(width);
-    expect(box.height, `${where} (44 px tall)`).toBeGreaterThanOrEqual(44);
+    expect(box.height, `${where} (48 px tall)`).toBeGreaterThanOrEqual(48);
   }
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),

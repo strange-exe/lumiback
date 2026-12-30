@@ -46,11 +46,11 @@ export function PairingCode({
   return (
     <div
       role="status"
-      className="flex flex-col gap-3 rounded-sheet border border-accent/40 bg-accent-soft p-5"
+      className="flex flex-col gap-4 rounded-sheet border border-accent/40 bg-accent-soft p-4 sm:p-6"
     >
       <p className="font-bold text-ink">Pairing code for {gate}</p>
-      <p className="font-display text-4xl tabular-nums text-ink">{code}</p>
-      <p className="text-sm text-muted">
+      <p className="font-display text-display tabular-nums text-ink">{code}</p>
+      <p className="text-small text-muted">
         On the gate&apos;s tablet, open <span className="font-bold text-ink">{origin}/kiosk</span>{" "}
         and enter this code. It works once, until {formatTime(expiresAt)}. Pairing replaces this
         gate&apos;s kiosk link, so a tablet using the old one stops showing codes.
@@ -70,20 +70,20 @@ export function KioskLink({ gate, token }: { gate: string; token: string }): Rea
   return (
     <div
       role="status"
-      className="flex flex-col gap-3 rounded-sheet border border-accent/40 bg-accent-soft p-5"
+      className="flex flex-col gap-4 rounded-sheet border border-accent/40 bg-accent-soft p-4 sm:p-6"
     >
       <div className="flex flex-col gap-1">
         <p className="font-bold text-ink">Kiosk link for {gate}</p>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Open it once on the tablet at this gate; it remembers it. This link is shown only now.
           Anyone with it can show this gate&apos;s code, so don&apos;t share it in a group.
         </p>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Easier: Pair a tablet gives a short code to type on the tablet instead. Don&apos;t sign in
           to Lumiback on a gate tablet.
         </p>
       </div>
-      <code className="block overflow-x-auto rounded-control bg-surface px-3 py-2.5 text-sm text-ink">
+      <code className="block overflow-x-auto rounded-control bg-surface px-4 py-2 text-small text-ink">
         {link}
       </code>
       <div className="flex flex-wrap gap-2">
@@ -97,7 +97,7 @@ export function KioskLink({ gate, token }: { gate: string; token: string }): Rea
               // Clipboard blocked (permissions, insecure context): the link is on screen to copy.
             }
           }}
-          className="inline-flex min-h-11 items-center gap-2 rounded-control bg-ink px-4 text-sm font-bold text-page hover:opacity-90"
+          className="inline-flex min-h-12 items-center gap-2 rounded-control bg-ink px-4 text-small font-bold text-page hover:opacity-90"
         >
           {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
           {copied ? "Copied" : "Copy link"}
@@ -136,13 +136,13 @@ export function CreateGateForm(): ReactNode {
       <form
         action={action}
         aria-labelledby="add-gate-heading"
-        className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-5 sm:p-6"
+        className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6"
       >
         <div className="flex flex-col gap-1">
-          <h2 id="add-gate-heading" className="font-display text-xl text-ink">
+          <h2 id="add-gate-heading" className="font-display text-subtitle text-ink">
             Add a gate
           </h2>
-          <p className="text-sm text-muted">
+          <p className="text-small text-muted">
             Easiest standing at the gate: use this device&apos;s location, then set how far from it
             a scan still counts.
           </p>
@@ -173,16 +173,16 @@ export function CreateGateForm(): ReactNode {
             defaultValue={state.fields?.lng}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <button
             type="button"
             onClick={fillFromDevice}
-            className="inline-flex min-h-11 items-center gap-2 rounded-control px-4 text-sm font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
+            className="inline-flex min-h-12 items-center gap-2 rounded-control px-4 text-small font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
           >
             <Crosshair aria-hidden="true" className="size-4" />
             Use this device&apos;s location
           </button>
-          <p aria-live="polite" className="text-sm text-muted">
+          <p aria-live="polite" className="text-small text-muted">
             {fix}
           </p>
         </div>
@@ -227,7 +227,7 @@ export function GateActions({ gate }: { gate: Gate }): ReactNode {
             ? removal.error
             : null;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
         <form
           action={pairingAction}
@@ -237,7 +237,7 @@ export function GateActions({ gate }: { gate: Gate }): ReactNode {
           }}
         >
           <input type="hidden" name="gate_id" value={gate.id} />
-          <SubmitButton variant="secondary" pendingLabel="Making…" className="min-h-11 text-sm">
+          <SubmitButton variant="secondary" pendingLabel="Making…" className="text-small">
             Pair a tablet
           </SubmitButton>
         </form>
@@ -247,7 +247,7 @@ export function GateActions({ gate }: { gate: Gate }): ReactNode {
           <SubmitButton
             variant="secondary"
             pendingLabel={gate.active ? "Switching off…" : "Switching on…"}
-            className="min-h-11 text-sm"
+            className="text-small"
           >
             {gate.active ? "Switch off" : "Switch on"}
           </SubmitButton>
@@ -265,7 +265,7 @@ export function GateActions({ gate }: { gate: Gate }): ReactNode {
           }}
         >
           <input type="hidden" name="gate_id" value={gate.id} />
-          <SubmitButton variant="secondary" pendingLabel="Making…" className="min-h-11 text-sm">
+          <SubmitButton variant="secondary" pendingLabel="Making…" className="text-small">
             New kiosk link
           </SubmitButton>
         </form>
@@ -281,14 +281,14 @@ export function GateActions({ gate }: { gate: Gate }): ReactNode {
             }}
           >
             <input type="hidden" name="gate_id" value={gate.id} />
-            <SubmitButton variant="danger" pendingLabel="Removing…" className="min-h-11 text-sm">
+            <SubmitButton variant="danger" pendingLabel="Removing…" className="text-small">
               Remove gate
             </SubmitButton>
           </form>
         )}
       </div>
       {gate.used !== false && (
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Scans have used this gate, so it stays for the records. Switch it off to stop it.
         </p>
       )}
@@ -304,10 +304,10 @@ export function GateActions({ gate }: { gate: Gate }): ReactNode {
         <KioskLink gate={kiosk.kiosk.gate} token={kiosk.kiosk.token} />
       )}
       <details className="group">
-        <summary className="inline-flex min-h-11 cursor-pointer list-none items-center text-sm font-bold text-accent">
+        <summary className="inline-flex min-h-12 cursor-pointer list-none items-center text-small font-bold text-accent">
           Edit name or radius
         </summary>
-        <form action={editAction} className="mt-2 flex flex-wrap items-end gap-3">
+        <form action={editAction} className="mt-2 flex flex-wrap items-end gap-4">
           <input type="hidden" name="gate_id" value={gate.id} />
           <Field
             label="Name"
@@ -324,12 +324,12 @@ export function GateActions({ gate }: { gate: Gate }): ReactNode {
             max={500}
             defaultValue={edit.fields?.radius_m ?? String(gate.radius_m)}
             id={`radius-${gate.id}`}
-            className="w-28"
+            className="w-32"
           />
           <SubmitButton pendingLabel="Saving…" className="min-h-12">
             Save
           </SubmitButton>
-          <p aria-live="polite" className="basis-full text-sm">
+          <p aria-live="polite" className="basis-full text-small">
             {edit.error ? (
               <span className="font-bold text-danger">{edit.error}</span>
             ) : (

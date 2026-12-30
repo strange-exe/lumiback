@@ -18,14 +18,14 @@ export function HostelContactForm({ hostel }: { hostel: Hostel }): ReactNode {
     <form
       action={action}
       aria-labelledby={`hostel-${hostel.id}`}
-      className="flex flex-col gap-5 rounded-sheet border border-line bg-surface p-5 sm:p-6"
+      className="flex flex-col gap-6 rounded-sheet border border-line bg-surface p-4 sm:p-6"
     >
       <input type="hidden" name="hostel_id" value={hostel.id} />
       <div className="flex flex-col gap-1">
-        <h2 id={`hostel-${hostel.id}`} className="font-display text-xl text-ink">
+        <h2 id={`hostel-${hostel.id}`} className="font-display text-subtitle text-ink">
           {hostel.name}
         </h2>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           {hostel.students} {hostel.students === 1 ? "student" : "students"} · follows{" "}
           {hostel.rule_set}
         </p>
@@ -51,9 +51,9 @@ export function HostelContactForm({ hostel }: { hostel: Hostel }): ReactNode {
         />
       </div>
       <FormError message={state.error} />
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-4">
         <SubmitButton pendingLabel="Saving…">Save contact</SubmitButton>
-        <p aria-live="polite" className="text-sm text-good">
+        <p aria-live="polite" className="text-small text-good">
           {state.notice ?? ""}
         </p>
       </div>

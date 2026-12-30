@@ -148,21 +148,21 @@ export function AdminNav({
   // menu sits after the row on the same line, outside the scroller (which, with its fade,
   // would clip the menu that drops below the button).
   const phoneWidth = viewAs
-    ? "-ml-4 pl-4 pr-1.5 max-sm:min-w-0 max-sm:flex-1"
+    ? "-ml-4 pl-4 pr-2 max-sm:min-w-0 max-sm:flex-1"
     : "-mx-4 w-[calc(100%+2rem)] px-4";
   return (
     <nav
       aria-label="Hostel office"
       className="flex items-center gap-2 sm:flex-wrap sm:items-start sm:gap-1"
     >
-      {/* py-1.5: the focus ring (3 px + 3 px offset) is 6 px, and a scroller clips what is outside it. */}
+      {/* py-2: the focus ring (3 px + 3 px offset) is 6 px, and a scroller clips what is outside it. */}
       {/* tabIndex -1: Firefox makes a scrolling box a tab stop of its own even with links in it,
           and the edge mask hid its ring; the links already reach (and scroll) every tab. */}
       <ul
         ref={list}
         tabIndex={-1}
         onFocus={showFocused}
-        className={`tab-strip relative flex gap-1 overflow-x-auto py-1.5 [scrollbar-width:none] ${phoneWidth} sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:p-0`}
+        className={`tab-strip relative flex gap-1 overflow-x-auto py-2 [scrollbar-width:none] ${phoneWidth} sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:p-0`}
       >
         {sections.map((section) => {
           const current =
@@ -180,7 +180,7 @@ export function AdminNav({
                 // Named in full, as "Escalations, 2 waiting": the flex layout would otherwise
                 // put a stray space before the comma in the name read out.
                 aria-label={waiting ? `${section.label}, ${waiting} waiting` : undefined}
-                className={`flex min-h-12 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-bold transition sm:px-3.5 ${
+                className={`flex min-h-12 items-center gap-2 whitespace-nowrap rounded-control px-4 text-small font-bold transition ${
                   current ? "bg-ink text-page" : "text-muted hover:bg-accent-soft hover:text-ink"
                 }`}
               >
@@ -189,7 +189,7 @@ export function AdminNav({
                 {waiting ? (
                   <span
                     aria-hidden="true"
-                    className={`rounded-full px-1.5 text-xs leading-5 tabular-nums ${
+                    className={`rounded-full px-2 text-caption tabular-nums ${
                       current ? "bg-page text-ink" : "bg-accent-soft text-accent"
                     }`}
                   >

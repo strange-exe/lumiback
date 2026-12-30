@@ -35,7 +35,7 @@ export function DateRangePresets({
                 href={`${rangeHref(path, params, range)}${hash ? `#${hash}` : ""}`}
                 prefetch={false}
                 aria-current={current ? "true" : undefined}
-                className={`flex min-h-11 items-center rounded-control px-3 text-sm font-bold ${
+                className={`flex min-h-12 items-center rounded-control px-4 text-small font-bold ${
                   current
                     ? "bg-accent-soft text-ink ring-1 ring-accent"
                     : "text-muted ring-1 ring-line hover:text-ink"

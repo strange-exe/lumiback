@@ -17,7 +17,7 @@ export function describedBy(...ids: (string | undefined)[]): string | undefined 
 /** A field's error under the input, in words (never colour alone). */
 export function FieldError({ id, message }: { id: string; message: string }): ReactNode {
   return (
-    <p id={id} className="text-sm font-bold text-danger">
+    <p id={id} className="text-small font-bold text-danger">
       {message}
     </p>
   );
@@ -37,8 +37,8 @@ export function Field({
   const hintId = hint ? `${inputId}-hint` : undefined;
   const errorId = error ? `${inputId}-error` : undefined;
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={inputId} className="text-sm font-bold text-ink">
+    <div className="flex flex-col gap-2">
+      <label htmlFor={inputId} className="text-small font-bold text-ink">
         {label}
       </label>
       <input
@@ -46,13 +46,13 @@ export function Field({
         name={name}
         aria-describedby={describedBy(hintId, errorId)}
         aria-invalid={error ? true : undefined}
-        className={`min-h-12 rounded-control border bg-surface px-4 text-base text-ink placeholder:text-muted/70 focus:border-focus focus:outline-none ${
+        className={`min-h-12 rounded-control border bg-surface px-4 text-body text-ink placeholder:text-muted/70 focus:border-focus focus:outline-none ${
           error ? "border-danger" : "border-line"
         } ${className}`}
         {...input}
       />
       {hint && (
-        <p id={hintId} className="text-sm text-muted">
+        <p id={hintId} className="text-small text-muted">
           {hint}
         </p>
       )}
@@ -83,7 +83,7 @@ export function AccountUsername({ email }: { email: string }): ReactNode {
 /** Form-level error, announced to screen readers when it appears. */
 export function FormError({ message }: { message: string | null }): ReactNode {
   return (
-    <p role="alert" className="-my-1 min-h-5 text-sm font-bold text-danger empty:min-h-0">
+    <p role="alert" className="min-h-lh text-small font-bold text-danger empty:min-h-0">
       {message ?? ""}
     </p>
   );

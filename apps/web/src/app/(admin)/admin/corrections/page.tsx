@@ -26,14 +26,14 @@ export default async function CorrectionsPage(): Promise<ReactNode> {
       </div>
 
       <section aria-labelledby="asks-heading" className="flex flex-col gap-4">
-        <h2 id="asks-heading" className="font-display text-xl text-ink">
+        <h2 id="asks-heading" className="font-display text-subtitle text-ink">
           Asked by students
           {queue.asks.length ? (
-            <span className="ml-2 text-base font-normal text-muted">{queue.asks.length}</span>
+            <span className="ml-2 text-body font-normal text-muted">{queue.asks.length}</span>
           ) : null}
         </h2>
         {queue.asks.length === 0 ? (
-          <p className="rounded-sheet border border-dashed border-line px-5 py-8 text-center text-muted">
+          <p className="rounded-sheet border border-dashed border-line px-4 py-8 text-center text-muted">
             No questions from students. When one says they came back at a different time, or that a
             trip didn&apos;t happen, it appears here for you to approve or decline.
           </p>
@@ -48,22 +48,22 @@ export default async function CorrectionsPage(): Promise<ReactNode> {
 
       <section aria-labelledby="unrecorded-heading" className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h2 id="unrecorded-heading" className="font-display text-xl text-ink">
+          <h2 id="unrecorded-heading" className="font-display text-subtitle text-ink">
             Return times to fix
             {queue.unrecorded.length ? (
-              <span className="ml-2 text-base font-normal text-muted">
+              <span className="ml-2 text-body font-normal text-muted">
                 {queue.unrecorded.length}
               </span>
             ) : null}
           </h2>
-          <p className="max-w-[65ch] text-sm text-muted">
+          <p className="max-w-[65ch] text-small text-muted">
             These students tapped out at a gate on a later day without tapping back in, so when they
             came back isn&apos;t known. Set the time if you know it. They aren&apos;t counted as
             late meanwhile.
           </p>
         </div>
         {queue.unrecorded.length === 0 ? (
-          <p className="rounded-sheet border border-dashed border-line px-5 py-8 text-center text-muted">
+          <p className="rounded-sheet border border-dashed border-line px-4 py-8 text-center text-muted">
             Nothing to fix. Every return in the last 30 days has a time.
           </p>
         ) : (

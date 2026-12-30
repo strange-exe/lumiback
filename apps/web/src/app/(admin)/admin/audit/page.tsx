@@ -54,7 +54,7 @@ export default async function AuditPage({ searchParams }: PageProps): Promise<Re
       : `${here}${here.includes("?") ? "&" : "?"}before=${page.next_before}`;
   const filtered = Boolean(area || q || from || to);
   const today = istToday();
-  const control = "min-h-11 rounded-control border border-line bg-surface px-3 text-sm text-ink";
+  const control = "min-h-12 rounded-control border border-line bg-surface px-4 text-small text-ink";
 
   return (
     <section aria-labelledby="audit-heading" className="flex flex-col gap-6">
@@ -78,11 +78,11 @@ export default async function AuditPage({ searchParams }: PageProps): Promise<Re
         action="/admin/filter"
         role="search"
         aria-label="Filter the audit log"
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-4"
       >
         <input type="hidden" name="view" value="audit" />
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-1.5 text-sm font-bold text-ink">
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-2 text-small font-bold text-ink">
             Who, or what was changed
             <input
               type="search"
@@ -93,7 +93,7 @@ export default async function AuditPage({ searchParams }: PageProps): Promise<Re
               className={`${control} font-normal`}
             />
           </label>
-          <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+          <label className="flex flex-col gap-2 text-small font-bold text-ink">
             Area
             <select name="area" defaultValue={area ?? ""} className={control}>
               <option value="">Every area</option>
@@ -105,8 +105,8 @@ export default async function AuditPage({ searchParams }: PageProps): Promise<Re
             </select>
           </label>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex flex-col gap-2 text-small font-bold text-ink">
             From
             <input
               type="date"
@@ -116,7 +116,7 @@ export default async function AuditPage({ searchParams }: PageProps): Promise<Re
               className={`${control} font-normal`}
             />
           </label>
-          <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+          <label className="flex flex-col gap-2 text-small font-bold text-ink">
             To
             <input
               type="date"
@@ -128,26 +128,26 @@ export default async function AuditPage({ searchParams }: PageProps): Promise<Re
           </label>
           <button
             type="submit"
-            className="min-h-11 rounded-control bg-ink px-4 text-sm font-bold text-page hover:opacity-90"
+            className="min-h-12 rounded-control bg-ink px-4 text-small font-bold text-page hover:opacity-90"
           >
             Filter
           </button>
           {filtered && (
             <a
               href={filterHref("audit", {})}
-              className="flex min-h-11 items-center px-2 text-sm font-bold text-link underline-offset-4 hover:underline"
+              className="flex min-h-12 items-center px-2 text-small font-bold text-link underline-offset-4 hover:underline"
             >
               Clear
             </a>
           )}
         </div>
-        {typed && !q && <p className="text-sm text-muted">Type at least 2 letters to search.</p>}
+        {typed && !q && <p className="text-small text-muted">Type at least 2 letters to search.</p>}
       </form>
 
       {backwards ? (
         <FormError message="The end date is before the start date. Choose the dates again." />
       ) : page.items.length === 0 ? (
-        <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">
+        <p className="rounded-sheet border border-dashed border-line px-4 py-10 text-center text-muted">
           {filtered
             ? "No changes match these filters."
             : "No changes yet. They appear here as the office adds people, sets rules and more."}
@@ -163,7 +163,7 @@ export default async function AuditPage({ searchParams }: PageProps): Promise<Re
       {older && (
         <Link
           href={older}
-          className="flex min-h-11 items-center self-center font-bold text-link underline-offset-4 hover:underline"
+          className="flex min-h-12 items-center self-center font-bold text-link underline-offset-4 hover:underline"
         >
           Older changes
         </Link>
@@ -176,13 +176,13 @@ function AuditRow({ entry }: { entry: AuditEntry }): ReactNode {
   const who = entry.actor_name ?? "A deleted account";
   const role = entry.actor_role ? ROLE_LABEL[entry.actor_role] : null;
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 py-3.5">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 py-4">
       <p className="min-w-0 font-bold text-ink">{actionLabel(entry.action)}</p>
-      <p className="text-right text-sm tabular-nums text-muted">
+      <p className="text-right text-small tabular-nums text-muted">
         <time dateTime={entry.at}>{formatWhen(entry.at)}</time>
       </p>
-      <p className="col-span-2 min-w-0 break-words text-sm text-ink">{entry.target}</p>
-      <p className="col-span-2 min-w-0 truncate text-sm text-muted">
+      <p className="col-span-2 min-w-0 break-words text-small text-ink">{entry.target}</p>
+      <p className="col-span-2 min-w-0 truncate text-small text-muted">
         By {who}
         {role ? ` (${role})` : ""}
         {entry.actor_email ? ` · ${entry.actor_email}` : ""}

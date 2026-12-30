@@ -28,13 +28,13 @@ export function PasswordLinkForm({ person }: { person: AdminUser }): ReactNode {
       onSubmit={(event) => {
         if (!window.confirm(question(person))) event.preventDefault();
       }}
-      className="flex flex-wrap items-center gap-3"
+      className="flex flex-wrap items-center gap-4"
     >
       <input type="hidden" name="user_id" value={person.id} />
-      <SubmitButton variant="secondary" pendingLabel="Sending…" className="min-h-11 text-sm">
+      <SubmitButton variant="secondary" pendingLabel="Sending…" className="text-small">
         Send password link
       </SubmitButton>
-      <p aria-live="polite" className="text-sm">
+      <p aria-live="polite" className="text-small">
         {state.error ? (
           <span className="font-bold text-danger">{state.error}</span>
         ) : state.notice ? (

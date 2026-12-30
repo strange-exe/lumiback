@@ -234,22 +234,22 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
       )}
 
       {params.cancelled === "1" && (
-        <p role="status" className="rounded-sheet border border-line px-4 py-3 text-ink">
+        <p role="status" className="rounded-sheet border border-line p-4 text-ink">
           Invite cancelled. The emailed set-up link no longer works.
         </p>
       )}
       {params.download_error === "1" && (
-        <p role="alert" className="rounded-sheet border border-danger px-4 py-3 text-danger">
+        <p role="alert" className="rounded-sheet border border-danger p-4 text-danger">
           The list couldn&apos;t be downloaded just now. Try again in a minute.
         </p>
       )}
 
-      <div className="flex flex-col gap-3">
-        <form method="get" role="search" className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-col gap-4">
+        <form method="get" role="search" className="flex flex-wrap items-end gap-4">
           {account && <input type="hidden" name="account" value={account} />}
           {hostel && <input type="hidden" name="hostel" value={hostel} />}
           {role && <input type="hidden" name="role" value={role} />}
-          <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm font-bold text-ink">
+          <label className="flex min-w-0 flex-1 flex-col gap-2 text-small font-bold text-ink">
             Name, email or roll number
             <input
               type="search"
@@ -257,12 +257,12 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
               defaultValue={q}
               minLength={2}
               maxLength={100}
-              className="min-h-12 rounded-control border border-line bg-surface px-4 text-base font-normal text-ink"
+              className="min-h-12 rounded-control border border-line bg-surface px-4 text-body font-normal text-ink"
             />
           </label>
           <button
             type="submit"
-            className="min-h-12 rounded-control bg-ink px-5 font-bold text-page hover:opacity-90"
+            className="min-h-12 rounded-control bg-ink px-6 font-bold text-page hover:opacity-90"
           >
             Search
           </button>
@@ -281,7 +281,7 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
       <BulkActions isAdmin={isAdmin} hostels={hostels} names={names} />
 
       {later && (
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Showing more people.{" "}
           <Link
             href={first}
@@ -294,7 +294,7 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
       )}
 
       {rows.length === 0 ? (
-        <p className="rounded-sheet border border-dashed border-line px-5 py-8 text-center text-muted">
+        <p className="rounded-sheet border border-dashed border-line px-4 py-8 text-center text-muted">
           {later
             ? "No more people to show."
             : emptyMessage(q, account, isAdmin, mine.find((h) => h.id === hostel)?.name, role)}
@@ -302,13 +302,13 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <p className="text-sm text-muted">
+            <p className="text-small text-muted">
               {peopleRange(pageNo, rows.length, total, PEOPLE_PAGE)}
             </p>
             {/* A plain link to a file: the route sends it, or brings them back with why not. */}
             <a
               href={download}
-              className="flex min-h-11 items-center text-sm font-bold text-link underline-offset-4 hover:underline"
+              className="flex min-h-12 items-center text-small font-bold text-link underline-offset-4 hover:underline"
             >
               Download this list (CSV)
             </a>
@@ -333,12 +333,12 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
               return (
                 <li
                   key={person.id}
-                  className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-2 gap-y-3 py-4 sm:grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,22rem)] sm:items-start sm:gap-x-4"
+                  className="grid grid-cols-[3rem_minmax(0,1fr)] gap-x-2 gap-y-2 py-4 sm:grid-cols-[3rem_minmax(0,1fr)_minmax(0,22rem)] sm:items-start sm:gap-x-4"
                 >
                   {mark.any ? (
                     // Belongs to the bulk form below the list (form attribute): ticking works
                     // without JavaScript; the bar appears by CSS (globals.css).
-                    <label className="-mt-2.5 flex size-11 cursor-pointer items-center justify-center rounded-control hover:bg-accent-soft">
+                    <label className="-mt-2 flex size-12 cursor-pointer items-center justify-center rounded-control hover:bg-accent-soft">
                       <input
                         type="checkbox"
                         name="ids"
@@ -385,7 +385,7 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
             <Link
               href={previous}
               prefetch={false}
-              className="flex min-h-11 items-center font-bold text-link underline-offset-4 hover:underline"
+              className="flex min-h-12 items-center font-bold text-link underline-offset-4 hover:underline"
             >
               {previousLabel}
             </Link>
@@ -394,7 +394,7 @@ export default async function PeoplePage({ searchParams }: PageProps): Promise<R
             <Link
               href={more}
               prefetch={false}
-              className="flex min-h-11 items-center font-bold text-link underline-offset-4 hover:underline"
+              className="flex min-h-12 items-center font-bold text-link underline-offset-4 hover:underline"
             >
               More people
             </Link>
@@ -446,16 +446,16 @@ function Who({ person, isMe }: { person: Row["person"]; isMe: boolean }): ReactN
           <span className="truncate">{person.name}</span>
         )}
         {person.role !== "student" && (
-          <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent">
+          <span className="rounded-full bg-accent-soft px-2 py-1 text-caption text-accent">
             {ROLE_LABEL[person.role]}
           </span>
         )}
-        {isMe && <span className="text-xs text-muted">(you)</span>}
+        {isMe && <span className="text-caption text-muted">(you)</span>}
       </p>
       {state && (
         <p className="mt-1">
           <span
-            className={`inline-block rounded-full border px-2 py-0.5 text-xs font-bold ${
+            className={`inline-block rounded-full border px-2 py-1 text-caption font-bold ${
               state === "off" ? "border-danger text-danger" : "border-line text-muted"
             }`}
           >
@@ -463,20 +463,20 @@ function Who({ person, isMe }: { person: Row["person"]; isMe: boolean }): ReactN
           </span>
         </p>
       )}
-      <p className="truncate text-sm text-muted">
+      <p className="truncate text-small text-muted">
         {[person.email, person.roll_no, person.phone].filter(Boolean).join(" · ")}
       </p>
       {person.role === "warden" && person.hostels.length > 0 && (
-        <p className="text-sm text-muted">Warden of {person.hostels.join(", ")}</p>
+        <p className="text-small text-muted">Warden of {person.hostels.join(", ")}</p>
       )}
       {person.role === "student" && (
-        <p className="text-sm text-muted">{person.home_hostel ?? "No hostel chosen"}</p>
+        <p className="text-small text-muted">{person.home_hostel ?? "No hostel chosen"}</p>
       )}
     </div>
   );
 }
 
-const CHIP = "flex min-h-11 items-center rounded-control px-3 text-sm font-bold";
+const CHIP = "flex min-h-12 items-center rounded-control px-4 text-small font-bold";
 const CHIP_ON = "bg-accent-soft text-ink ring-1 ring-accent";
 const CHIP_OFF = "text-muted ring-1 ring-line hover:text-ink";
 

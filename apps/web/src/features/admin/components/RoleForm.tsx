@@ -57,16 +57,16 @@ export function RoleForm({
         if (role === "warden" && names.length === 0) return;
         if (!window.confirm(question(person, role, names, isMe))) event.preventDefault();
       }}
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-4"
     >
       <input type="hidden" name="user_id" value={person.id} />
       <fieldset className="flex flex-col gap-2">
         <legend className="sr-only">Role for {person.name}</legend>
-        <div className="grid grid-cols-2 gap-1 rounded-control bg-accent-soft/60 p-1 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-1 rounded-control bg-accent-soft/60 p-2 sm:grid-cols-4">
           {ROLES.map((r) => (
             <label
               key={r.value}
-              className={`flex min-h-11 cursor-pointer items-center justify-center rounded-control px-2 text-center text-sm font-bold transition has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus ${
+              className={`flex min-h-12 cursor-pointer items-center justify-center rounded-control px-2 text-center text-small font-bold transition has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus ${
                 role === r.value ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
               }`}
             >
@@ -84,19 +84,19 @@ export function RoleForm({
         </div>
       </fieldset>
       {role === "warden" && (
-        <fieldset className="flex flex-col gap-1.5" aria-describedby={`${id}-hint`}>
-          <legend className="text-sm font-bold text-ink">Warden of</legend>
-          <p id={`${id}-hint`} className="text-sm text-muted">
+        <fieldset className="flex flex-col gap-2" aria-describedby={`${id}-hint`}>
+          <legend className="text-small font-bold text-ink">Warden of</legend>
+          <p id={`${id}-hint`} className="text-small text-muted">
             They see only these hostels&apos; students.
           </p>
           {hostels.length === 0 ? (
-            <p className="text-sm text-danger">Add a hostel under Rules first.</p>
+            <p className="text-small text-danger">Add a hostel under Rules first.</p>
           ) : (
             <div className="flex flex-wrap gap-2">
               {hostels.map((h) => (
                 <label
                   key={h.id}
-                  className="flex min-h-11 cursor-pointer items-center gap-2 rounded-control border border-line px-3 text-sm text-ink has-[:checked]:border-accent has-[:checked]:bg-accent-soft"
+                  className="flex min-h-12 cursor-pointer items-center gap-2 rounded-control border border-line px-4 text-small text-ink has-[:checked]:border-accent has-[:checked]:bg-accent-soft"
                 >
                   <input
                     type="checkbox"
@@ -117,13 +117,13 @@ export function RoleForm({
           )}
         </fieldset>
       )}
-      <div className="flex flex-wrap items-center gap-3 empty:hidden">
+      <div className="flex flex-wrap items-center gap-4 empty:hidden">
         {changed && (
-          <SubmitButton variant="primary" pendingLabel="Saving…" className="min-h-11 text-sm">
+          <SubmitButton variant="primary" pendingLabel="Saving…" className="text-small">
             Save role
           </SubmitButton>
         )}
-        <p aria-live="polite" className="text-sm empty:hidden">
+        <p aria-live="polite" className="text-small empty:hidden">
           {state.error ? (
             <span className="font-bold text-danger">{state.error}</span>
           ) : (

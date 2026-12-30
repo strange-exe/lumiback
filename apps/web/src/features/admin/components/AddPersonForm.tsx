@@ -12,7 +12,7 @@ import type { Hostel, Role } from "@/lib/types";
 const EMPTY: AddPersonState = { error: null };
 
 const SELECT =
-  "min-h-12 rounded-control border border-line bg-surface px-4 text-base text-ink focus:border-focus focus:outline-none";
+  "min-h-12 rounded-control border border-line bg-surface px-4 text-body text-ink focus:border-focus focus:outline-none";
 
 /** Hostel field wording by role: where a student lives, or what a warden looks after. */
 function hostelField(role: Role): { label: string; hint: string; required: boolean } | null {
@@ -62,11 +62,11 @@ export function AddPersonForm({ hostels }: { hostels: Hostel[] }): ReactNode {
       <button
         type="button"
         onClick={() => dialog.current?.showModal()}
-        className="press min-h-12 self-start rounded-control bg-accent px-5 font-bold text-on-accent shadow-[0_2px_0_rgba(0,0,0,0.12)] hover:brightness-105"
+        className="press min-h-12 self-start rounded-control bg-accent px-6 font-bold text-on-accent shadow-[0_2px_0_rgba(0,0,0,0.12)] hover:brightness-105"
       >
         Add a person
       </button>
-      <p aria-live="polite" className="text-sm empty:hidden">
+      <p aria-live="polite" className="text-small empty:hidden">
         {state.added ? (
           <span className="text-good">
             Added {state.added.name}. A link to set up their account was emailed to{" "}
@@ -83,14 +83,14 @@ export function AddPersonForm({ hostels }: { hostels: Hostel[] }): ReactNode {
       <dialog
         ref={dialog}
         aria-labelledby={`${id}-title`}
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-5 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6"
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-4 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6"
       >
         <form action={action} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <h2 id={`${id}-title`} className="font-display text-xl text-ink">
+            <h2 id={`${id}-title`} className="font-display text-subtitle text-ink">
               Add a person
             </h2>
-            <p className="text-sm text-muted">
+            <p className="text-small text-muted">
               They get an email with a link to choose a password. Adding many? Use a CSV instead.
             </p>
           </div>
@@ -103,8 +103,8 @@ export function AddPersonForm({ hostels }: { hostels: Hostel[] }): ReactNode {
             required
             autoComplete="off"
           />
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={`${id}-role`} className="text-sm font-bold text-ink">
+          <div className="flex flex-col gap-2">
+            <label htmlFor={`${id}-role`} className="text-small font-bold text-ink">
               Role
             </label>
             <select
@@ -147,8 +147,8 @@ export function AddPersonForm({ hostels }: { hostels: Hostel[] }): ReactNode {
             autoComplete="off"
           />
           {hostel && (
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${id}-hostel`} className="text-sm font-bold text-ink">
+            <div className="flex flex-col gap-2">
+              <label htmlFor={`${id}-hostel`} className="text-small font-bold text-ink">
                 {hostel.label}
               </label>
               <select
@@ -167,7 +167,7 @@ export function AddPersonForm({ hostels }: { hostels: Hostel[] }): ReactNode {
                   </option>
                 ))}
               </select>
-              <p id={`${id}-hostel-hint`} className="text-sm text-muted">
+              <p id={`${id}-hostel-hint`} className="text-small text-muted">
                 {hostel.hint}
               </p>
             </div>
@@ -183,7 +183,7 @@ export function AddPersonForm({ hostels }: { hostels: Hostel[] }): ReactNode {
           />
           {student && (
             <fieldset className="flex flex-col gap-4">
-              <legend className="mb-1 text-sm text-muted">
+              <legend className="mb-1 text-small text-muted">
                 Parent (optional): their emergency contact. Give both or neither.
               </legend>
               <Field
@@ -211,7 +211,7 @@ export function AddPersonForm({ hostels }: { hostels: Hostel[] }): ReactNode {
             <button
               type="button"
               onClick={() => dialog.current?.close()}
-              className="min-h-12 rounded-control px-5 font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
+              className="min-h-12 rounded-control px-6 font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
             >
               Close
             </button>

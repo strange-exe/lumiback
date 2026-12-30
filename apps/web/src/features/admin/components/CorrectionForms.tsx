@@ -123,7 +123,7 @@ export function CorrectionDialog({
       <button
         type="button"
         onClick={() => dialog.current?.showModal()}
-        className={`inline-flex min-h-10 items-center rounded-control px-3 text-sm font-bold ring-1 ring-line hover:bg-accent-soft ${
+        className={`inline-flex min-h-12 items-center rounded-control px-4 text-small md:min-h-10 font-bold ring-1 ring-line hover:bg-accent-soft ${
           kind === "cancel" ? "text-danger" : "text-accent"
         }`}
       >
@@ -133,14 +133,14 @@ export function CorrectionDialog({
       <dialog
         ref={dialog}
         aria-labelledby={titleId}
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-5 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6"
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-4 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6"
       >
         <form action={action} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <h2 id={titleId} className="font-display text-xl text-ink">
+            <h2 id={titleId} className="font-display text-subtitle text-ink">
               {TITLE[kind]}: {outing.name}
             </h2>
-            <p className="text-sm text-muted">{outingLine(outing, new Date(nowIso))}</p>
+            <p className="text-small text-muted">{outingLine(outing, new Date(nowIso))}</p>
           </div>
           <CorrectionFields outing={outing} kind={kind} nowIso={nowIso} state={state} />
           <FormError message={state.error} />
@@ -151,7 +151,7 @@ export function CorrectionDialog({
             <button
               type="button"
               onClick={() => dialog.current?.close()}
-              className="min-h-12 rounded-control px-5 font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
+              className="min-h-12 rounded-control px-6 font-bold text-accent ring-1 ring-line hover:bg-accent-soft"
             >
               Close
             </button>
@@ -165,11 +165,11 @@ export function CorrectionDialog({
 /** Who and which hostel, as a card heading. */
 function CardHeader({ outing, headingId }: { outing: AdminOuting; headingId: string }): ReactNode {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <h3 id={headingId} className="font-display text-xl text-ink">
+    <div className="flex min-w-0 flex-col gap-1">
+      <h3 id={headingId} className="font-display text-headline text-ink">
         {outing.name}
       </h3>
-      <p className="truncate text-sm text-muted">
+      <p className="truncate text-small text-muted">
         {[outing.roll_no, outing.hostel ?? "No hostel chosen", outing.email]
           .filter(Boolean)
           .join(" · ")}
@@ -178,8 +178,8 @@ function CardHeader({ outing, headingId }: { outing: AdminOuting; headingId: str
   );
 }
 
-const CARD = "flex flex-col gap-4 rounded-sheet border border-line bg-surface p-5 sm:p-6";
-const PAIR = "flex flex-col gap-0.5 sm:contents";
+const CARD = "flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6";
+const PAIR = "flex flex-col gap-1 sm:contents";
 
 /** A student's ask: what happened by their account, and Approve / Decline. */
 export function CorrectionAskCard({
@@ -198,16 +198,16 @@ export function CorrectionAskCard({
     <article aria-labelledby={headingId} className={CARD}>
       <CardHeader outing={outing} headingId={headingId} />
       {/* Label above value on a phone (each pair grouped), side by side from sm up. */}
-      <dl className="flex flex-col gap-3 sm:grid sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-6">
+      <dl className="flex flex-col gap-4 sm:grid sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-6">
         <div className={PAIR}>
-          <dt className="text-sm text-muted">Outing</dt>
-          <dd className="text-sm text-ink">
+          <dt className="text-small text-muted">Outing</dt>
+          <dd className="text-small text-ink">
             {outingLine(outing, now)}
             {via ? ` (${via.toLowerCase()})` : ""}
           </dd>
         </div>
         <div className={PAIR}>
-          <dt className="text-sm text-muted">They say</dt>
+          <dt className="text-small text-muted">They say</dt>
           <dd className="font-bold text-ink">
             {correction.kind === "cancel"
               ? "This trip didn't happen"
@@ -215,15 +215,15 @@ export function CorrectionAskCard({
           </dd>
         </div>
         <div className={PAIR}>
-          <dt className="text-sm text-muted">Why</dt>
+          <dt className="text-small text-muted">Why</dt>
           <dd className="break-words text-ink">{correction.reason}</dd>
         </div>
         <div className={PAIR}>
-          <dt className="text-sm text-muted">Asked</dt>
-          <dd className="text-sm text-ink">{formatWhen(correction.created_at, now)}</dd>
+          <dt className="text-small text-muted">Asked</dt>
+          <dd className="text-small text-ink">{formatWhen(correction.created_at, now)}</dd>
         </div>
       </dl>
-      <form action={action} className="flex flex-col gap-3 border-t border-line pt-4">
+      <form action={action} className="flex flex-col gap-4 border-t border-line pt-4">
         <input type="hidden" name="correction_id" value={correction.id} />
         <Field
           id={`${headingId}-note`}
@@ -261,8 +261,8 @@ export function UnrecordedCard({
   return (
     <article aria-labelledby={headingId} className={CARD}>
       <CardHeader outing={outing} headingId={headingId} />
-      <p className="text-sm text-ink">{outingLine(outing, new Date(nowIso))}</p>
-      <form action={action} className="flex flex-col gap-3 border-t border-line pt-4">
+      <p className="text-small text-ink">{outingLine(outing, new Date(nowIso))}</p>
+      <form action={action} className="flex flex-col gap-4 border-t border-line pt-4">
         <CorrectionFields outing={outing} kind="return_time" nowIso={nowIso} state={state} />
         <FormError message={state.error} />
         <SubmitButton pendingLabel="Saving…" className="self-start">
