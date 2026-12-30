@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 
+import { Card } from "@/components/ui/Card";
 import { describedBy, Field } from "@/components/ui/Field";
 import { acceptContact, inviteContact, removeContact } from "@/features/contacts/actions";
 import { emailError, outgoingName, sections } from "@/features/contacts/model";
@@ -17,11 +18,18 @@ type OnChange = (contacts: Contacts | null) => void;
 const SENT = "Invite saved. If they use Lumiback, they'll see it there.";
 
 const BUTTON_PRIMARY =
-  "min-h-12 rounded-control bg-accent px-5 font-bold text-on-accent hover:brightness-110 disabled:opacity-60";
+  "min-h-12 rounded-control bg-accent px-6 font-bold text-on-accent hover:brightness-110 disabled:opacity-60";
 const BUTTON_QUIET =
   "min-h-12 rounded-control px-4 font-bold text-accent ring-1 ring-line hover:ring-accent/40 disabled:opacity-60";
 const BUTTON_REMOVE =
-  "min-h-12 rounded-control px-3 font-bold text-danger underline-offset-4 hover:underline disabled:opacity-60";
+  "min-h-12 rounded-control px-4 font-bold text-danger underline-offset-4 hover:underline disabled:opacity-60";
+
+/**
+ * Each part of the page is an L1 card on the ambient light (redesign.md section 3): the invite
+ * form, the lists with their Remove buttons (danger words) and errors may not sit on the light
+ * itself (the L0 rule, 2.4).
+ */
+const CARD = "flex flex-col gap-2";
 
 /** Runs one write for a row: its own busy state, and its error next to it. */
 function useWrite(onChange: OnChange): {
@@ -44,7 +52,7 @@ function useWrite(onChange: OnChange): {
 
 function RowError({ error }: { error: string | null }): ReactNode {
   return error ? (
-    <p role="alert" className="text-sm font-bold text-danger">
+    <p role="alert" className="text-small font-bold text-danger">
       {error}
     </p>
   ) : null;
@@ -66,8 +74,8 @@ function InviteForm({ onChange }: { onChange: OnChange }): ReactNode {
   const [sending, startTransition] = useTransition();
 
   return (
-    <section aria-labelledby="invite-heading" className="flex flex-col gap-3">
-      <h2 id="invite-heading" className="font-display text-xl text-ink">
+    <Card as="section" aria-labelledby="invite-heading" className="flex flex-col gap-4">
+      <h2 id="invite-heading" className="font-display text-headline text-ink">
         Invite someone
       </h2>
       <form
@@ -114,15 +122,15 @@ function InviteForm({ onChange }: { onChange: OnChange }): ReactNode {
           </button>
         </div>
         {error ? (
-          <p id="invite-error" role="alert" className="text-sm font-bold text-danger">
+          <p id="invite-error" role="alert" className="text-small font-bold text-danger">
             {error}
           </p>
         ) : null}
-        <p role="status" className="text-sm text-ink empty:hidden">
+        <p role="status" className="text-small text-ink empty:hidden">
           {sent ? SENT : ""}
         </p>
       </form>
-    </section>
+    </Card>
   );
 }
 
@@ -140,9 +148,9 @@ function InviteRow({
 }): ReactNode {
   const { busy, error, run } = useWrite(onChange);
   return (
-    <li className="flex flex-col gap-2 border-t border-line py-3 first:border-t-0">
+    <li className="flex flex-col gap-2 border-t border-line py-2 first:border-t-0 last:pb-0">
       <Who name={name} email={email} />
-      <p className="text-sm text-muted">
+      <p className="text-small text-muted">
         wants to be able to share their location with you.
         <span className="block">Accepting does not share your location with them.</span>
       </p>
@@ -205,10 +213,10 @@ function RemovableRow({
   const remove = (): void => run(() => removeContact(id));
 
   return (
-    <li className="flex flex-col gap-2 border-t border-line py-3 first:border-t-0">
+    <li className="flex flex-col gap-2 border-t border-line py-2 first:border-t-0 last:pb-0">
       {asking && confirm ? (
         <div className="flex flex-col gap-2">
-          <p id={confirmId} className="text-ink">
+          <p id={confirmId} className="text-body text-ink">
             {confirm}
           </p>
           <div className="flex flex-wrap justify-end gap-2">
@@ -219,7 +227,7 @@ function RemovableRow({
               onClick={remove}
               aria-label={`Remove ${name}`}
               aria-describedby={confirmId}
-              className="min-h-12 rounded-control bg-danger px-5 font-bold text-surface hover:brightness-110 disabled:opacity-60"
+              className="min-h-12 rounded-control bg-danger px-6 font-bold text-surface hover:brightness-110 disabled:opacity-60"
             >
               Remove
             </button>
@@ -238,10 +246,10 @@ function RemovableRow({
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <p className="min-w-0 flex-1">
             <Who name={name} email={email} />
-            <span className="block text-sm text-muted">{line}</span>
+            <span className="block text-small text-muted">{line}</span>
           </p>
           <button
             ref={removeButton}
@@ -264,8 +272,8 @@ function LoadFailed(): ReactNode {
   const router = useRouter();
   const [retrying, startRetry] = useTransition();
   return (
-    <section aria-labelledby="load-failed" className="flex flex-col gap-3">
-      <h2 id="load-failed" tabIndex={-1} className="font-display text-xl text-ink">
+    <Card as="section" aria-labelledby="load-failed" className="flex flex-col gap-4">
+      <h2 id="load-failed" tabIndex={-1} className="font-display text-headline text-ink">
         Couldn&apos;t load your share contacts
       </h2>
       <button
@@ -276,7 +284,7 @@ function LoadFailed(): ReactNode {
       >
         Try again
       </button>
-    </section>
+    </Card>
   );
 }
 
@@ -318,13 +326,13 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
       <div className="flex flex-col gap-1">
         <Link
           href="/share"
-          className="flex min-h-11 items-center gap-1 self-start text-sm font-bold text-accent underline-offset-4 hover:underline"
+          className="flex min-h-12 items-center gap-1 self-start text-small font-bold text-accent underline-offset-4 hover:underline"
         >
           <CaretLeft size={16} weight="bold" aria-hidden="true" />
           Share
         </Link>
         <h1 className="font-display text-title text-ink">Share contacts</h1>
-        <p className="mt-1 text-muted">
+        <p className="mt-1 text-body text-muted">
           People you can pick when you share your location. They see it only when you pick them for
           a share, and only until it ends.
         </p>
@@ -338,8 +346,12 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
       ) : (
         <>
           {lists.invites.length > 0 && (
-            <section aria-labelledby="invites-heading" className="flex flex-col gap-2">
-              <h2 id="invites-heading" tabIndex={-1} className="font-display text-xl text-ink">
+            <Card as="section" aria-labelledby="invites-heading" className={CARD}>
+              <h2
+                id="invites-heading"
+                tabIndex={-1}
+                className="font-display text-headline text-ink"
+              >
                 Invites for you
               </h2>
               <ul>
@@ -353,15 +365,17 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
                   />
                 ))}
               </ul>
-            </section>
+            </Card>
           )}
 
-          <section aria-labelledby="mine-heading" className="flex flex-col gap-2">
-            <h2 id="mine-heading" tabIndex={-1} className="font-display text-xl text-ink">
+          <Card as="section" aria-labelledby="mine-heading" className={CARD}>
+            <h2 id="mine-heading" tabIndex={-1} className="font-display text-headline text-ink">
               People you can share with
             </h2>
             {lists.mine.length === 0 ? (
-              <p className="text-muted">Nobody yet. Invite someone with their Lumiback email.</p>
+              <p className="text-body text-muted">
+                Nobody yet. Invite someone with their Lumiback email.
+              </p>
             ) : (
               <ul>
                 {lists.mine.map((c) => {
@@ -389,14 +403,14 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
                 })}
               </ul>
             )}
-          </section>
+          </Card>
 
-          <section aria-labelledby="theirs-heading" className="flex flex-col gap-2">
-            <h2 id="theirs-heading" tabIndex={-1} className="font-display text-xl text-ink">
+          <Card as="section" aria-labelledby="theirs-heading" className={CARD}>
+            <h2 id="theirs-heading" tabIndex={-1} className="font-display text-headline text-ink">
               People who can share with you
             </h2>
             {lists.theirs.length === 0 ? (
-              <p className="text-muted">Nobody has added you yet.</p>
+              <p className="text-body text-muted">Nobody has added you yet.</p>
             ) : (
               <ul>
                 {lists.theirs.map((c) => (
@@ -412,7 +426,7 @@ export function ContactsPanel({ initial }: { initial: Contacts | null }): ReactN
                 ))}
               </ul>
             )}
-          </section>
+          </Card>
         </>
       )}
     </div>

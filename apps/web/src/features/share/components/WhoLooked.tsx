@@ -3,6 +3,7 @@
 import { Eye, ShieldCheck } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { Card } from "@/components/ui/Card";
 import { formatTime } from "@/features/outings/time";
 import type { AccessLogEntry } from "@/lib/types";
 
@@ -56,25 +57,25 @@ export function WhoLooked({ sessionId }: { sessionId: string }): ReactNode {
   if (people.length === 0) return null;
 
   return (
-    <section aria-labelledby="looked-heading">
-      <h2 id="looked-heading" className="font-display text-xl text-ink">
+    <Card as="section" aria-labelledby="looked-heading">
+      <h2 id="looked-heading" className="font-display text-headline text-ink">
         Who looked
       </h2>
       <ul className="mt-2">
         {people.slice(0, 6).map(({ key, entry, count }) => (
           <li
             key={key}
-            className="flex items-start gap-3 border-t border-line py-3 first:border-t-0"
+            className="flex items-start gap-4 border-t border-line py-2 first:border-t-0"
           >
             {entry.kind === "admin" ? (
               <ShieldCheck
                 size={20}
                 weight="duotone"
                 aria-hidden="true"
-                className="mt-0.5 shrink-0 text-danger"
+                className="shrink-0 text-danger"
               />
             ) : (
-              <Eye size={20} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" />
+              <Eye size={20} aria-hidden="true" className="shrink-0 text-muted" />
             )}
             <p className="min-w-0 flex-1">
               <span className="font-bold text-ink">
@@ -82,7 +83,7 @@ export function WhoLooked({ sessionId }: { sessionId: string }): ReactNode {
                   ? `${entry.viewer_name} (guest)`
                   : entry.viewer_name}
               </span>
-              <span className="block text-sm text-muted">
+              <span className="block text-small text-muted">
                 {entry.kind === "admin"
                   ? `Viewed your location at ${formatTime(entry.viewed_at)} because you were late`
                   : `${count === 1 ? "Once" : `${count} times`}, last at ${formatTime(entry.viewed_at)}`}
@@ -91,6 +92,6 @@ export function WhoLooked({ sessionId }: { sessionId: string }): ReactNode {
           </li>
         ))}
       </ul>
-    </section>
+    </Card>
   );
 }
