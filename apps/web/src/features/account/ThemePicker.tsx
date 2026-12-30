@@ -57,7 +57,7 @@ export function ThemePicker({ current }: { current: ThemeName }): ReactNode {
                 <span
                   data-theme={theme.id}
                   aria-hidden="true"
-                  className="flex shrink-0 items-center gap-1 self-start rounded-full bg-page p-1.5 ring-1 ring-line sm:order-first sm:self-auto"
+                  className="flex shrink-0 items-center gap-1 self-start rounded-full bg-page p-2 ring-1 ring-line sm:order-first sm:self-auto"
                 >
                   <span className="size-4 rounded-full bg-accent" />
                   <span className="size-4 rounded-full bg-led" />

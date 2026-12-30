@@ -407,11 +407,11 @@ function TourDialog({
             {text}
           </p>
         </div>
-        <div aria-hidden="true" className="flex gap-1.5">
+        <div aria-hidden="true" className="flex gap-2">
           {plan.steps.map((s, i) => (
             <span
               key={s.id}
-              className={`h-1 rounded-full ${i === index ? "flex-[2]" : "flex-1"} ${
+              className={`h-2 rounded-full ${i === index ? "flex-[2]" : "flex-1"} ${
                 i <= index ? "bg-accent" : "bg-line"
               }`}
             />

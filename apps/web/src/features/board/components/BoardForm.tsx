@@ -45,16 +45,16 @@ const EMPTY: FormState = { error: null };
 const ELLIPSIS = String.fromCodePoint(0x2026);
 
 const INPUT =
-  "min-h-12 rounded-control border border-line bg-page px-4 text-base text-ink focus:border-focus focus:outline-none disabled:opacity-60";
-const LABEL = "text-sm font-bold text-ink";
+  "min-h-12 rounded-control border border-line bg-page px-4 text-body text-ink focus:border-focus focus:outline-none disabled:opacity-60";
+const LABEL = "text-small font-bold text-ink";
 const PRIMARY =
-  "press min-h-12 rounded-control bg-accent px-5 text-base font-bold text-on-accent shadow-[0_2px_0_rgba(0,0,0,0.12)] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60";
+  "press min-h-12 rounded-control bg-accent px-6 text-body font-bold text-on-accent shadow-[0_2px_0_rgba(0,0,0,0.12)] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60";
 const SECONDARY =
-  "press min-h-11 rounded-control bg-surface px-4 text-sm font-bold text-accent ring-1 ring-line hover:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-60";
+  "press min-h-12 rounded-control bg-surface px-4 text-small font-bold text-accent ring-1 ring-line hover:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-60";
 const CLOSE =
-  "min-h-12 rounded-control px-5 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
+  "min-h-12 rounded-control px-6 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
 const DIALOG =
-  "m-auto max-h-[calc(100dvh-2rem)] w-[min(34rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-5 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
+  "m-auto max-h-[calc(100dvh-2rem)] w-[min(34rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-4 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
 
 type Reach =
   { kind: "none" } | { kind: "loading" } | { kind: "error" } | { kind: "ready"; value: BoardReach };
@@ -277,19 +277,19 @@ export function BoardForm({
   return (
     <section
       aria-labelledby={`${id}-heading`}
-      className="flex flex-col gap-5 rounded-sheet border border-line bg-surface p-5 sm:p-6"
+      className="flex flex-col gap-6 rounded-sheet border border-line bg-surface p-4 sm:p-6"
     >
       <div className="flex flex-col gap-1">
-        <h2 id={`${id}-heading`} className="font-display text-xl text-ink">
+        <h2 id={`${id}-heading`} className="font-display text-subtitle text-ink">
           New board post
         </h2>
-        <p className="max-w-[65ch] text-sm text-muted">
+        <p className="max-w-[65ch] text-small text-muted">
           Students see it on their home page, and the app sends a notification. Board posts go to
           every student in the hostel: don&apos;t name students.
         </p>
       </div>
       {readOnly ? (
-        <p className="rounded-control bg-accent-soft px-4 py-3 text-sm font-bold text-ink">
+        <p className="rounded-control bg-accent-soft p-4 text-small font-bold text-ink">
           {readOnly}
         </p>
       ) : null}
@@ -307,10 +307,10 @@ export function BoardForm({
           startTransition(() => act(form));
         }}
       >
-        <fieldset disabled={readOnly !== null} className="flex min-w-0 flex-col gap-5">
+        <fieldset disabled={readOnly !== null} className="flex min-w-0 flex-col gap-6">
           <legend className="sr-only">New board post</legend>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
               <label htmlFor={`${id}-category`} className={LABEL}>
                 About
               </label>
@@ -319,7 +319,7 @@ export function BoardForm({
                 name="category"
                 value={category}
                 onChange={(event) => chooseCategory(event.target.value as BoardCategory)}
-                className={`${INPUT} px-3`}
+                className={`${INPUT} px-4`}
               >
                 {BOARD_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -328,7 +328,7 @@ export function BoardForm({
                 ))}
               </select>
             </div>
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
               <label htmlFor={`${id}-expires`} className={LABEL}>
                 Shows for
               </label>
@@ -341,7 +341,7 @@ export function BoardForm({
                   setExpiresChosen(true);
                 }}
                 aria-describedby={`${id}-expires-hint`}
-                className={`${INPUT} px-3`}
+                className={`${INPUT} px-4`}
               >
                 {EXPIRY_CHOICES.map((days) => (
                   <option key={days} value={days}>
@@ -349,7 +349,7 @@ export function BoardForm({
                   </option>
                 ))}
               </select>
-              <p id={`${id}-expires-hint`} className="text-sm text-muted">
+              <p id={`${id}-expires-hint`} className="text-small text-muted">
                 Timings posts show for 30 days unless you choose, others for a week.
               </p>
             </div>
@@ -357,9 +357,9 @@ export function BoardForm({
 
           {picker ? (
             <fieldset className="flex min-w-0 flex-col gap-1">
-              <legend className={`${LABEL} mb-1.5`}>Who it&apos;s for</legend>
+              <legend className={`${LABEL} mb-2`}>Who it&apos;s for</legend>
               {allHostels ? (
-                <label className="flex min-h-11 cursor-pointer items-center gap-3 font-bold text-ink">
+                <label className="flex min-h-12 cursor-pointer items-center gap-4 font-bold text-ink">
                   <input
                     type="checkbox"
                     name="all_hostels"
@@ -380,7 +380,7 @@ export function BoardForm({
                 {hostels.map((hostel) => (
                   <label
                     key={hostel.id}
-                    className="flex min-h-11 cursor-pointer items-center gap-3 text-ink has-[:disabled]:cursor-not-allowed has-[:disabled]:text-muted"
+                    className="flex min-h-12 cursor-pointer items-center gap-4 text-ink has-[:disabled]:cursor-not-allowed has-[:disabled]:text-muted"
                   >
                     <input
                       type="checkbox"
@@ -397,17 +397,17 @@ export function BoardForm({
               </div>
             </fieldset>
           ) : (
-            <p className="text-sm text-ink">
+            <p className="text-small text-ink">
               <span className="font-bold">For</span> the students in {hostels[0]?.name}
               <input type="hidden" name="hostel_ids" value={hostels[0]?.id ?? ""} />
             </p>
           )}
-          <p aria-live="polite" className="text-sm text-muted" data-state={reach.kind}>
+          <p aria-live="polite" className="text-small text-muted" data-state={reach.kind}>
             {reachLine(reach)}
           </p>
 
           <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-4">
               <button
                 type="button"
                 onClick={() => void loadDraft()}
@@ -416,16 +416,16 @@ export function BoardForm({
               >
                 {drafting ? `Writing the rules out${ELLIPSIS}` : "Use the outing rules"}
               </button>
-              <p className="text-sm text-muted">
+              <p className="text-small text-muted">
                 Writes out the outing hours the chosen hostels follow now.
               </p>
             </div>
-            <p aria-live="polite" className="text-sm font-bold text-ink empty:hidden">
+            <p aria-live="polite" className="text-small font-bold text-ink empty:hidden">
               {draftNote ?? ""}
             </p>
           </div>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <label htmlFor={`${id}-title`} className={LABEL}>
               Title
             </label>
@@ -439,12 +439,12 @@ export function BoardForm({
               aria-describedby={`${id}-title-hint`}
               className={INPUT}
             />
-            <p id={`${id}-title-hint`} className="text-sm text-muted">
+            <p id={`${id}-title-hint`} className="text-small text-muted">
               One line, up to {MAX_TITLE} characters. It is also the notification&apos;s title.
             </p>
           </div>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <label htmlFor={`${id}-body`} className={LABEL}>
               Post
             </label>
@@ -457,9 +457,9 @@ export function BoardForm({
               placeholder="Lunch is served in the B block mess on Sunday while the kitchen is cleaned."
               aria-describedby={`${id}-body-hint ${id}-body-count`}
               aria-invalid={counter.over || undefined}
-              className={`${INPUT} min-h-40 py-3 leading-relaxed`}
+              className={`${INPUT} min-h-[7lh] py-2`}
             />
-            <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
+            <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-small">
               <p id={`${id}-body-hint`} className="text-muted">
                 Plain text. Line breaks show as typed.
               </p>
@@ -477,11 +477,11 @@ export function BoardForm({
 
           <FormError message={problem} />
           <FormError message={confirmOpen ? null : postError} />
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-4">
             <button type="button" onClick={review} className={PRIMARY}>
               Review and post
             </button>
-            <p aria-live="polite" className="text-sm font-bold text-good empty:hidden">
+            <p aria-live="polite" className="text-small font-bold text-good empty:hidden">
               {state.notice ?? ""}
             </p>
           </div>
@@ -498,10 +498,10 @@ export function BoardForm({
             onClose={() => setConfirmOpen(false)}
           >
             <div className="flex flex-col gap-4">
-              <h3 id={`${id}-confirm`} className="font-display text-xl text-ink">
+              <h3 id={`${id}-confirm`} className="font-display text-headline text-ink">
                 Post to the board?
               </h3>
-              <dl className="flex flex-col gap-2 text-sm">
+              <dl className="flex flex-col gap-2 text-small">
                 <div>
                   <dt className="font-bold text-ink">Title</dt>
                   <dd className="break-words text-ink">{title.trim()}</dd>
@@ -518,7 +518,7 @@ export function BoardForm({
               </dl>
               {older.length > 0 ? (
                 <div className="flex flex-col gap-1">
-                  <label className="flex min-h-11 cursor-pointer items-center gap-3 font-bold text-ink">
+                  <label className="flex min-h-12 cursor-pointer items-center gap-4 font-bold text-ink">
                     <input
                       type="checkbox"
                       name="replace_timings"
@@ -529,7 +529,7 @@ export function BoardForm({
                     />
                     {replaceLabel(older.length)}
                   </label>
-                  <p id={`${id}-older`} className="break-words text-sm text-muted">
+                  <p id={`${id}-older`} className="break-words text-small text-muted">
                     Now on the board: {older.map((p) => p.title).join(", ")}
                   </p>
                 </div>
@@ -562,7 +562,7 @@ export function BoardForm({
         onClose={() => setPendingDraft(null)}
       >
         <div className="flex flex-col gap-4">
-          <h3 id={`${id}-replace`} className="font-display text-xl text-ink">
+          <h3 id={`${id}-replace`} className="font-display text-headline text-ink">
             Replace what you wrote?
           </h3>
           <p className="text-ink">

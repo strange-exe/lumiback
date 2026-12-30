@@ -170,7 +170,7 @@ export function ViewAsMenu({
         aria-busy={pending || undefined}
         onClick={() => (expanded ? close(true) : openMenu("checked"))}
         onKeyDown={onButtonKey}
-        className={`press flex min-h-11 items-center gap-1.5 rounded-control px-3 text-sm font-bold ${
+        className={`press flex min-h-12 items-center gap-2 rounded-control px-4 text-small font-bold ${
           BUTTON_TONE[tone]
         } ${pending ? "cursor-progress opacity-75" : ""}`}
       >
@@ -184,7 +184,7 @@ export function ViewAsMenu({
           aria-labelledby={buttonId}
           data-state={closing ? "closing" : "open"}
           onKeyDown={onMenuKey}
-          className="view-as-menu absolute right-0 top-full z-40 mt-2 flex w-56 max-w-[calc(100vw-2rem)] flex-col gap-0.5 rounded-card border border-line bg-raised p-1.5 text-ink shadow-[0_24px_48px_-24px_rgba(0,0,0,0.45)]"
+          className="view-as-menu absolute right-0 top-full z-40 mt-2 flex w-3xs max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-card border border-line bg-raised p-2 text-ink shadow-[0_24px_48px_-24px_rgba(0,0,0,0.45)]"
         >
           {VIEW_CHOICES.map((choice, index) => {
             const isChecked = choice === checked;
@@ -199,7 +199,7 @@ export function ViewAsMenu({
                 aria-checked={isChecked}
                 tabIndex={-1}
                 onClick={() => choose(choice)}
-                className={`flex min-h-11 items-center gap-2 rounded-control px-3 text-left text-sm hover:bg-accent-soft focus:bg-accent-soft ${
+                className={`flex min-h-12 items-center gap-2 rounded-control px-4 text-left text-small hover:bg-accent-soft focus:bg-accent-soft ${
                   isChecked ? "font-bold" : ""
                 }`}
               >

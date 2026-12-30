@@ -13,11 +13,11 @@ const ELLIPSIS = String.fromCodePoint(0x2026);
 
 // The same confirm-then-act dialog as the account page's device list.
 const TRIGGER =
-  "inline-flex min-h-11 items-center rounded-control px-3.5 text-sm font-bold text-danger ring-1 ring-line hover:bg-danger-soft";
+  "inline-flex min-h-12 items-center rounded-control px-4 text-small font-bold text-danger ring-1 ring-line hover:bg-danger-soft";
 const CLOSE =
-  "min-h-12 rounded-control px-5 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
+  "min-h-12 rounded-control px-6 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
 const DIALOG =
-  "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-5 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
+  "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-4 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
 
 /** One row's confirm dialog, with its own action state: an error shows only where it happened. */
 function WithdrawDialog({
@@ -48,7 +48,7 @@ function WithdrawDialog({
       </button>
       <dialog ref={dialog} aria-labelledby={titleId} className={DIALOG}>
         <form action={act} className="flex flex-col gap-4">
-          <h3 id={titleId} className="break-words font-display text-xl text-ink">
+          <h3 id={titleId} className="break-words font-display text-headline text-ink">
             Take down &ldquo;{row.title}&rdquo;?
           </h3>
           <input type="hidden" name="post_id" value={row.id} />
@@ -94,27 +94,27 @@ export function BoardList({
 
   if (rows.length === 0) {
     return (
-      <p className="rounded-sheet border border-dashed border-line px-5 py-8 text-center text-muted">
+      <p className="rounded-sheet border border-dashed border-line px-6 py-8 text-center text-muted">
         Nothing on the board for your hostels yet. Posts show here once they&apos;re sent.
       </p>
     );
   }
   return (
-    <div className="flex flex-col gap-3" data-state="ready">
+    <div className="flex flex-col gap-4" data-state="ready">
       <ul className="flex flex-col divide-y divide-line rounded-sheet border border-line bg-surface">
         {rows.map((row) => (
-          <li key={row.id} className="flex flex-col gap-3 px-5 py-4" data-status={row.status}>
+          <li key={row.id} className="flex flex-col gap-4 p-4 sm:px-6" data-status={row.status}>
             <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
               <h3 className="min-w-0 break-words font-bold text-ink">{row.title}</h3>
-              <p className="shrink-0 rounded-full border border-line px-2.5 py-0.5 text-sm font-bold text-ink">
+              <p className="shrink-0 rounded-full border border-line px-2 py-1 text-small font-bold text-ink">
                 {row.status}
               </p>
             </div>
-            <p className="text-sm text-muted">
+            <p className="text-small text-muted">
               {row.category}, for <span className="text-ink">{row.hostels}</span>
             </p>
             <p className="max-w-[65ch] whitespace-pre-line break-words text-ink">{row.body}</p>
-            <div className="flex flex-col gap-0.5 text-sm text-muted">
+            <div className="flex flex-col gap-1 text-small text-muted">
               <p className="tabular-nums">
                 {row.posted}. {row.until}.
               </p>
@@ -126,12 +126,12 @@ export function BoardList({
                 <WithdrawDialog row={row} onResult={setState} />
               </div>
             ) : row.reason ? (
-              <p className="text-sm text-muted">{row.reason}</p>
+              <p className="text-small text-muted">{row.reason}</p>
             ) : null}
           </li>
         ))}
       </ul>
-      <p aria-live="polite" className="text-sm empty:hidden">
+      <p aria-live="polite" className="text-small empty:hidden">
         {state.error ? (
           <span className="font-bold text-danger">{state.error}</span>
         ) : state.notice ? (

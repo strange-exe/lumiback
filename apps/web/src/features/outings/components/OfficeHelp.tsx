@@ -24,9 +24,9 @@ const EMPTY: FormState = { error: null };
 const NO_HELP_YET: HelpState = { error: null, sent: null };
 
 const DIALOG =
-  "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-5 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
+  "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-4 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
 const CLOSE =
-  "min-h-12 rounded-control px-5 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
+  "min-h-12 rounded-control px-6 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
 
 /** How long to wait for the one location fix before sending without it. */
 const FIX_TIMEOUT_MS = 10_000;
@@ -62,12 +62,12 @@ function CallLink({ phone, who }: { phone: string; who: string | null }): ReactN
   return (
     <a
       href={telHref(phone)}
-      className="press flex min-h-12 items-center gap-3 rounded-control bg-surface px-5 py-2 text-accent ring-1 ring-line hover:ring-accent/40"
+      className="press flex min-h-12 items-center gap-4 rounded-control bg-surface px-6 py-2 text-accent ring-1 ring-line hover:ring-accent/40"
     >
       <Phone aria-hidden="true" weight="bold" className="size-5 shrink-0" />
       <span className="flex min-w-0 flex-col">
         <span className="font-bold">Call the hostel office</span>
-        <span className="truncate text-sm text-muted">
+        <span className="truncate text-small text-muted">
           {who ? `${who}, ` : ""}
           <span className="tabular-nums">{formatPhone(phone)}</span>
         </span>
@@ -81,14 +81,14 @@ function AskForCall(): ReactNode {
   const [state, action] = useActionState(askOfficeToCall, EMPTY);
   return (
     <form action={action} className="flex flex-col gap-2">
-      <p className="text-sm text-muted">
+      <p className="text-small text-muted">
         Your hostel hasn&apos;t added an office number yet. The office can call the number on your
         profile.
       </p>
       <SubmitButton variant="secondary" pendingLabel="Asking…" className="w-full">
         Ask the office to call me
       </SubmitButton>
-      <p aria-live="polite" className="text-sm font-bold text-good empty:hidden">
+      <p aria-live="polite" className="text-small font-bold text-good empty:hidden">
         {state.notice ?? ""}
       </p>
       <FormError message={state.error} />
@@ -142,24 +142,24 @@ export function OfficeHelp({ office }: { office: OfficeContact | null | undefine
   const told = state.sent ? helpTold(state.sent) : null;
 
   return (
-    <section aria-labelledby={`${id}-heading`} className="flex flex-col gap-3">
-      <h2 id={`${id}-heading`} className="font-display text-xl text-ink">
+    <section aria-labelledby={`${id}-heading`} className="flex flex-col gap-4">
+      <h2 id={`${id}-heading`} className="font-display text-subtitle text-ink">
         Hostel office
       </h2>
 
       {state.sent ? (
         <div
           role="status"
-          className="flex flex-col gap-3 rounded-control bg-danger-soft px-4 py-3 text-ink"
+          className="flex flex-col gap-4 rounded-control bg-danger-soft p-4 text-ink"
         >
           <p>
-            <strong className="text-lg">Help is on its way to the hostel office.</strong>
+            <strong className="text-headline">Help is on its way to the hostel office.</strong>
             {told ? ` ${told}` : ""}
           </p>
           {after.kind === "call" ? (
             <CallLink phone={after.phone} who={after.who} />
           ) : (
-            <p className="text-sm">
+            <p className="text-small">
               Your hostel has no office number yet. If you can, call your emergency contact too.
             </p>
           )}
@@ -175,17 +175,17 @@ export function OfficeHelp({ office }: { office: OfficeContact | null | undefine
         type="button"
         onClick={() => dialog.current?.showModal()}
         aria-describedby={`${id}-help-hint`}
-        className="press min-h-12 rounded-control bg-danger px-5 text-base font-bold text-surface hover:brightness-110"
+        className="press min-h-12 rounded-control bg-danger px-6 text-body font-bold text-surface hover:brightness-110"
       >
         Help
       </button>
-      <p id={`${id}-help-hint`} className="text-sm text-muted">
+      <p id={`${id}-help-hint`} className="text-small text-muted">
         If you&apos;re in trouble or feel unsafe. It asks before sending anything.
       </p>
 
       <dialog ref={dialog} aria-labelledby={`${id}-title`} className={DIALOG}>
         <form onSubmit={send} className="flex flex-col gap-4">
-          <h3 id={`${id}-title`} className="font-display text-xl text-ink">
+          <h3 id={`${id}-title`} className="font-display text-headline text-ink">
             Send a help alert?
           </h3>
           <p>
@@ -193,11 +193,11 @@ export function OfficeHelp({ office }: { office: OfficeContact | null | undefine
             are told. One location is sent, not tracking.
           </p>
           <FormError message={state.error} />
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-4">
             <button
               type="submit"
               aria-disabled={busy}
-              className={`press min-h-12 rounded-control bg-danger px-5 text-base font-bold text-surface hover:brightness-110 ${
+              className={`press min-h-12 rounded-control bg-danger px-6 text-body font-bold text-surface hover:brightness-110 ${
                 busy ? "cursor-progress opacity-75" : ""
               }`}
             >

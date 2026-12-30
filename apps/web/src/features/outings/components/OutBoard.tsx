@@ -46,7 +46,7 @@ export function OutBoard({
   const left = (long ? longCountdown : countdown)(Date.parse(dueAt) - now);
   return (
     <LedBoard ticker={ticker}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-board-muted">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-small text-board-muted">
         <span>{left.state === "late" ? "Past your return time" : "Time left"}</span>
         <span>{via}</span>
       </div>
@@ -57,7 +57,7 @@ export function OutBoard({
         state={left.state}
         className="py-1 text-[clamp(4.25rem,22vw,6.5rem)]"
       />
-      <dl className="grid grid-cols-2 gap-4 border-t border-board-line pt-3">
+      <dl className="grid grid-cols-2 gap-4 border-t border-board-line pt-4">
         <BoardFact term="Left" value={leftLabel} />
         <BoardFact term="Back by" value={dueLabel} />
       </dl>

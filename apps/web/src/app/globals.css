@@ -399,9 +399,11 @@
 
   /* The type scale (redesign.md 2.2): Major Third (1.25) from 16 px, rounded to whole px, plus
      small (14), the one off-ratio step. Every line height is a multiple of 4 apart from the
-     fluid hero (39 px at 429 px wide and below, 61 px from 1057 px). Tailwind's own sizes
-     (text-sm, text-xl...) still generate until Phase 2 has moved every file; then
-     `--text-*: initial` goes here. Until then type-scale.test.ts guards the moved files. */
+     fluid hero (39 px at 429 px wide and below, 61 px from 1057 px). Every file is on the
+     steps now, so Tailwind's own sizes (text-sm, text-xl...) are switched off: a stray one
+     makes no CSS, and type-scale.test.ts names it. The accent text colour above is in its
+     own namespace (--text-color-*) and stays. */
+  --text-*: initial;
   --text-caption: 0.8125rem;
   --text-caption--line-height: 1.25rem;
   --text-caption--letter-spacing: 0.01em;
@@ -895,6 +897,17 @@ h1[tabindex="-1"]:focus {
 }
 
 /* ---------- live map (Leaflet) ---------- */
+
+/* A fixed box Leaflet can size its tiles to: 288 px, 320 px from sm. Both sit on the 8-point
+   grid, but past the spacing steps the class checks allow, so the height lives here. */
+.live-map {
+  height: 18rem;
+}
+@media (width >= 40rem) {
+  .live-map {
+    height: 20rem;
+  }
+}
 
 .live-map.leaflet-container {
   font-family: var(--font-body);

@@ -141,7 +141,7 @@ export function LiveMap({ point, fake = null, paused, label }: LiveMapProps): Re
         ref={container}
         role="region"
         aria-label={label}
-        className="live-map h-72 w-full overflow-hidden rounded-sheet border border-line bg-accent-soft sm:h-80"
+        className="live-map w-full overflow-hidden rounded-sheet border border-line bg-accent-soft"
       />
       <figcaption className="sr-only">{label}</figcaption>
     </figure>

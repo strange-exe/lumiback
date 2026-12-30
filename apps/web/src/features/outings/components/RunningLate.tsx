@@ -17,9 +17,9 @@ import type { FormState } from "@/lib/types";
 const EMPTY: FormState = { error: null };
 
 const DIALOG =
-  "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-5 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
+  "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-sheet border border-line bg-surface p-4 text-left text-ink backdrop:bg-[rgba(var(--tint),0.55)] sm:p-6";
 const QUIET =
-  "min-h-12 rounded-control px-5 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
+  "min-h-12 rounded-control px-6 font-bold text-accent ring-1 ring-line hover:bg-accent-soft";
 const CHOICE =
   "flex min-h-12 min-w-20 cursor-pointer items-center justify-center rounded-control border border-line bg-surface px-4 font-bold text-ink tabular-nums has-[:checked]:border-accent has-[:checked]:bg-accent has-[:checked]:text-on-accent has-[:focus-visible]:outline has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus";
 
@@ -78,11 +78,11 @@ export function RunningLate({
         type="button"
         onClick={open}
         aria-describedby={`${id}-hint`}
-        className="press min-h-12 rounded-control bg-surface px-5 font-bold text-accent ring-1 ring-line hover:ring-accent/40"
+        className="press min-h-12 rounded-control bg-surface px-6 font-bold text-accent ring-1 ring-line hover:ring-accent/40"
       >
         Running late?
       </button>
-      <p id={`${id}-hint`} className="text-sm text-muted">
+      <p id={`${id}-hint`} className="text-small text-muted">
         Tell the hostel office you&apos;ll be back a little later. Once per outing.
       </p>
 
@@ -100,11 +100,11 @@ export function RunningLate({
             }}
             className="flex flex-col gap-4"
           >
-            <h3 id={`${id}-title`} className="font-display text-xl text-ink">
+            <h3 id={`${id}-title`} className="font-display text-headline text-ink">
               How much later will you be?
             </h3>
             <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1 text-sm font-bold text-ink">Extra time</legend>
+              <legend className="mb-1 text-small font-bold text-ink">Extra time</legend>
               <div className="flex flex-wrap gap-2">
                 {choices.map((m) => (
                   <label key={m} className={CHOICE}>
@@ -121,8 +121,8 @@ export function RunningLate({
                 ))}
               </div>
             </fieldset>
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${id}-reason`} className="text-sm font-bold text-ink">
+            <div className="flex flex-col gap-2">
+              <label htmlFor={`${id}-reason`} className="text-small font-bold text-ink">
                 Reason (optional)
               </label>
               <input
@@ -133,18 +133,18 @@ export function RunningLate({
                 autoComplete="off"
                 placeholder="Bus is running late"
                 aria-describedby={`${id}-reason-hint`}
-                className="min-h-12 rounded-control border border-line bg-page px-4 text-base text-ink placeholder:text-muted/70 focus:border-focus focus:outline-none"
+                className="min-h-12 rounded-control border border-line bg-page px-4 text-body text-ink placeholder:text-muted/70 focus:border-focus focus:outline-none"
               />
-              <p id={`${id}-reason-hint`} className="text-sm text-muted">
+              <p id={`${id}-reason-hint`} className="text-small text-muted">
                 Only the hostel office sees it. People you share your location with see just the new
                 time.
               </p>
             </div>
             <FormError message={problem} />
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-4">
               <button
                 type="submit"
-                className="press min-h-12 rounded-control bg-accent px-5 font-bold text-on-accent hover:brightness-105"
+                className="press min-h-12 rounded-control bg-accent px-6 font-bold text-on-accent hover:brightness-105"
               >
                 Next
               </button>
@@ -155,17 +155,17 @@ export function RunningLate({
           </form>
         ) : (
           <form action={action} className="flex flex-col gap-4">
-            <h3 id={`${id}-title`} className="font-display text-xl text-ink">
+            <h3 id={`${id}-title`} className="font-display text-headline text-ink">
               Move your due-back time?
             </h3>
             <p>{confirmLine(dueAt, step.minutes)}</p>
             {step.reason ? (
-              <p className="break-words text-sm text-muted">Reason: {step.reason}</p>
+              <p className="break-words text-small text-muted">Reason: {step.reason}</p>
             ) : null}
             <input type="hidden" name="minutes" value={step.minutes} />
             <input type="hidden" name="reason" value={step.reason ?? ""} />
             <FormError message={state === seen ? null : state.error} />
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-4">
               <SubmitButton pendingLabel="Telling the office…">Tell the hostel office</SubmitButton>
               <button type="button" onClick={() => setStep({ kind: "choose" })} className={QUIET}>
                 Back

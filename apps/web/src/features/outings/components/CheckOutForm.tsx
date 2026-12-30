@@ -30,8 +30,8 @@ export function CheckOutForm({ profile }: { profile: Profile | null }): ReactNod
   );
   const contact = profile?.emergency_name?.split(" ")[0] || "your emergency contact";
   return (
-    <form action={action} data-tour="checkout" className="flex flex-col gap-5">
-      <p className="text-sm text-muted">
+    <form action={action} data-tour="checkout" className="flex flex-col gap-6">
+      <p className="text-small text-muted">
         Your return time is set by your hostel&apos;s rules, and it can&apos;t be changed once
         you&apos;re out.
       </p>
@@ -44,16 +44,16 @@ export function CheckOutForm({ profile }: { profile: Profile | null }): ReactNod
         autoComplete="off"
       />
       {profile?.emergency_email ? (
-        <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-control border border-line bg-surface px-4 py-3 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus">
+        <label className="flex min-h-12 cursor-pointer items-start gap-4 rounded-control border border-line bg-surface p-4 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus">
           <input
             type="checkbox"
             name="safe_return"
             aria-describedby="safe-return-hint"
-            className="mt-0.5 size-5 shrink-0 accent-[var(--accent)]"
+            className="size-6 shrink-0 accent-[var(--accent)]"
           />
           <span className="flex flex-col gap-1">
             <span className="font-bold text-ink">Let {contact} follow until I&apos;m back</span>
-            <span id="safe-return-hint" className="text-sm text-muted">
+            <span id="safe-return-hint" className="text-small text-muted">
               We email them a link to your live location while you share it from this tab or the
               app. It stops when you&apos;re back, and they&apos;re told if you&apos;re 30 minutes
               late.
@@ -61,7 +61,7 @@ export function CheckOutForm({ profile }: { profile: Profile | null }): ReactNod
           </span>
         </label>
       ) : profile ? (
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Want someone at home to follow your way back?{" "}
           <Link
             href="/account#outing-details-heading"
