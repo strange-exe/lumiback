@@ -1,7 +1,8 @@
 /**
  * Security headers. Pure (no Next.js imports) so it runs under `node --test`.
  *
- * SECURITY_HEADERS go on every response (next.config.ts). The Content-Security-Policy is not
+ * SECURITY_HEADERS go on every response (next.config.ts, through headerRoutes(), which also
+ * gives the update feed its cache rule). The Content-Security-Policy is not
  * among them: it needs a fresh nonce per request, so proxy.ts builds it with
  * contentSecurityPolicy() and sets it on both the request (Next.js reads the nonce from there and
  * puts it on its own scripts) and the response. Every page already renders per request (the root
@@ -24,6 +25,25 @@ export const SECURITY_HEADERS: { key: string; value: string }[] = [
 
 /** OpenStreetMap's standard tiles (components/map/LiveMap.tsx). */
 const MAP_TILES = "https://tile.openstreetmap.org";
+
+/**
+ * The routes next.config.ts gives headers() (checked before /public files): SECURITY_HEADERS
+ * everywhere, and a short cache for the in-app update feed. The installed app asks for the feed
+ * with no-store, but a CDN in front of the site (Cloudflare, Vercel) could otherwise hold an old
+ * copy and delay a new build, a security fix included. Browsers revalidate every time; a CDN may
+ * keep it 5 minutes at most.
+ */
+export function headerRoutes(): { source: string; headers: { key: string; value: string }[] }[] {
+  return [
+    { source: "/:path*", headers: SECURITY_HEADERS },
+    {
+      source: "/app/android.json",
+      headers: [
+        { key: "Cache-Control", value: "public, max-age=0, s-maxage=300, must-revalidate" },
+      ],
+    },
+  ];
+}
 
 /**
  * The page's policy for one response.

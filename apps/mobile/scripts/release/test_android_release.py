@@ -332,10 +332,28 @@ class Feed(unittest.TestCase):
         with self.assertRaisesRegex(rel.ReleaseError, "older"):
             rel.update_feed(self.feed, self.current_build() - 1, "x", self.apks, "strange-exe/lumiback")
 
+    def test_a_rerun_with_the_same_files_changes_nothing(self):
+        new = self.current_build() + 1
+        rel.update_feed(self.feed, new, "New notes.", self.apks, "strange-exe/lumiback")
+        written = self.feed.read_bytes()
+        rel.update_feed(self.feed, new, "New notes.", self.apks, "strange-exe/lumiback")
+        self.assertEqual(self.feed.read_bytes(), written)
+
+    def test_the_same_build_with_other_files_is_refused(self):
+        # A build number names one set of APKs: phones on that build are never offered it again,
+        # so a second, different set under the same number would reach only some phones.
+        new = self.current_build() + 1
+        rel.update_feed(self.feed, new, "New notes.", self.apks, "strange-exe/lumiback")
+        written = self.feed.read_bytes()
+        (self.apks / "lumiback-arm64-v8a.apk").write_bytes(b"rebuilt")
+        with self.assertRaisesRegex(rel.ReleaseError, f"preview already offers build {new} with other files"):
+            rel.update_feed(self.feed, new, "New notes.", self.apks, "strange-exe/lumiback")
+        self.assertEqual(self.feed.read_bytes(), written)  # left as it was
+
     def test_the_written_file_keeps_the_feeds_formatting(self):
         original = self.feed.read_text()
         before = json.loads(original)
-        rel.update_feed(self.feed, before["production"]["build"], before["production"]["notes"], self.apks, "strange-exe/lumiback")
+        rel.update_feed(self.feed, self.current_build() + 1, before["production"]["notes"], self.apks, "strange-exe/lumiback")
         # Same layout as the hand-written file: 2-space indent, keys in the same order.
         self.assertEqual(list(json.loads(self.feed.read_text())["production"]), list(before["production"]))
         self.assertIn('\n  "preview": {\n    "build": ', self.feed.read_text())
