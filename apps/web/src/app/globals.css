@@ -59,8 +59,8 @@
   --accent-glow: #5fe0cf;
   --clay-shadow: #d8d2c5;
   --tint: 20, 28, 34;
-  --ambient-a: #5fe0cf29;
-  --ambient-b: #c8f1f329;
+  --ambient-a: #5fe0cf52;
+  --ambient-b: #c8f1f399;
   --hero-ambient: #5fe0cf3d;
   --hero-focus: #5fe0cf;
   --hero-hover: #edf3f11f;
@@ -113,8 +113,8 @@
   --accent-glow: #ffb08a;
   --clay-shadow: #c6c6cc;
   --tint: 17, 17, 19;
-  --ambient-a: #ffb08a29;
-  --ambient-b: #fde6db29;
+  --ambient-a: #ffb08a47;
+  --ambient-b: #fde6db99;
   --hero-ambient: #ff6a2b3d;
   --hero-focus: #ff6a2b;
   --hero-hover: #f2f2f31f;
@@ -167,8 +167,8 @@
   --accent-glow: #ca94d6;
   --clay-shadow: #dbd5c9;
   --tint: 27, 27, 37;
-  --ambient-a: #ca94d629;
-  --ambient-b: #dee1ee29;
+  --ambient-a: #ca94d652;
+  --ambient-b: #dee1ee99;
   --hero-ambient: #ca94d63d;
   --hero-focus: #ca94d6;
   --hero-hover: #efeef51f;
@@ -225,8 +225,8 @@
     --accent-glow: #4fe3cf;
     --clay-shadow: #090e10;
     --tint: 0, 0, 0;
-    --ambient-a: #4fe3cf24;
-    --ambient-b: #4fe3cf14;
+    --ambient-a: #4fe3cf33;
+    --ambient-b: #05323ab8;
     --hero-ambient: #4fe3cf3d;
     --hero-focus: #4fe3cf;
     --hero-hover: #e6f1ee1f;
@@ -279,8 +279,8 @@
     --accent-glow: #ff9a6b;
     --clay-shadow: #050506;
     --tint: 0, 0, 0;
-    --ambient-a: #ff9a6b24;
-    --ambient-b: #ff6a2b14;
+    --ambient-a: #ff9a6b33;
+    --ambient-b: #2a140bb8;
     --hero-ambient: #ff6a2b3d;
     --hero-focus: #ff6a2b;
     --hero-hover: #f2f2f31f;
@@ -333,8 +333,8 @@
     --accent-glow: #ca94d6;
     --clay-shadow: #0e0f16;
     --tint: 0, 0, 0;
-    --ambient-a: #ca94d624;
-    --ambient-b: #a9b5ff14;
+    --ambient-a: #ca94d633;
+    --ambient-b: #252a4eb8;
     --hero-ambient: #ca94d63d;
     --hero-focus: #ca94d6;
     --hero-hover: #efeef51f;
@@ -1071,9 +1071,12 @@ body:has(input[data-bulk]:checked) main {
   height: min(100%, 45rem);
   z-index: -1;
   pointer-events: none;
+  /* Wide, soft fields (owner, 2026-12-30: "stronger ambient light"): each fades over its whole
+     ellipse, so the light reads across the page, not as a corner smudge. B ends at the box's
+     bottom edge (40% + 55% < 100%), so it never shows a cut. */
   background:
-    radial-gradient(60% 50% at 15% 0%, var(--ambient-a), transparent 70%),
-    radial-gradient(50% 40% at 90% 30%, var(--ambient-b), transparent 70%);
+    radial-gradient(90% 65% at 15% 0%, var(--ambient-a), transparent),
+    radial-gradient(75% 55% at 95% 40%, var(--ambient-b), transparent);
 }
 
 /* The landing hero: the dark --hero field (in every mode) with two hero-accent fields over a dot

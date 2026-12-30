@@ -57,14 +57,9 @@ function find(selector: string, ...at: string[]): Rule[] {
 test("ambient light is two static fields on the wrapper's ::before, behind content", () => {
   const [base] = find(".ambient::before").filter((r) => r.at.length === 0);
   assert.ok(base, ".ambient::before");
-  assert.match(
-    base.body,
-    /radial-gradient\(60% 50% at 15% 0%, var\(--ambient-a\), transparent 70%\)/,
-  );
-  assert.match(
-    base.body,
-    /radial-gradient\(50% 40% at 90% 30%, var\(--ambient-b\), transparent 70%\)/,
-  );
+  assert.match(base.body, /radial-gradient\(90% 65% at 15% 0%, var\(--ambient-a\), transparent\)/);
+  // Field B fades out at the box's bottom edge or above it (40% + 55%), so it shows no cut.
+  assert.match(base.body, /radial-gradient\(75% 55% at 95% 40%, var\(--ambient-b\), transparent\)/);
   assert.match(base.body, /pointer-events:\s*none/);
   assert.match(base.body, /height:\s*min\(100%, 45rem\)/);
   assert.match(base.body, /position:\s*absolute/, "not fixed: scrolling repaints nothing");
