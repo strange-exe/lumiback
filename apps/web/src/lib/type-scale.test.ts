@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { classTokens, TOUCHED, utility } from "./class-scan.ts";
+import { classTokens, componentFiles, utility } from "./class-scan.ts";
 
 /**
  * The type scale (.claude/specs/redesign.md 2.2, section 6 new test 3): text sizes come from the
  * eight steps (caption, small, body, headline, subtitle, title, display, hero), each with its own
- * line height, so touched files use no Tailwind default size, no arbitrary numeric size and no
+ * line height, so component files use no Tailwind default size, no arbitrary numeric size and no
  * `leading-*` override. LED figures size from `clamp()` and are exempt by shape.
  */
 const STEPS = ["caption", "small", "body", "headline", "subtitle", "title", "display", "hero"];
@@ -70,10 +70,21 @@ test("the checker catches sizes off the scale", () => {
 /** LED figures size from props and are exempt (2.2): the classes handed to a LedFigure. */
 const LED_FIGURES: Record<string, string[]> = {
   "app/(admin)/admin/(register)/page.tsx": ["text-[4.5rem]"],
+  "features/kiosk/KioskScreen.tsx": ["text-[3rem]"],
 };
 
-test("touched files use the type scale only", () => {
-  const failures = TOUCHED.flatMap((file) => {
+test("Tailwind's own sizes are switched off, so only the steps generate", () => {
+  const theme = /@theme inline \{([\s\S]*?)\n\}/.exec(CSS)?.[1] ?? "";
+  const reset = theme.indexOf("--text-*: initial;");
+  assert.ok(reset >= 0, "--text-*: initial; in @theme inline");
+  assert.ok(reset < theme.indexOf("--text-caption:"), "the reset comes before the steps");
+  // The accent text colour shares the prefix but is in Tailwind's --text-color-* namespace, which
+  // the reset leaves alone (text-accent still compiles to var(--link)).
+  assert.ok(theme.includes("--text-color-accent: var(--link);"));
+});
+
+test("every component file uses the type scale only", () => {
+  const failures = componentFiles().flatMap((file) => {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     return classTokens(source).flatMap((token) => {
       if (LED_FIGURES[file]?.includes(token)) return [];
