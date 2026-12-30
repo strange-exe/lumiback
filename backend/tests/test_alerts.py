@@ -1248,6 +1248,84 @@ def test_a_notice_for_a_phone_whose_sign_in_ended_is_emailed(client, db, push, m
     assert [m.subject for m in mail_to(mailer, "anna@geu.ac.in")] == ["notice"]
 
 
+def _no_app(client, db, admin, email: str):
+    """The person's sign-ins have run out, so push has no phone: notices go by email."""
+    uid = user_id(client, admin, email)
+    db.execute(
+        text(
+            "UPDATE refresh_tokens SET expires_at = now() - interval '1 minute' WHERE user_id = :u"
+        ),
+        {"u": uid},
+    )
+    db.commit()
+    return uid
+
+
+def deliver_capped(client, push, mailer, per_day: int) -> outbox.Delivery:
+    state = client.app.state
+    budget = outbox.NoticeBudget(state.limiter, per_day)
+    return client.portal.call(
+        lambda: outbox.deliver(state.sessionmaker, push, mailer, notices=budget)
+    )
+
+
+def test_notice_email_stops_at_its_daily_cap(client, db, push, mailer, admin, anna):
+    """Notices emailed to people without the app share one daily cap, so a flood of them can't
+    use up the provider quota safety email depends on (audit run-25 NV)."""
+    anna_id = _no_app(client, db, admin, "anna@geu.ac.in")
+    queue(client, *[(f"notice {n}", "notice", PUSH_OR_EMAIL, anna_id, False) for n in range(3)])
+    got = deliver_capped(client, push, mailer, per_day=2)
+    assert (got.sent, got.dropped) == (2, 1)
+    assert len(mail_to(mailer, "anna@geu.ac.in")) == 2
+    [over] = db.execute(
+        text("SELECT failed_at, last_error, payload FROM alert_outbox WHERE sent_at IS NULL")
+    ).all()
+    assert over.failed_at is not None and over.last_error == outbox.OVER_NOTICE_BUDGET
+    assert over.payload == {}
+
+
+def test_safety_email_is_never_capped(client, db, push, mailer, admin, anna):
+    anna_id = _no_app(client, db, admin, "anna@geu.ac.in")
+    queue(client, ("notice", "notice", PUSH_OR_EMAIL, anna_id, False))
+    assert deliver_capped(client, push, mailer, per_day=1).sent == 1  # the cap is used up
+    queue(
+        client,
+        ("late", "late_alert", PUSH_OR_EMAIL, anna_id, True),
+        ("contact", "help_contact", OutboxMode.EMAIL, None, False),
+    )
+    got = deliver_capped(client, push, mailer, per_day=1)
+    assert (got.sent, got.dropped) == (2, 0)
+    alerts = [m.subject for m in mailer.outbox if m.idempotency_key]  # not sign-up codes
+    assert sorted(alerts) == ["contact", "late", "notice"]
+
+
+def test_a_failed_notice_email_gives_its_place_back(client, db, push, admin, anna):
+    anna_id = _no_app(client, db, admin, "anna@geu.ac.in")
+    queue(client, ("notice", "notice", PUSH_OR_EMAIL, anna_id, False))
+    flaky = Mailer()
+    flaky.failures = 1
+    assert deliver_capped(client, push, flaky, per_day=1).retrying == 1
+    db.execute(text("UPDATE alert_outbox SET next_attempt_at = now()"))
+    db.commit()
+    assert deliver_capped(client, push, flaky, per_day=1).sent == 1
+
+
+def test_the_sweep_sends_notices_within_the_cap(client, db, push, mailer, admin, anna):
+    anna_id = _no_app(client, db, admin, "anna@geu.ac.in")
+    queue(client, *[(f"notice {n}", "notice", PUSH_OR_EMAIL, anna_id, False) for n in range(2)])
+    state = client.app.state
+    budget = outbox.NoticeBudget(state.limiter, 1)
+    client.portal.call(
+        lambda: sweep(state.sessionmaker, state.hub, push, mailer, "", notices=budget)
+    )
+    assert len(mail_to(mailer, "anna@geu.ac.in")) == 1
+
+
+def test_the_app_caps_notice_email_from_settings(client):
+    budget = client.app.state.notice_budget
+    assert budget.per_day == client.app.state.settings.notice_emails_per_day == 10
+
+
 def test_a_queued_alert_follows_an_email_change(client, db, push, mailer, admin, anna):
     anna_id = user_id(client, admin, "anna@geu.ac.in")
     queue(client, ("late", "late_alert", PUSH_OR_EMAIL, anna_id, True))

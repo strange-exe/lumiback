@@ -67,6 +67,7 @@ from app.models import (
     WardenHostel,
 )
 from app.push import PushMessage, PushOutcome, PushSender, has_app, push_devices
+from app.security.rate_limit import Limit, RateLimited, RateLimiter
 from app.services.staff import EVERY_HOSTEL
 
 logger = logging.getLogger(__name__)
@@ -81,6 +82,7 @@ KEEP_DONE = timedelta(days=7)
 # given-up row failed every try.
 CANCELLED = "cancelled"
 NO_LONGER_ELIGIBLE = "recipient no longer eligible"
+OVER_NOTICE_BUDGET = "notice email budget used up"
 # One pass stops claiming after this, and cuts off a push still waiting then, so a dead push
 # service can't hold the sweep (whose health check goes stale after 90 s); the rest wait for
 # the next pass. An email in progress finishes (its own timeout is 15 s).
@@ -184,6 +186,37 @@ class _Retry(Exception):
 
 class _GiveUp(Exception):
     """The recipient may no longer have this alert: never send it."""
+
+
+class _OverBudget(Exception):
+    """A notice email past NoticeBudget: dropped, not retried (the day's share is spent)."""
+
+
+class NoticeBudget:
+    """How many notices may go by email in any 24 hours, from the whole service together.
+
+    The email provider's daily quota (Resend's free plan: 100) is shared with sign-in email
+    (its own budget, api/auth.py) and safety email: escalations, Help to a contact, and urgent
+    alerts. Those are never counted here, so a flood of notices a student can trigger (share
+    started, contact invites) can't use up what safety email needs (audit run-25 NV). Past the
+    budget a notice email is dropped; anyone with the app still gets its push."""
+
+    SCOPE = "email:notices"
+
+    def __init__(self, limiter: RateLimiter, per_day: int) -> None:
+        self._limiter = limiter
+        self.per_day = per_day
+
+    async def take(self) -> list[int]:
+        try:
+            return await self._limiter.hit_all(
+                [(self.SCOPE, "", Limit(max_hits=self.per_day, window_seconds=86_400))]
+            )
+        except RateLimited:
+            raise _OverBudget from None
+
+    async def give_back(self, hit_ids: list[int]) -> None:
+        await self._limiter.undo(hit_ids)
 
 
 _URGENT = AlertOutbox.payload["push"]["urgent"].as_boolean().is_(True)
@@ -348,21 +381,35 @@ async def _send(
     mailer: Mailer,
     row: _Claimed,
     run: _Pass,
+    notices: NoticeBudget | None = None,
 ) -> None:
-    """Delivers one alert; raises _Retry (or any error) when it should be tried again, and
-    _GiveUp when it must not be sent at all."""
+    """Delivers one alert; raises _Retry (or any error) when it should be tried again, _GiveUp
+    when it must not be sent at all, and _OverBudget when a notice email is past `notices`."""
     to = await _recipient(sessionmaker, row)
-    if row.mode is OutboxMode.EMAIL:
+    if row.mode is OutboxMode.EMAIL:  # safety mail: never counted
         await mailer.send(_email(row, to.email))
         return
     message = PushMessage.from_saved(row.payload["push"])
+
+    async def email_it() -> None:
+        """Urgent alerts are safety mail; any other email is a notice, within `notices`."""
+        if message.urgent or notices is None:
+            await mailer.send(_email(row, to.email))
+            return
+        hits = await notices.take()
+        try:
+            await mailer.send(_email(row, to.email))
+        except Exception:
+            await notices.give_back(hits)  # not sent: its place goes back
+            raise
+
     # A safety message must not wait out the retries while push is down, and an alert on its
     # last try is better emailed than lost.
     fallback = row.mode is OutboxMode.PUSH_OR_EMAIL and (
         message.urgent or row.attempts >= MAX_ATTEMPTS
     )
     if row.mode is OutboxMode.PUSH_OR_EMAIL and not to.has_app:
-        await mailer.send(_email(row, to.email))  # website only (e.g. an iPhone): email
+        await email_it()  # website only (e.g. an iPhone): email
         return
     outcome = None if run.push_down else await _push(sessionmaker, sender, row, message, run)
     if outcome is not None and outcome.accepted:
@@ -370,7 +417,7 @@ async def _send(
     if outcome is None:  # the push service failed, now or earlier in this pass
         if not fallback:
             raise _Retry("push failed")
-        await mailer.send(_email(row, to.email))
+        await email_it()
         return
     # Nothing failed and no phone took it: every phone gone, or muted on all of them.
     if row.mode is OutboxMode.PUSH_OR_EMAIL and message.urgent:
@@ -385,16 +432,17 @@ async def _finish(
     row: _Claimed,
     error: str | None,
     given_up: bool = False,
+    reason: str = NO_LONGER_ELIGIBLE,  # why it was given up
 ) -> str:
     async with sessionmaker() as session:
         if given_up:
             values: dict[str, Any] = {
                 "failed_at": func.now(),
                 "payload": {},
-                "last_error": NO_LONGER_ELIGIBLE,
+                "last_error": reason,
             }
             outcome = "dropped"
-            logger.info("dropped alert %s (%s): %s", row.id, row.kind, NO_LONGER_ELIGIBLE)
+            logger.info("dropped alert %s (%s): %s", row.id, row.kind, reason)
         elif error is None:
             values = {"sent_at": func.now(), "payload": {}, "last_error": None}
             outcome = "sent"
@@ -431,7 +479,9 @@ class Delivery:
     sent: int = 0
     retrying: int = 0
     failed: int = 0
-    dropped: int = 0  # the recipient may no longer have it (turned off, no longer following)
+    # The recipient may no longer have it (turned off, no longer following), or a notice email
+    # was past the day's NoticeBudget.
+    dropped: int = 0
 
 
 async def deliver(
@@ -440,10 +490,13 @@ async def deliver(
     mailer: Mailer | None,
     ids: list[int] | None = None,
     budget: float = BUDGET_SECONDS,
+    *,
+    notices: NoticeBudget | None = None,
 ) -> Delivery:
     """Sends due alerts (only `ids`, when given), one claimed row at a time, until none is
     due or the time budget is spent. Safe to run from several places at once. Without a
-    sender or a mailer (some tests), nothing is sent: the rows wait."""
+    sender or a mailer (some tests), nothing is sent: the rows wait. Notice emails count
+    against `notices` (the app's app.state.notice_budget); without it, they are not capped."""
     if sender is None or mailer is None or ids == []:
         return Delivery()
     counts = {"sent": 0, "retry": 0, "failed": 0, "dropped": 0}
@@ -454,10 +507,13 @@ async def deliver(
             break
         error: str | None = None
         given_up = False
+        reason = NO_LONGER_ELIGIBLE
         try:
-            await _send(sessionmaker, sender, mailer, row, run)
+            await _send(sessionmaker, sender, mailer, row, run, notices)
         except _GiveUp:
             given_up = True
+        except _OverBudget:
+            given_up, reason = True, OVER_NOTICE_BUDGET
         except _Retry as e:
             error = str(e)
         except Exception as e:
@@ -465,7 +521,7 @@ async def deliver(
             # provider's answer.
             error = type(e).__name__
             logger.error("alert %s (%s, %s) failed: %s", row.id, row.kind, row.mode, error)
-        counts[await _finish(sessionmaker, row, error, given_up)] += 1
+        counts[await _finish(sessionmaker, row, error, given_up, reason)] += 1
     return Delivery(counts["sent"], counts["retry"], counts["failed"], counts["dropped"])
 
 
@@ -473,7 +529,7 @@ def _undelivered(since: datetime | None) -> ColumnElement[bool]:
     """Given up after MAX_ATTEMPTS failed tries (not cancelled, not dropped)."""
     given_up = and_(
         AlertOutbox.failed_at.is_not(None),
-        AlertOutbox.last_error.not_in([CANCELLED, NO_LONGER_ELIGIBLE]),
+        AlertOutbox.last_error.not_in([CANCELLED, NO_LONGER_ELIGIBLE, OVER_NOTICE_BUDGET]),
     )
     return given_up if since is None else and_(given_up, AlertOutbox.failed_at >= since)
 

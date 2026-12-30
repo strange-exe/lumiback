@@ -6,6 +6,7 @@ import time
 import pytest
 from sqlalchemy import text
 
+from app.services import outbox
 from tests import test_alerts as base
 from tests.helpers import befriend, register, signup
 from tests.test_alerts import mail_to, rows, sent_to, token
@@ -348,6 +349,24 @@ def test_an_invite_tells_an_invitee_with_the_app_once(client, db, push, mailer):
     assert again.status_code == 202 and again.json()["id"] != invite["id"]
     assert len(sent_to(push, ARJUN_PHONE)) == 1
     assert len(rows(db)) == 1
+
+
+def test_invite_emails_count_against_the_notice_cap(client, db, push, mailer):
+    """Invites are sent right after the request (Outbox.send_now): those emails are notices,
+    within the app's daily notice cap (audit run-25 NV)."""
+    client.app.state.notice_budget = outbox.NoticeBudget(client.app.state.limiter, 1)
+    _, riya = signup(client, "riya@example.com", "Riya Sharma")
+    signup(client, "sam@example.com", "Sam")
+    signup(client, "tom@example.com", "Tom")
+    for email in ("sam@example.com", "tom@example.com"):
+        assert client.post("/contacts", json={"email": email}, headers=riya).status_code == 202
+    emailed = mail_to(mailer, "sam@example.com") + mail_to(mailer, "tom@example.com")
+    assert len(emailed) == 1
+    dropped = db.execute(
+        text("SELECT count(*) FROM alert_outbox WHERE last_error = :e"),
+        {"e": outbox.OVER_NOTICE_BUDGET},
+    ).scalar_one()
+    assert dropped == 1
 
 
 def test_an_invitee_without_the_app_is_emailed(client, push, mailer):

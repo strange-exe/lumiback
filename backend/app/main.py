@@ -53,7 +53,7 @@ from app.push import make_push_sender
 from app.realtime import Hub
 from app.security.breached import make_breach_checker
 from app.security.rate_limit import RateLimiter
-from app.services import error_reports, idempotency, leaving
+from app.services import error_reports, idempotency, leaving, outbox
 
 HEALTH_CACHE_SECONDS = 5.0
 HEALTH_DB_TIMEOUT_SECONDS = 3.0  # the longest /health waits for the database's answer
@@ -108,6 +108,9 @@ def create_app(settings: Settings | None = None, *, start_jobs: bool = True) -> 
         app.state.limiter = RateLimiter(
             app.state.limiter_sessionmaker, settings.code_pepper.get_secret_value()
         )
+        app.state.notice_budget = outbox.NoticeBudget(
+            app.state.limiter, settings.notice_emails_per_day
+        )
         app.state.sweep_health = expiry.SweepHealth() if start_jobs else None
         sweeper = (
             asyncio.create_task(
@@ -122,6 +125,7 @@ def create_app(settings: Settings | None = None, *, start_jobs: bool = True) -> 
                     digest_to=settings.error_digest_email,
                     first_delay=expiry.FIRST_SWEEP_DELAY_SECONDS,
                     leave_grace=timedelta(seconds=settings.tab_leave_grace_seconds),
+                    notices=app.state.notice_budget,
                 )
             )
             if start_jobs

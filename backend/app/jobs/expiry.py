@@ -211,6 +211,7 @@ async def sweep(
     *,
     digest_to: str | None = None,  # ERROR_DIGEST_EMAIL: the daily error digest (none without)
     leave_grace: timedelta = TAB_LEAVE_GRACE,
+    notices: outbox.NoticeBudget | None = None,  # the app's daily cap on notice email
 ) -> SweepResult:
     now = datetime.now(UTC)
     async with sessionmaker() as session:
@@ -390,7 +391,7 @@ async def sweep(
         for email in contacts_told:
             await safe_return.send(mailer, email)
     try:  # this sweep's alerts, and earlier ones waiting for a retry
-        delivered = await outbox.deliver(sessionmaker, push, mailer)
+        delivered = await outbox.deliver(sessionmaker, push, mailer, notices=notices)
     except Exception as e:
         logger.exception("alert delivery failed")  # the rows stay for the next sweep
         await error_reports.record_server(sessionmaker, e, "sweep: alert delivery")
@@ -445,6 +446,7 @@ async def run_forever(
     digest_to: str | None = None,
     first_delay: float = 0.0,
     leave_grace: timedelta = TAB_LEAVE_GRACE,
+    notices: outbox.NoticeBudget | None = None,
 ) -> None:
     if first_delay > 0:
         await asyncio.sleep(first_delay)
@@ -459,6 +461,7 @@ async def run_forever(
                 pepper,
                 digest_to=digest_to,
                 leave_grace=leave_grace,
+                notices=notices,
             )
             if health is not None:
                 health.mark_ok()

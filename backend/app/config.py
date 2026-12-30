@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     # How many of those one IP may use in any 24 hours. Unset: half of auth_emails_per_day. A
     # hostel signing up together on its Wi-Fi is one IP: raise it for a rollout day.
     auth_emails_per_ip_per_day: int | None = Field(default=None, ge=1, le=1_000_000)
+    # How many notices (share started, contact invites and the like, emailed to people without
+    # the app) the outbox may email in any 24 hours, from everyone together. Safety email
+    # (escalations, Help, urgent alerts) is never counted. With the 80 above this keeps 10 of
+    # Resend's free 100 a day for safety email and the digest. Raise it with the plan.
+    notice_emails_per_day: int = Field(default=10, ge=1, le=1_000_000)
     # Where the daily error digest goes (services/error_reports.py). Unset: no digest; the
     # reports are still kept 30 days for the developer's Errors page.
     error_digest_email: str | None = Field(

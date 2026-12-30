@@ -104,13 +104,21 @@ class Outbox:
         self._sessionmaker = request.app.state.sessionmaker
         self._sender = request.app.state.push
         self._mailer = request.app.state.mailer
+        self._notices: outbox.NoticeBudget | None = getattr(
+            request.app.state, "notice_budget", None
+        )
         self._tasks = tasks
         self.web_url: str = request.app.state.settings.web_url
 
     def send_now(self, ids: list[int]) -> None:
         if ids:
             self._tasks.add_task(
-                outbox.deliver, self._sessionmaker, self._sender, self._mailer, ids
+                outbox.deliver,
+                self._sessionmaker,
+                self._sender,
+                self._mailer,
+                ids,
+                notices=self._notices,
             )
 
 
