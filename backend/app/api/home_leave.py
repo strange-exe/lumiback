@@ -464,18 +464,29 @@ async def change_leave_end(
     and the late alert runs from the new time. Audited, and the student is told. The same
     end day again changes nothing. Only saved moves count against LEAVE_END_MOVES: the hit is
     taken before any row is locked (never waiting on the limiter while holding the outing) and
-    given back when nothing is saved (refused, a no-op after all, or a failed commit)."""
+    given back when nothing is saved (refused, a no-op after all, or a failed commit).
+
+    Whether it is a move is only known under the row lock: the end day read here can be stale
+    (another move may commit before the lock). So every request on an existing leave takes a
+    hit. At the limit, a request that reads as the same day again may still run, but only as a
+    no-op: if the locked row shows a move after all, it is refused (audit run-25 NV)."""
     now = datetime.now(UTC)
     hits: list[int] = []
+    limited: RateLimited | None = None
     current = await session.scalar(select(HomeLeave.end_day).where(HomeLeave.id == leave_id))
-    if current is not None and current != body.end_day:  # a move: unknown ids are refused below
+    if current is not None:  # unknown ids are refused below
         try:
             hits = await limiter.hit_all([("leave-end:leave", str(leave_id), LEAVE_END_MOVES)])
         except RateLimited as e:
-            raise too_many(e) from None
+            if current != body.end_day:
+                raise too_many(e) from None
+            limited = e  # reads as a no-op: allowed only if it really is one
     saved = False
     try:
         changed = await _change_end(session, staff_, leave_id, body, now)
+        if changed is not None and limited is not None:
+            await session.rollback()
+            raise too_many(limited) from None
         if changed is not None:
             ids = await _record_end_change(session, staff_, changed, sender.web_url)
             await session.commit()

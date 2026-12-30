@@ -2134,6 +2134,60 @@ def test_end_day_moves_are_limited_per_leave(client, db, on, head, warden, anna)
     assert sent == home_leave_api.LEAVE_END_MOVES.max_hits
 
 
+def _commit_a_move_after_the_pre_read(monkeypatch, db, leave_id: str, day: date) -> None:
+    """Another request's move to `day` commits after this request read the end day but before it
+    locks the row (audit run-25 NV: end-move-limit-decided-on-unlocked-read)."""
+    original = home_leave_api._change_end
+
+    async def racing(session, staff, lid, body, now):
+        db.execute(
+            text("UPDATE home_leaves SET end_day = :d WHERE id = :id"),
+            {"d": day, "id": leave_id},
+        )
+        db.commit()
+        return await original(session, staff, lid, body, now)
+
+    monkeypatch.setattr(home_leave_api, "_change_end", racing)
+
+
+def _end_moves_counted(db) -> int:
+    return db.execute(
+        text("SELECT count(*) FROM rate_limit_hits WHERE scope = 'leave-end:leave'")
+    ).scalar_one()
+
+
+def test_a_move_saved_after_a_stale_read_still_counts(monkeypatch, client, db, on, warden, anna):
+    """The end day read before the row lock can be stale: it looked like the same day again (no
+    hit), but a move committed in between, so this request moves it back. That move is counted."""
+    got = approved(client, warden, anna, start=1, nights=2)
+    first = today() + timedelta(days=1)
+    original_end = first + timedelta(days=2)
+    _commit_a_move_after_the_pre_read(monkeypatch, db, got["id"], first + timedelta(days=3))
+    r = end_day(client, warden, got["id"], original_end)  # looks like a no-op when read
+    assert r.status_code == 200, r.text
+    assert r.json()["end_day"] == original_end.isoformat()  # saved: it moved back
+    assert _end_moves_counted(db) == 1
+
+
+def test_a_stale_no_op_read_cannot_save_a_move_past_the_limit(
+    monkeypatch, client, db, on, warden, anna
+):
+    got = approved(client, warden, anna, start=1, nights=2)
+    first = today() + timedelta(days=1)
+    days = [first + timedelta(days=n) for n in (3, 2)]
+    for n in range(home_leave_api.LEAVE_END_MOVES.max_hits):
+        assert end_day(client, warden, got["id"], days[n % 2]).status_code == 200
+    last = days[(home_leave_api.LEAVE_END_MOVES.max_hits - 1) % 2]
+    racing_day = first + timedelta(days=4)
+    _commit_a_move_after_the_pre_read(monkeypatch, db, got["id"], racing_day)
+    r = end_day(client, warden, got["id"], last)  # the same day again, as read
+    assert r.status_code == 429, r.text
+    assert client.get("/leave", headers=anna).json()["open"]["end_day"] == racing_day.isoformat()
+    moves = [a for a, _ in audit(db) if a == "leave:end-day"]
+    assert len(moves) == home_leave_api.LEAVE_END_MOVES.max_hits  # nothing saved, nothing sent
+    assert _end_moves_counted(db) == home_leave_api.LEAVE_END_MOVES.max_hits
+
+
 def test_end_day_needs_an_approved_open_leave_in_scope(
     client, db, on, gate, head, warden, anna, bina
 ):
