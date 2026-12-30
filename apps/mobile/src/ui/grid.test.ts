@@ -25,6 +25,7 @@ const TOUCHED = [
   "screens/safe-return.tsx",
   "screens/share-panel.tsx",
   "screens/sign-in-hero.tsx",
+  "tour/Tour.tsx",
   "ui/MockNotice.tsx",
   "ui/OutingRow.tsx",
   "ui/backdrop.tsx",
@@ -32,6 +33,7 @@ const TOUCHED = [
   "ui/glass.tsx",
   "ui/kit.tsx",
   "ui/surfaces.ts",
+  "ui/view-as-banner.tsx",
 ];
 
 /** space(n) steps on the grid: 0 to 128 dp. n = 1 (4 dp) is the half step for small gaps. */
