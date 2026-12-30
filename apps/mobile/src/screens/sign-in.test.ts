@@ -78,9 +78,9 @@ let rendered: ReactTestRenderer | undefined;
 async function render(): Promise<ReactTestRenderer> {
   let tree: ReactTestRenderer | undefined;
   await act(async () => {
-    tree = create(createElement(SignIn));
+    // Kept before any await, so afterEach unmounts a render that timed out part way.
+    tree = rendered = create(createElement(SignIn));
   });
-  rendered = tree;
   return tree!;
 }
 

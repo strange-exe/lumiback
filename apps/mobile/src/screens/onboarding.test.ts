@@ -53,9 +53,9 @@ async function render(window: typeof DEFAULT): Promise<ReactTestRenderer> {
   Dimensions.set({ window: size, screen: size });
   let tree: ReactTestRenderer | undefined;
   await act(async () => {
-    tree = create(createElement(Onboarding));
+    // Kept before any await, so afterEach unmounts a render that timed out part way.
+    tree = rendered = create(createElement(Onboarding));
   });
-  rendered = tree;
   return tree!;
 }
 
