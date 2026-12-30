@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.28.1",
+    "date": "2026-12-30",
+    "kind": "feature",
+    "title": "The new look on every screen",
+    "summary": "The soft light and clear panels from Sign in and Today now reach every student screen, in the app and on the website.",
+    "points": [
+      "The soft light behind each screen is brighter and wider, in all six colour themes, light and dark.",
+      "Register, the welcome tour, Today's cards, Follow, History, the hostel board and Profile sit on clear panels over that light.",
+      "Switches show their off state more clearly.",
+      "On the website, the sign-in pages and every student page have the new look, and the Running late and help alerts open as clear sheets.",
+      "Prefer plain backgrounds? Turn on Solid surfaces in Profile, Appearance."
+    ]
+  },
+  {
     "version": "1.28.0",
     "date": "2026-12-29",
     "kind": "feature",
