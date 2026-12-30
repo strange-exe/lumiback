@@ -357,6 +357,12 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           dist="$RUNNER_TEMP/release"
+          # A refused token would otherwise read as "no release yet" below and fail later at the
+          # create, so check it first and say so (an expired or revoked RELEASE_TOKEN gives HTTP 401).
+          if ! out=$(gh api "repos/$GITHUB_REPOSITORY" --jq .full_name 2>&1); then
+            echo "::error::GitHub refused the release token: $out. If RELEASE_TOKEN is set, it may have expired or been revoked: make a new one and set it again."
+            exit 1
+          fi
           # A rerun (say the feed push failed) finds the release made: it only re-checks the files.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "$TAG exists; checking its files match this build"
@@ -374,10 +380,16 @@ jobs:
               [ "$tagged" = "$COMMIT" ] || { echo "::error::Tag $TAG points at $tagged, not the build's commit $COMMIT"; exit 1; }
               gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag \
                 --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" --latest
-            elif ! gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
-                --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" --latest; then
-              echo "::error::GitHub refused to tag $COMMIT (its workflow files differ from main's). Tag it yourself, then run this workflow again with build_id: git tag $TAG $COMMIT && git push origin $TAG"
+            elif ! out=$(gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
+                --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" --latest 2>&1); then
+              echo "::error::GitHub refused to create $TAG at $COMMIT: $out"
+              # Only a 403 can be the workflow-files rule above; other errors keep GitHub's own words.
+              if [[ $out == *"HTTP 403"* ]]; then
+                echo "If the token can't tag a commit whose workflow files differ from main's, tag it yourself, then run this workflow again with build_id: git tag $TAG $COMMIT && git push origin $TAG"
+              fi
               exit 1
+            else
+              printf '%s\n' "$out"
             fi
           fi
           # What phones download must be what was checked.
