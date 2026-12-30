@@ -9,7 +9,7 @@ import { supportMailto } from "@/lib/support";
 import { replayTour } from "@/tour/store";
 import { CURRENT } from "@/updates/changelog";
 import { Row, Screen, Section, T } from "@/ui/kit";
-import { space, useColors } from "@/ui/theme";
+import { fonts, space, useColors } from "@/ui/theme";
 
 const FAQ: { q: string; a: string }[] = [
   {
@@ -71,7 +71,8 @@ export default function Help(): ReactNode {
   const c = useColors();
   const [open, setOpen] = useState<number | null>(0);
   return (
-    <Screen edges={["bottom"]}>
+    // Ambient light at the top; each Section is an L1 pane over it.
+    <Screen edges={["bottom"]} ambient>
       <Section>
         <Row
           leading={<Ionicons name="compass-outline" size={20} color={c.accentText} />}
@@ -93,8 +94,9 @@ export default function Help(): ReactNode {
               android_ripple={{ color: c.line }}
               style={{ paddingHorizontal: space(4), paddingVertical: space(4), gap: space(2) }}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
-                <T tone="label" style={{ flex: 1, fontSize: 16, lineHeight: 22 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: space(4) }}>
+                {/* The body step at 600, as a row's title (was a 16/22 literal). */}
+                <T tone="body" style={{ flex: 1, fontFamily: fonts.semibold }}>
                   {item.q}
                 </T>
                 <Ionicons

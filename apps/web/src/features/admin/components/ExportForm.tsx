@@ -40,17 +40,17 @@ export function ExportForm({
   const today = istToday();
   const latest = exportLatestDay(today, kind);
   const monthStart = `${today.slice(0, 8)}01`;
-  const input = "min-h-12 rounded-control border border-line bg-page px-3 font-normal text-ink";
+  const input = "min-h-12 rounded-control border border-line bg-page px-4 font-normal text-ink";
   return (
     <section
       aria-labelledby="export-heading"
-      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-5 sm:p-6"
+      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6"
     >
       <div className="flex flex-col gap-1">
-        <h2 id="export-heading" className="font-display text-xl text-ink">
+        <h2 id="export-heading" className="font-display text-subtitle text-ink">
           {heading}
         </h2>
-        <p className="text-sm text-muted">{blurb}</p>
+        <p className="text-small text-muted">{blurb}</p>
       </div>
       {/* Fills the dates below (the page again, with them, keeping the hostel chosen above);
           nothing downloads until Download. */}
@@ -67,10 +67,10 @@ export function ExportForm({
         key={`${from ?? ""}/${to ?? ""}`}
         action={action}
         method="get"
-        className="flex flex-wrap items-end gap-3"
+        className="flex flex-wrap items-end gap-4"
       >
         {hostel && <input type="hidden" name="hostel" value={hostel} />}
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+        <label className="flex flex-col gap-2 text-small font-bold text-ink">
           From
           <input
             type="date"
@@ -81,7 +81,7 @@ export function ExportForm({
             className={input}
           />
         </label>
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+        <label className="flex flex-col gap-2 text-small font-bold text-ink">
           To
           <input
             type="date"
@@ -94,7 +94,7 @@ export function ExportForm({
         </label>
         <button
           type="submit"
-          className="press min-h-12 rounded-control bg-ink px-5 font-bold text-page hover:opacity-90"
+          className="press min-h-12 rounded-control bg-ink px-6 font-bold text-page hover:opacity-90"
         >
           Download CSV
         </button>

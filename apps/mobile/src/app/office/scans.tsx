@@ -226,9 +226,10 @@ function ScanRow({ scan }: { scan: OfficeScan }): ReactNode {
   return (
     <View
       accessible
-      style={{ paddingHorizontal: space(4), paddingVertical: space(3), gap: space(1.5) }}
+      // A dense office row: 16 across, 8 down, its lines 4 apart.
+      style={{ paddingHorizontal: space(4), paddingVertical: space(2), gap: space(1) }}
     >
-      <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
+      <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(4) }}>
         <T
           tone="body"
           numberOfLines={1}

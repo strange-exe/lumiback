@@ -29,7 +29,8 @@ export function LiveBar(): ReactNode {
       href="/share"
       className="block bg-accent text-on-accent transition hover:brightness-110 active:brightness-95"
     >
-      <span className="mx-auto flex min-h-11 max-w-xl items-center gap-3 px-5 py-2 text-sm">
+      {/* Opaque accent, not glass: it is a status (redesign.md section 3). */}
+      <span className="mx-auto flex min-h-12 max-w-xl items-center gap-2 px-4 py-2 text-small">
         <span
           aria-hidden="true"
           className={`size-2 shrink-0 rounded-full ${problem || !sendingHere ? "bg-on-accent/50" : "bg-accent"}`}

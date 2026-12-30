@@ -103,7 +103,7 @@ export function TickRow({
         minHeight: 48,
         flexDirection: "row",
         alignItems: "center",
-        gap: space(3),
+        gap: space(4),
         paddingHorizontal: space(4),
         paddingVertical: space(2),
       }}
@@ -113,7 +113,7 @@ export function TickRow({
         size={24}
         color={checked ? c.accent : c.muted}
       />
-      <View style={{ flex: 1, gap: 2 }}>
+      <View style={{ flex: 1, gap: space(1) }}>
         <T>{label}</T>
         {detail ? <T tone="caption">{detail}</T> : null}
       </View>

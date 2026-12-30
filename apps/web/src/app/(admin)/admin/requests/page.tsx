@@ -38,8 +38,8 @@ export default async function RequestsPage({ searchParams }: PageProps): Promise
         </p>
       </div>
 
-      <form method="get" className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+      <form method="get" className="flex flex-wrap items-end gap-4">
+        <label className="flex flex-col gap-2 text-small font-bold text-ink">
           Show another day
           <input
             type="date"
@@ -47,19 +47,19 @@ export default async function RequestsPage({ searchParams }: PageProps): Promise
             max={today}
             defaultValue={day ?? today}
             required
-            className="min-h-11 rounded-control border border-line bg-surface px-3 font-normal text-ink"
+            className="min-h-12 rounded-control border border-line bg-surface px-4 font-normal text-ink"
           />
         </label>
         <button
           type="submit"
-          className="min-h-11 rounded-control bg-ink px-4 text-sm font-bold text-page hover:opacity-90"
+          className="min-h-12 rounded-control bg-ink px-4 text-small font-bold text-page hover:opacity-90"
         >
           Show
         </button>
         {day ? (
           <Link
             href="/admin/requests"
-            className="flex min-h-11 items-center px-2 text-sm font-bold text-accent"
+            className="flex min-h-12 items-center px-2 text-small font-bold text-accent"
           >
             Back to today
           </Link>
@@ -67,7 +67,7 @@ export default async function RequestsPage({ searchParams }: PageProps): Promise
       </form>
 
       {requests.length === 0 ? (
-        <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">
+        <p className="rounded-sheet border border-dashed border-line px-4 py-10 text-center text-muted">
           {dayLabel
             ? `No requests on ${dayLabel}.`
             : "No requests today. They appear here on days that need approval, as students send them."}

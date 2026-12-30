@@ -37,7 +37,7 @@ export default async function ImportStudentsPage(): Promise<ReactNode> {
       <div className="flex flex-col gap-1">
         <Link
           href="/admin/people"
-          className="flex min-h-11 items-center self-start text-sm font-bold text-accent underline-offset-4 hover:underline"
+          className="flex min-h-12 items-center self-start text-small font-bold text-accent underline-offset-4 hover:underline"
         >
           Back to People
         </Link>
@@ -55,12 +55,12 @@ export default async function ImportStudentsPage(): Promise<ReactNode> {
       <StudentImport />
 
       <div className="flex flex-col gap-2">
-        <h2 className="text-base font-bold text-ink">Columns</h2>
-        <p className="max-w-[65ch] text-sm text-muted">
+        <h2 className="font-display text-subtitle text-ink">Columns</h2>
+        <p className="max-w-[65ch] text-small text-muted">
           The first row names the columns, in any order. Other columns (like an index) are ignored.
           Up to 512 KB and 2000 people per file.
         </p>
-        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+        <dl className="grid gap-x-6 gap-y-2 text-small sm:grid-cols-[max-content_minmax(0,1fr)]">
           {COLUMNS.map((c) => (
             <div key={c.name} className="contents">
               <dt className="font-mono font-bold text-ink">{c.name}</dt>

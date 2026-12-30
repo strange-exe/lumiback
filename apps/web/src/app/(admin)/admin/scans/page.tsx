@@ -60,7 +60,7 @@ export default async function ScansPage({ searchParams }: PageProps): Promise<Re
   const filtered = Boolean(gate || hostel || result || q || from || to);
   const today = istToday();
 
-  const select = "min-h-11 rounded-control border border-line bg-surface px-3 text-sm text-ink";
+  const select = "min-h-12 rounded-control border border-line bg-surface px-4 text-small text-ink";
   const input = `${select} font-normal`;
 
   return (
@@ -86,11 +86,11 @@ export default async function ScansPage({ searchParams }: PageProps): Promise<Re
         action="/admin/filter"
         role="search"
         aria-label="Filter scans"
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-4"
       >
         <input type="hidden" name="view" value="scans" />
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-1.5 text-sm font-bold text-ink">
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-2 text-small font-bold text-ink">
             Student name or roll number
             <input
               type="search"
@@ -101,17 +101,17 @@ export default async function ScansPage({ searchParams }: PageProps): Promise<Re
               className={input}
             />
           </label>
-          <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+          <label className="flex flex-col gap-2 text-small font-bold text-ink">
             From
             <input type="date" name="from" defaultValue={from} max={today} className={input} />
           </label>
-          <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+          <label className="flex flex-col gap-2 text-small font-bold text-ink">
             To
             <input type="date" name="to" defaultValue={to} max={today} className={input} />
           </label>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex flex-col gap-2 text-small font-bold text-ink">
             Gate
             <select name="gate" defaultValue={gate ?? ""} className={select}>
               <option value="">All gates</option>
@@ -124,7 +124,7 @@ export default async function ScansPage({ searchParams }: PageProps): Promise<Re
           </label>
           {/* The hostels this person looks after: one hostel's students' scans. */}
           {mine.length > 1 && (
-            <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+            <label className="flex flex-col gap-2 text-small font-bold text-ink">
               Hostel
               <select name="hostel" defaultValue={hostel ?? ""} className={select}>
                 <option value="">All hostels</option>
@@ -136,7 +136,7 @@ export default async function ScansPage({ searchParams }: PageProps): Promise<Re
               </select>
             </label>
           )}
-          <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+          <label className="flex flex-col gap-2 text-small font-bold text-ink">
             Result
             <select name="result" defaultValue={result ?? ""} className={select}>
               <option value="">Any result</option>
@@ -149,26 +149,26 @@ export default async function ScansPage({ searchParams }: PageProps): Promise<Re
           </label>
           <button
             type="submit"
-            className="min-h-11 rounded-control bg-ink px-4 text-sm font-bold text-page hover:opacity-90"
+            className="min-h-12 rounded-control bg-ink px-4 text-small font-bold text-page hover:opacity-90"
           >
             Filter
           </button>
           {filtered && (
             <a
               href={filterHref("scans", {})}
-              className="flex min-h-11 items-center px-2 text-sm font-bold text-link underline-offset-4 hover:underline"
+              className="flex min-h-12 items-center px-2 text-small font-bold text-link underline-offset-4 hover:underline"
             >
               Clear
             </a>
           )}
         </div>
-        {typed && !q && <p className="text-sm text-muted">Type at least 2 letters to search.</p>}
+        {typed && !q && <p className="text-small text-muted">Type at least 2 letters to search.</p>}
       </form>
 
       {backwards ? (
         <FormError message="The end date is before the start date. Choose the dates again." />
       ) : page.items.length === 0 ? (
-        <p className="rounded-sheet border border-dashed border-line px-5 py-10 text-center text-muted">
+        <p className="rounded-sheet border border-dashed border-line px-4 py-10 text-center text-muted">
           {filtered
             ? "No scans match these filters."
             : "No scans yet. They appear here as students tap out and in at a gate."}
@@ -184,7 +184,7 @@ export default async function ScansPage({ searchParams }: PageProps): Promise<Re
       {older && (
         <Link
           href={older}
-          className="flex min-h-11 items-center self-center font-bold text-link underline-offset-4 hover:underline"
+          className="flex min-h-12 items-center self-center font-bold text-link underline-offset-4 hover:underline"
         >
           Older scans
         </Link>

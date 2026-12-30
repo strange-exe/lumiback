@@ -87,7 +87,7 @@ function OutRow({
   const c = useColors();
   const isLate = o.status === "overdue";
   return (
-    <View style={{ padding: space(4), gap: space(1.5) }}>
+    <View style={{ padding: space(4), gap: space(1) }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
         <T style={{ flex: 1, fontFamily: fonts.semibold }} numberOfLines={1}>
           {o.name}
@@ -104,10 +104,11 @@ function OutRow({
           .join(" · ")}
       </T>
       <View
-        style={{ flexDirection: "row", alignItems: "center", gap: space(1.5), flexWrap: "wrap" }}
+        // An icon and its words: the 4 dp half step.
+        style={{ flexDirection: "row", alignItems: "center", gap: space(1), flexWrap: "wrap" }}
       >
         {o.out_via === "gate" ? (
-          <Ionicons name="checkmark-circle" size={14} color={c.good} />
+          <Ionicons name="checkmark-circle" size={16} color={c.good} />
         ) : null}
         <T tone="caption">
           {[
@@ -121,7 +122,7 @@ function OutRow({
         </T>
       </View>
       <LateNote outing={o} />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space(5) }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space(6) }}>
         <Press
           onPress={onRecord}
           accessibilityLabel={`Record ${o.name}'s return`}

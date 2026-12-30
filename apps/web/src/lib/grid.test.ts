@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { classTokens, TOUCHED, utility } from "./class-scan.ts";
+import { classTokens, componentFiles, utility } from "./class-scan.ts";
 
 /**
  * The 8-point grid (.claude/specs/redesign.md 2.1, section 6 new test 2): spacing, size and
@@ -50,8 +50,24 @@ test("the checker catches what the grid forbids, and allows what it allows", () 
   for (const token of [...good, ...more]) assert.equal(offGrid(token), null, token);
 });
 
-test("touched files keep to the 8-point grid", () => {
-  const failures = TOUCHED.flatMap((file) => {
+test("the checks see every component file, the office, kiosk and print pages included", () => {
+  const files = componentFiles();
+  for (const file of [
+    "app/page.tsx",
+    "app/(admin)/admin/layout.tsx",
+    "app/(admin)/admin/people/[id]/page.tsx",
+    "features/kiosk/KioskScreen.tsx",
+    "features/admin/components/PrintStamp.tsx",
+    "components/ui/Field.tsx",
+  ]) {
+    assert.ok(files.includes(file), file);
+  }
+  assert.ok(files.length > 150, `only ${files.length} files found`);
+  assert.ok(files.every((file) => !file.includes("\\") && file.endsWith(".tsx")));
+});
+
+test("every component file keeps to the 8-point grid", () => {
+  const failures = componentFiles().flatMap((file) => {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     return classTokens(source).flatMap((token) => {
       const why = offGrid(token);

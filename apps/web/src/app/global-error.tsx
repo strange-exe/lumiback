@@ -33,24 +33,29 @@ export default function GlobalError({
     <html lang="en-IN" className={fontVariables}>
       <body className="min-h-dvh">
         <title>{`${copy.title} · Lumiback`}</title>
-        <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5">
+        {/* Plain and opaque on purpose (redesign.md section 3): no ambient light or glass, so it
+            still reads if the tokens failed with the layout. */}
+        <div className="mx-auto flex min-h-dvh max-w-md flex-col px-4 sm:px-6">
           <header className="flex h-16 items-center">
-            <Link href="/" className="font-display text-xl text-accent">
+            <Link
+              href="/"
+              className="flex min-h-12 items-center font-display text-headline text-accent"
+            >
               Lumiback
             </Link>
           </header>
           <main
             aria-labelledby="error-heading"
             data-state="error"
-            className="flex flex-1 flex-col justify-center gap-5 pb-10"
+            className="flex flex-1 flex-col justify-center gap-6 pb-12"
           >
             <div className="flex flex-col gap-2">
               <h1 id="error-heading" className="font-display text-title text-ink">
                 {copy.title}
               </h1>
-              <p className="text-muted">{copy.body}</p>
+              <p className="text-body text-muted">{copy.body}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-4">
               <button
                 type="button"
                 onClick={() => retry()}
@@ -60,13 +65,13 @@ export default function GlobalError({
               </button>
               <a
                 href={supportHref(error.digest)}
-                className="flex min-h-12 items-center rounded-control px-3 font-bold text-accent hover:bg-accent-soft"
+                className="flex min-h-12 items-center rounded-control px-4 font-bold text-accent hover:bg-accent-soft"
               >
                 Email us
               </a>
             </div>
             {error.digest ? (
-              <p className="text-sm text-muted">
+              <p className="text-small text-muted">
                 Reference <span className="tabular-nums text-ink">{error.digest}</span>
               </p>
             ) : null}

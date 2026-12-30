@@ -17,7 +17,7 @@ export function MoveForm({ person, hostels }: { person: AdminUser; hostels: Host
   return (
     <form action={action} className="flex flex-col gap-2">
       <input type="hidden" name="user_id" value={person.id} />
-      <label htmlFor={`${id}-hostel`} className="text-sm font-bold text-ink">
+      <label htmlFor={`${id}-hostel`} className="text-small font-bold text-ink">
         Hostel: {person.home_hostel ?? "not chosen"}
       </label>
       <div className="flex flex-wrap items-center gap-2">
@@ -25,7 +25,7 @@ export function MoveForm({ person, hostels }: { person: AdminUser; hostels: Host
           id={`${id}-hostel`}
           name="hostel_id"
           defaultValue=""
-          className="min-h-11 min-w-0 flex-1 rounded-control border border-line bg-page px-3 text-ink focus:border-focus focus:outline-none"
+          className="min-h-12 min-w-0 flex-1 rounded-control border border-line bg-page px-4 text-ink focus:border-focus focus:outline-none"
         >
           <option value="">Move to…</option>
           {others.map((h) => (
@@ -38,7 +38,7 @@ export function MoveForm({ person, hostels }: { person: AdminUser; hostels: Host
           Move
         </SubmitButton>
       </div>
-      <p aria-live="polite" className="text-sm">
+      <p aria-live="polite" className="text-small">
         {state.error ? (
           <span className="font-bold text-danger">{state.error}</span>
         ) : (

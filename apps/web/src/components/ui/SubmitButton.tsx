@@ -58,7 +58,7 @@ export function SubmitButton({
       onClick={(event) => {
         if (pending || blocked) event.preventDefault();
       }}
-      className={`min-h-12 rounded-control px-5 text-base ${STYLES[variant]} ${
+      className={`min-h-12 rounded-control px-6 text-body ${STYLES[variant]} ${
         pending ? "cursor-progress opacity-75" : blocked ? "cursor-not-allowed opacity-75" : ""
       } ${className}`}
     >

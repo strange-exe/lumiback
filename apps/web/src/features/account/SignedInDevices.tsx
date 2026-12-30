@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { Card } from "@/components/ui/Card";
 import { Bone, Loading } from "@/components/ui/Skeleton";
 import { DeviceList, DevicesError } from "@/features/account/DeviceList";
 import { deviceRows } from "@/features/account/devices";
@@ -13,12 +14,12 @@ const HEADING = "devices-heading";
 /** The section's heading and help, the same in every state. */
 function Frame({ children }: { children: ReactNode }): ReactNode {
   return (
-    <section aria-labelledby={HEADING} className="flex flex-col gap-3">
+    <section aria-labelledby={HEADING} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 id={HEADING} tabIndex={-1} className="font-display text-xl text-ink">
+        <h2 id={HEADING} tabIndex={-1} className="font-display text-headline text-ink">
           Signed-in devices
         </h2>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Lost your phone? Sign it out here, then{" "}
           <Link
             href="/account/password"
@@ -39,15 +40,16 @@ export function SignedInDevicesLoading(): ReactNode {
   return (
     <Frame>
       <Loading>
-        <div className="flex flex-col divide-y divide-line rounded-sheet border border-line bg-surface">
+        {/* On the L1 card the list itself sits on. */}
+        <Card className="flex flex-col divide-y divide-line">
           {[0, 1].map((i) => (
-            <div key={i} className="flex flex-col gap-2 px-5 py-4">
-              <Bone className="h-5 w-44 rounded-control" />
-              <Bone className="h-4 w-60 max-w-full rounded-control" />
-              <Bone className="h-4 w-52 max-w-full rounded-control" />
+            <div key={i} className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0">
+              <Bone className="h-6 w-1/2 rounded-control" />
+              <Bone className="h-4 w-2/3 rounded-control" />
+              <Bone className="h-4 w-1/2 rounded-control" />
             </div>
           ))}
-        </div>
+        </Card>
       </Loading>
     </Frame>
   );

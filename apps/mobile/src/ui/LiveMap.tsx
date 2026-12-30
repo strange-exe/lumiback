@@ -134,7 +134,7 @@ export function LiveMap({
     >
       {failed ? (
         <View
-          style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: space(5) }}
+          style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: space(4) }}
         >
           <T tone="small" style={{ textAlign: "center" }}>
             The map couldn&apos;t load. Check your connection.

@@ -245,6 +245,8 @@ test.describe("live sharing", () => {
     await page.getByRole("link", { name: "Today" }).click();
     const bar = page.getByRole("link", { name: /Sharing your location · 0 viewers/ });
     await expect(bar).toBeVisible();
+    // A 48 px target (redesign.md 2.1), opaque accent: it is a status, not glass.
+    expect((await bar.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     await bar.click();
     await expect(page).toHaveURL(/\/share$/);
     await stopSharing(page);

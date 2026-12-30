@@ -254,7 +254,10 @@ export function Heading({
   );
 }
 
-/** A time set large, the period small: the one number a screen is about. */
+/**
+ * A time set large, the period small: the one number a screen is about. Like the LED figures it
+ * sizes from its `size` prop, outside the type scale (spec 2.2), so it has no step to take.
+ */
 export function Clock({
   time,
   period,
@@ -348,7 +351,7 @@ export function Button({
           borderWidth: 1,
           borderColor: border ?? bg,
           backgroundColor: bg,
-          paddingHorizontal: space(5),
+          paddingHorizontal: space(4),
           // Room above and below a label that wraps at a large font size.
           paddingVertical: space(2),
           flexDirection: "row",
@@ -369,8 +372,8 @@ export function Button({
           grows, so no words are lost. */}
       <Text
         style={{
+          ...type.body,
           fontFamily: fonts.semibold,
-          fontSize: 16,
           color: fg,
           textAlign: "center",
           flexShrink: 1,
@@ -411,7 +414,7 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
   const border = error ? c.danger : focused ? c.focus : c.field;
   const thick = focused || Boolean(error);
   return (
-    <View style={{ gap: space(1.5) }}>
+    <View style={{ gap: space(2) }}>
       <T tone="label">{label}</T>
       <View
         style={{
@@ -452,7 +455,8 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
               minHeight: CONTROL - 4,
               paddingVertical: space(2),
               fontFamily: fonts.regular,
-              fontSize: 16,
+              // The body step's size; no line height, which shifts a TextInput's text on Android.
+              fontSize: type.body.fontSize,
               color: c.ink,
             },
             style,
@@ -497,16 +501,18 @@ export const PasswordField = forwardRef<
           onPress={() => setVisible((v) => !v)}
           accessibilityRole="button"
           accessibilityLabel={visible ? "Hide password" : "Show password"}
+          // 48 wide and as tall as the input inside the box's border; the slop makes the touch
+          // area larger than 48 dp both ways.
           hitSlop={8}
           style={{
-            width: 44,
-            height: 44,
+            width: CONTROL,
+            height: CONTROL - 4,
             marginRight: -space(2),
             alignItems: "center",
             justifyContent: "center",
           }}
         >
-          <Ionicons name={visible ? "eye-off-outline" : "eye-outline"} size={22} color={c.muted} />
+          <Ionicons name={visible ? "eye-off-outline" : "eye-outline"} size={24} color={c.muted} />
         </Pressable>
       }
     />
@@ -543,13 +549,14 @@ export function LoadFailed({
     <View
       accessibilityRole="alert"
       style={{
-        gap: space(3),
+        // A card's 16 dp inside and between its parts.
+        gap: space(4),
         backgroundColor: c.surface,
         borderColor: c.line,
         borderWidth: 1,
         borderRadius: radius.card,
         borderCurve: "continuous",
-        padding: space(5),
+        padding: space(4),
       }}
     >
       <Ionicons name="cloud-offline-outline" size={28} color={c.muted} />
@@ -690,9 +697,7 @@ export function Chips<V extends string>({
                   borderColor: border,
                 }}
               >
-                <Text style={{ fontFamily: fonts.semibold, fontSize: 15, color: fg }}>
-                  {option.label}
-                </Text>
+                <Text style={{ ...type.label, color: fg }}>{option.label}</Text>
               </Press>
             </View>
           );
@@ -749,15 +754,7 @@ export function Segmented<V extends string>({
               boxShadow: selected ? "0 1px 2px rgba(11, 12, 16, 0.08)" : undefined,
             }}
           >
-            <Text
-              style={{
-                fontFamily: fonts.semibold,
-                fontSize: 15,
-                color: selected ? c.ink : c.muted,
-              }}
-            >
-              {o.label}
-            </Text>
+            <Text style={{ ...type.label, color: selected ? c.ink : c.muted }}>{o.label}</Text>
           </Pressable>
         );
       })}
@@ -794,13 +791,13 @@ export function StatusChip({ label, tone }: { label: string; tone: ChipTone }): 
         alignSelf: "flex-start",
         backgroundColor: bg,
         borderRadius: radius.pill,
-        paddingHorizontal: space(2.5),
-        paddingVertical: space(0.5),
+        paddingHorizontal: space(2),
+        // The 4 dp half step: a pill's vertical padding (spec 2.1).
+        paddingVertical: space(1),
       }}
     >
-      <Text style={{ fontFamily: fonts.semibold, fontSize: 12, lineHeight: 18, color: fg }}>
-        {label}
-      </Text>
+      {/* The caption step at 600. */}
+      <Text style={{ ...type.eyebrow, color: fg }}>{label}</Text>
     </View>
   );
 }
@@ -882,16 +879,18 @@ export function Row({
   const body = (
     <View
       style={{
-        minHeight: 60,
+        // Material's 56 dp list item; a second line or a large font grows it.
+        minHeight: 56,
         paddingHorizontal: space(4),
-        paddingVertical: space(3),
+        paddingVertical: space(2),
         flexDirection: "row",
         alignItems: "center",
-        gap: space(3),
+        gap: space(4),
       }}
     >
       {leading}
-      <View style={{ flex: 1, gap: 2 }}>
+      {/* A label-and-value stack: the 4 dp half step. */}
+      <View style={{ flex: 1, gap: space(1) }}>
         <T tone="body" style={{ fontFamily: fonts.medium, color: danger ? c.danger : c.ink }}>
           {title}
         </T>
@@ -962,7 +961,7 @@ function Loading({ children }: { children: ReactNode }): ReactNode {
       accessible
       accessibilityLabel="Loading"
       accessibilityLiveRegion="polite"
-      style={{ gap: space(3) }}
+      style={{ gap: space(4) }}
     >
       {children}
     </View>
@@ -985,10 +984,11 @@ export function LoadingRows({
           key={i}
           testID="bone-row"
           style={{
-            minHeight: 76,
+            // A trip row's height: 16 dp padding around a body line and a small line (OutingRow).
+            minHeight: 80,
             flexDirection: "row",
             alignItems: "center",
-            gap: space(3),
+            gap: space(4),
             padding: space(4),
             borderRadius: radius.card,
             borderCurve: "continuous",
@@ -997,10 +997,15 @@ export function LoadingRows({
             backgroundColor: c.surface,
           }}
         >
-          {avatar ? <Bone width={44} height={44} round /> : <Bone width={56} height={14} />}
+          {/* Text bones are a type step's glyph height, not spacing: they take it from theme.ts. */}
+          {avatar ? (
+            <Bone width={48} height={48} round />
+          ) : (
+            <Bone width={56} height={type.small.fontSize} />
+          )}
           <View style={{ flex: 1, gap: space(2) }}>
-            <Bone width="60%" height={14} />
-            <Bone width="40%" height={12} />
+            <Bone width="60%" height={type.body.fontSize} />
+            <Bone width="40%" height={type.small.fontSize} />
           </View>
         </View>
       ))}
@@ -1013,10 +1018,10 @@ export function LoadingCard({ map = false }: { map?: boolean }): ReactNode {
   return (
     <Loading>
       <Card flat>
-        <View style={{ gap: space(3) }}>
-          <Bone width={96} height={14} />
-          <Bone width="70%" height={26} />
-          <Bone width="90%" height={14} />
+        <View style={{ gap: space(2) }}>
+          <Bone width={96} height={type.caption.fontSize} />
+          <Bone width="70%" height={type.subtitle.fontSize} />
+          <Bone width="90%" height={type.small.fontSize} />
         </View>
       </Card>
       {/* The live map's size and corners (ui/LiveMap.tsx). */}

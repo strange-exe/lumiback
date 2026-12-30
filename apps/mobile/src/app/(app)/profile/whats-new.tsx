@@ -10,14 +10,15 @@ import { space, useColors } from "@/ui/theme";
 export default function WhatsNewScreen(): ReactNode {
   const c = useColors();
   return (
-    <Screen edges={["bottom"]}>
+    // Ambient light at the top; release notes are reading, so they stay on the page (L0).
+    <Screen edges={["bottom"]} ambient>
       {CHANGELOG.map((release, i) => (
         <View
           key={release.version}
           style={
             i === 0
               ? undefined
-              : { borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(5) }
+              : { borderTopWidth: 1, borderTopColor: c.line, paddingTop: space(6) }
           }
         >
           <ReleaseNotes release={release} />

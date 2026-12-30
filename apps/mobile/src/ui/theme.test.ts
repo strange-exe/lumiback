@@ -94,33 +94,46 @@ function over(fg: string, bg: string): string {
   return `#${mix(fr, br)}${mix(fgG, bgG)}${mix(fb, bb)}`;
 }
 
-/** Both ambient fields at their peak over a backdrop: field A first, field B over it. */
-const lit = (p: Colors, backdrop: string): string => over(p.ambientB, over(p.ambientA, backdrop));
+/**
+ * A backdrop under the ambient fields at their peak: A alone, B alone, and both (B over A). Each
+ * counts: in dark, field B is a deep tint that, laid over A, hides how far A alone lifts the page.
+ */
+const LIT = {
+  A: (p: Colors, backdrop: string): string => over(p.ambientA, backdrop),
+  B: (p: Colors, backdrop: string): string => over(p.ambientB, backdrop),
+  "A+B": (p: Colors, backdrop: string): string => over(p.ambientB, over(p.ambientA, backdrop)),
+};
 
 const TEXT: Key[] = ["ink", "muted", "link", "accentText", "outText"];
 const STATUS: Key[] = ["good", "warn", "danger"];
 
 /** [what, foreground, its backdrop, minimum] for one palette, per layer (spec section 6, test 1). */
 function layerPairs(p: Colors): [string, string, string, number][] {
-  const L0 = lit(p, p.page);
-  const L1 = over(p.glassPane, lit(p, p.dot));
-  const pairs: [string, string, string, number][] = [
-    // L0, the page with ambient light: only plain text and the focus ring may sit on it.
-    ...TEXT.map((k): [string, string, string, number] => [`${k} on L0`, p[k], L0, 4.5]),
-    ["focus on L0", p.focus, L0, 3],
-    // L1, a pane over the lit dot grid: controls and status words sit here.
-    ...[...TEXT, ...STATUS].map((k): [string, string, string, number] => [
-      `${k} on L1`,
-      p[k],
-      L1,
-      4.5,
-    ]),
-    ["field on L1", p.field, L1, 3],
-    ["focus on L1", p.focus, L1, 3],
+  const pairs: [string, string, string, number][] = Object.entries(LIT).flatMap(
+    ([f, lit]): [string, string, string, number][] => {
+      const L0 = lit(p, p.page);
+      const L1 = over(p.glassPane, lit(p, p.dot));
+      return [
+        // L0, the page with ambient light: only plain text and the focus ring may sit on it.
+        ...TEXT.map((k): [string, string, string, number] => [`${k} on L0 (${f})`, p[k], L0, 4.5]),
+        [`focus on L0 (${f})`, p.focus, L0, 3],
+        // L1, a pane over the lit dot grid: controls and status words sit here.
+        ...[...TEXT, ...STATUS].map((k): [string, string, string, number] => [
+          `${k} on L1 (${f})`,
+          p[k],
+          L1,
+          4.5,
+        ]),
+        [`field on L1 (${f})`, p.field, L1, 3],
+        [`focus on L1 (${f})`, p.focus, L1, 3],
+      ];
+    },
+  );
+  pairs.push(
     // The sign-in band: hero with its ambient light.
     ["onHero on hero ambient", p.onHero, over(p.heroAmbient, p.hero), 4.5],
     ["heroAccent on hero ambient", p.heroAccent, over(p.heroAmbient, p.hero), 3],
-  ];
+  );
   // L2 bars and L3 sheets, over anything: pure black and pure white bound it.
   for (const [name, backdrop] of [
     ["black", "#000000"],
@@ -245,11 +258,13 @@ describe("ambient light and glass tokens", () => {
       const night = dark(key);
       expect({ key, ambientA: p.ambientA }).toEqual({
         key,
-        ambientA: ACCENT_GLOW[key] + (night ? "24" : "29"),
+        // Stronger ambient light (owner, 2026-12-30): 0.32 light (LED light 0.28), 0.20 dark.
+        ambientA: ACCENT_GLOW[key] + (night ? "33" : key === "led/light" ? "47" : "52"),
       });
       expect({ key, ambientB: p.ambientB }).toEqual({
         key,
-        ambientB: night ? `${p.led}14` : `${p.outSoft}29`,
+        // outSoft at 0.60 light, 0.72 dark (a deep tint in dark).
+        ambientB: `${p.outSoft}${night ? "b8" : "99"}`,
       });
       expect({ key, heroAmbient: p.heroAmbient }).toEqual({
         key,
@@ -283,12 +298,16 @@ describe("ambient light and glass tokens", () => {
     ]);
   });
 
-  it("keep dark mode dark outdoors: ambient alpha at most 0.14 at night", () => {
-    // 0.14 as a byte is 0x24 (36 / 255 = 0.141): the nearest byte, so it's the ceiling.
+  it("keep dark mode dark outdoors: the lit page no brighter than Phase 1's brightest", () => {
+    // Phase 1 capped the alpha at 0.14; its brightest lit page was Gate night with both fields
+    // overlapping, relative luminance 0.0354. Stronger light (2026-12-30) uses a deep field B at
+    // a higher alpha, so the cap is now on what the eye gets: luminance, under each field alone
+    // and both together.
     for (const [key, p] of Object.entries(palettes)) {
       if (!dark(key)) continue;
-      expect(rgba(p.ambientA)[3]).toBeLessThanOrEqual(0x24 / 255);
-      expect(rgba(p.ambientB)[3]).toBeLessThanOrEqual(0x24 / 255);
+      for (const lit of Object.values(LIT)) {
+        expect({ key, bright: lum(lit(p, p.page)) <= 0.035 }).toEqual({ key, bright: true });
+      }
     }
   });
 

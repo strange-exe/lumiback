@@ -15,7 +15,7 @@ export function LedBoard({
   className?: string;
 }): ReactNode {
   return (
-    <div className={`led-board flex flex-col gap-3 p-5 sm:p-6 ${className}`}>
+    <div className={`led-board flex flex-col gap-4 p-4 sm:p-6 ${className}`}>
       {children}
       {ticker ? (
         // Two copies in one track: it loops seamlessly, and the text is in view from the start.
@@ -33,8 +33,8 @@ export function LedBoard({
 /** A label and its value on the board, in body type ("Back by" / "9:30 PM"). */
 export function BoardFact({ term, value }: { term: string; value: ReactNode }): ReactNode {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <dt className="text-sm text-board-muted">{term}</dt>
+    <div className="flex min-w-0 flex-col gap-1">
+      <dt className="text-small text-board-muted">{term}</dt>
       <dd className="truncate font-medium tabular-nums text-on-board">{value}</dd>
     </div>
   );

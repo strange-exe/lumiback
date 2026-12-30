@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { AmbientRegion } from "@/components/ui/AmbientRegion";
 import { SignOutButton } from "@/features/auth/components/SignOutButton";
 import { ViewAsBanner } from "@/features/developer/components/ViewAsBanner";
 import { StudentNavLink } from "@/features/nav/components/StudentNavLink";
@@ -26,15 +25,23 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
 
   return (
     <>
-      {viewingAs ? <ViewAsBanner role={viewingAs} /> : null}
-      <AmbientRegion>
-        <div className="mx-auto flex min-h-dvh max-w-xl flex-col px-5">
+      {viewingAs ? <ViewAsBanner role={viewingAs} glass /> : null}
+      {/* Ambient light behind every student page (redesign.md section 3); headings and muted
+          lines sit on it, forms and good, warn or danger text on a Card (the L0 rule, 2.4). */}
+      <div className="ambient">
+        <div className="mx-auto flex min-h-dvh max-w-xl flex-col px-4 sm:px-6">
           {/* Wraps: a staff account's fourth link (its office) doesn't fit beside the name at 320 px. */}
-          <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-4">
-            <Link href="/home" className="font-display text-xl text-accent">
+          <header className="flex flex-wrap items-center justify-between gap-x-4 py-2">
+            <Link
+              href="/home"
+              className="flex min-h-12 items-center font-display text-headline text-accent"
+            >
               Lumiback
             </Link>
-            <nav aria-label="Main" className="flex flex-wrap items-center text-sm">
+            <nav
+              aria-label="Main"
+              className="-mr-2 flex flex-wrap items-center text-small sm:-mr-4"
+            >
               {[
                 ...NAV,
                 ...(user.role !== "student"
@@ -45,7 +52,7 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
                   key={item.href}
                   href={item.href}
                   tour={item.tour}
-                  className="flex min-h-11 items-center rounded-control px-3 font-bold text-ink hover:bg-accent-soft"
+                  className="flex min-h-12 items-center rounded-control px-2 font-bold text-ink hover:bg-accent-soft sm:px-4"
                 >
                   {item.label}
                 </StudentNavLink>
@@ -53,9 +60,9 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
             </nav>
           </header>
           <main className="flex-1 pb-12 pt-2">{children}</main>
-          <footer className="flex flex-col gap-1 border-t border-line py-4 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
+          <footer className="flex flex-col gap-1 border-t border-line py-4 text-small text-muted sm:flex-row sm:items-center sm:justify-between">
             <span className="min-w-0 truncate">Signed in as {user.name}</span>
-            <div className="-mx-3 flex items-center">
+            <div className="-mx-4 flex flex-wrap items-center">
               {[
                 { href: "/account", label: "Account", tour: "nav-account" },
                 { href: "/privacy", label: "Privacy" },
@@ -64,16 +71,16 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
                   key={item.href}
                   href={item.href}
                   tour={item.tour}
-                  className="flex min-h-11 items-center rounded-control px-3 font-bold text-accent hover:bg-accent-soft"
+                  className="flex min-h-12 items-center rounded-control px-4 font-bold text-accent hover:bg-accent-soft"
                 >
                   {item.label}
                 </StudentNavLink>
               ))}
-              <SignOutButton className="min-h-11 rounded-control px-3 font-bold text-accent hover:bg-accent-soft" />
+              <SignOutButton className="min-h-12 rounded-control px-4 font-bold text-accent hover:bg-accent-soft" />
             </div>
           </footer>
         </div>
-      </AmbientRegion>
+      </div>
       {/* The student tour; the hostel office has its own in /admin (and none while viewing as). */}
       <Tour
         userId={user.id}

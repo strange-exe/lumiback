@@ -39,32 +39,32 @@ export function EscalationCard({
   return (
     <article
       aria-labelledby={`escalation-${e.id}`}
-      className={`flex flex-col gap-5 rounded-sheet border bg-surface p-5 sm:p-6 ${
+      className={`flex flex-col gap-6 rounded-sheet border bg-surface p-4 sm:p-6 ${
         open ? "border-danger/50" : "border-line"
       }`}
     >
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 id={`escalation-${e.id}`} className="font-display text-xl text-ink">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id={`escalation-${e.id}`} className="font-display text-subtitle text-ink">
             {e.name}
           </h2>
-          <p className="truncate text-sm text-muted">
+          <p className="truncate text-small text-muted">
             {[e.roll_no, e.hostel ?? "No hostel chosen", e.email].filter(Boolean).join(" · ")}
           </p>
         </div>
-        <span className="flex flex-wrap gap-1.5">
+        <span className="flex flex-wrap gap-2">
           {e.home_leave ? (
-            <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-sm font-bold text-accent">
+            <span className="rounded-full bg-accent-soft px-2 py-1 text-small font-bold text-accent">
               Home leave
             </span>
           ) : null}
           {open && e.handed_over_at ? (
-            <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-sm font-bold text-accent">
+            <span className="rounded-full bg-accent-soft px-2 py-1 text-small font-bold text-accent">
               With the head warden
             </span>
           ) : null}
           <span
-            className={`rounded-full px-2.5 py-0.5 text-sm font-bold ${
+            className={`rounded-full px-2 py-1 text-small font-bold ${
               e.returned_at ? "bg-good-soft text-good" : "bg-danger-soft text-danger"
             }`}
           >
@@ -75,7 +75,7 @@ export function EscalationCard({
         </span>
       </header>
 
-      <p className="text-sm text-muted">
+      <p className="text-small text-muted">
         Left {formatWhen(e.left_at)}
         {e.destination ? ` for ${e.destination}` : ""}
         {e.purpose ? ` (${e.purpose})` : ""} · due back {formatWhen(e.expected_return_at)}
@@ -87,7 +87,7 @@ export function EscalationCard({
         )}
       </p>
 
-      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
+      <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-3">
         <Contact label="Student" phone={e.phone} />
         <Contact
           label={`Emergency contact${e.emergency_relation ? ` (${e.emergency_relation})` : ""}`}
@@ -104,12 +104,12 @@ export function EscalationCard({
       {open && e.returned_at ? (
         <p
           role="status"
-          className="flex items-center gap-2 rounded-control bg-good-soft px-4 py-3 text-ink"
+          className="flex items-center gap-2 rounded-control bg-good-soft p-4 text-ink"
         >
           <CheckCircle aria-hidden="true" weight="fill" className="size-5 shrink-0 text-good" />
           <span>
-            <strong className="text-lg">Back at {formatWhen(e.returned_at)}</strong>. Mark this as
-            handled once you&apos;ve checked in with them.
+            <strong className="text-headline">Back at {formatWhen(e.returned_at)}</strong>. Mark
+            this as handled once you&apos;ve checked in with them.
           </span>
         </p>
       ) : null}
@@ -119,14 +119,14 @@ export function EscalationCard({
       {open ? <Claim escalation={e} role={role} /> : null}
 
       {calls.length > 0 || open ? (
-        <section aria-labelledby={`calls-${e.id}`} className="flex flex-col gap-3">
+        <section aria-labelledby={`calls-${e.id}`} className="flex flex-col gap-4">
           <h3 id={`calls-${e.id}`} className="font-bold text-ink">
             Calls
           </h3>
           {calls.length > 0 ? (
-            <ol className="flex flex-col divide-y divide-line border-y border-line text-sm">
+            <ol className="flex flex-col divide-y divide-line border-y border-line text-small">
               {calls.map((call, index) => (
-                <li key={`${call.at}-${index}`} className="flex flex-col gap-0.5 py-2">
+                <li key={`${call.at}-${index}`} className="flex flex-col gap-1 py-2">
                   <p className="text-ink">
                     <strong>{OUTCOME_LABELS[call.outcome]}</strong>
                     <span className="text-muted">
@@ -139,16 +139,16 @@ export function EscalationCard({
               ))}
             </ol>
           ) : (
-            <p className="text-sm text-muted">No calls logged yet.</p>
+            <p className="text-small text-muted">No calls logged yet.</p>
           )}
           {open ? <LogCall escalationId={e.id} /> : null}
         </section>
       ) : null}
 
       {open ? (
-        <form action={action} className="flex flex-col gap-3 border-t border-line pt-4">
+        <form action={action} className="flex flex-col gap-4 border-t border-line pt-4">
           <input type="hidden" name="escalation_id" value={e.id} />
-          <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+          <label className="flex flex-col gap-2 text-small font-bold text-ink">
             What happened
             <input
               name="note"
@@ -158,15 +158,15 @@ export function EscalationCard({
               className="min-h-12 rounded-control border border-line bg-page px-4 font-normal text-ink focus:border-focus focus:outline-none"
             />
           </label>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-4">
             <SubmitButton pendingLabel="Saving…">Mark as handled</SubmitButton>
-            <p role="alert" className="text-sm font-bold text-danger">
+            <p role="alert" className="text-small font-bold text-danger">
               {state.error ?? ""}
             </p>
           </div>
         </form>
       ) : (
-        <p className="border-t border-line pt-3 text-sm text-muted">
+        <p className="border-t border-line pt-4 text-small text-muted">
           Handled by {e.resolved_by ?? "an admin"}
           {e.resolved_at ? `, ${formatWhen(e.resolved_at)}` : ""}
           {e.note ? `: “${e.note}”` : ""}
@@ -193,9 +193,9 @@ function Claim({ escalation: e, role }: { escalation: Escalation; role: Role }):
   );
   const realerts = e.realerts ?? 0;
   return (
-    <form action={action} className="flex flex-col gap-3 border-t border-line pt-4">
+    <form action={action} className="flex flex-col gap-4 border-t border-line pt-4">
       <input type="hidden" name="escalation_id" value={e.id} />
-      <p className="text-sm text-ink">
+      <p className="text-small text-ink">
         {claimedBy ? (
           <>
             <strong>Claimed by {e.claimed_by_me ? "you" : claimedBy}</strong>
@@ -208,7 +208,7 @@ function Claim({ escalation: e, role }: { escalation: Escalation; role: Role }):
           ? ` The office was alerted again ${realerts === 1 ? "once" : `${realerts} times`}.`
           : ""}
       </p>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-4">
         {claimedBy ? null : (
           <SubmitButton name="intent" value="claim" pendingLabel="Saving…">
             I&apos;m on it
@@ -219,7 +219,7 @@ function Claim({ escalation: e, role }: { escalation: Escalation; role: Role }):
             Give back
           </SubmitButton>
         ) : null}
-        <p aria-live="polite" className="text-sm empty:hidden">
+        <p aria-live="polite" className="text-small empty:hidden">
           {state.error ? (
             <span className="font-bold text-danger">{state.error}</span>
           ) : state.notice ? (
@@ -236,17 +236,17 @@ function LogCall({ escalationId }: { escalationId: string }): ReactNode {
   const [state, action] = useActionState(logEscalationCall, EMPTY);
   const id = useId();
   const input =
-    "min-h-12 rounded-control border border-line bg-page px-3 text-ink focus:border-focus focus:outline-none";
+    "min-h-12 rounded-control border border-line bg-page px-4 text-ink focus:border-focus focus:outline-none";
   return (
     <form
       action={action}
       aria-label="Log a call"
-      className="flex flex-col gap-3 rounded-control border border-line p-4"
+      className="flex flex-col gap-4 rounded-control border border-line p-4"
     >
       <input type="hidden" name="escalation_id" value={escalationId} />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <label htmlFor={`${id}-outcome`} className="text-sm font-bold text-ink">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-2">
+          <label htmlFor={`${id}-outcome`} className="text-small font-bold text-ink">
             How the call went
           </label>
           <select
@@ -266,8 +266,8 @@ function LogCall({ escalationId }: { escalationId: string }): ReactNode {
             ))}
           </select>
         </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <label htmlFor={`${id}-note`} className="text-sm font-bold text-ink">
+        <div className="flex min-w-0 flex-col gap-2">
+          <label htmlFor={`${id}-note`} className="text-small font-bold text-ink">
             Note (optional)
           </label>
           <input
@@ -280,11 +280,11 @@ function LogCall({ escalationId }: { escalationId: string }): ReactNode {
           />
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-4">
         <SubmitButton variant="secondary" pendingLabel="Saving…">
           Log call
         </SubmitButton>
-        <p aria-live="polite" className="text-sm text-good empty:hidden">
+        <p aria-live="polite" className="text-small text-good empty:hidden">
           {state.notice ?? ""}
         </p>
       </div>
@@ -297,7 +297,7 @@ function LastSeen({ escalation: e }: { escalation: Escalation }): ReactNode {
   const seen = e.last_seen;
   if (!seen) {
     return (
-      <p className="rounded-control bg-accent-soft px-4 py-3 text-sm text-ink">
+      <p className="rounded-control bg-accent-soft p-4 text-small text-ink">
         No known position: they aren&apos;t sharing their location and haven&apos;t scanned at a
         gate. Lumiback doesn&apos;t track students.
       </p>
@@ -305,8 +305,8 @@ function LastSeen({ escalation: e }: { escalation: Escalation }): ReactNode {
   }
   if (seen.kind === "gate") {
     return (
-      <p className="flex gap-2 rounded-control bg-accent-soft px-4 py-3 text-sm text-ink">
-        <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" />
+      <p className="flex gap-2 rounded-control bg-accent-soft p-4 text-small text-ink">
+        <MapPin aria-hidden="true" className="h-lh w-4 shrink-0 text-accent" />
         <span>
           Last seen at <strong>{seen.gate}</strong>, {formatWhen(seen.at)} (gate scan).
         </span>
@@ -316,8 +316,8 @@ function LastSeen({ escalation: e }: { escalation: Escalation }): ReactNode {
   if (seen.lat === null || seen.lng === null) {
     // Sharing, but the phone only ever sent a faked (mock) location: nothing real to show.
     return (
-      <p className="flex gap-2 rounded-control bg-danger-soft px-4 py-3 text-sm font-bold text-ink">
-        <Warning aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />
+      <p className="flex gap-2 rounded-control bg-danger-soft p-4 text-small font-bold text-ink">
+        <Warning aria-hidden="true" className="h-lh w-4 shrink-0 text-danger" />
         <span>
           Sharing, but only a faked location
           {seen.mock_since ? ` (since ${formatWhen(seen.mock_since)})` : ""}. There is no real
@@ -327,9 +327,9 @@ function LastSeen({ escalation: e }: { escalation: Escalation }): ReactNode {
     );
   }
   return (
-    <div className="flex flex-col gap-2 rounded-control bg-accent-soft px-4 py-3 text-sm text-ink">
+    <div className="flex flex-col gap-2 rounded-control bg-accent-soft p-4 text-small text-ink">
       <p className="flex gap-2">
-        <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" />
+        <MapPin aria-hidden="true" className="h-lh w-4 shrink-0 text-accent" />
         <span>
           Sharing live: last real position {formatWhen(seen.at)}, accurate to about{" "}
           {Math.round(seen.accuracy_m ?? 0)} m.{" "}
@@ -345,7 +345,7 @@ function LastSeen({ escalation: e }: { escalation: Escalation }): ReactNode {
       </p>
       {seen.mock_since ? (
         <p className="flex gap-2 font-bold text-danger">
-          <Warning aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <Warning aria-hidden="true" className="h-lh w-4 shrink-0" />
           <span>
             Their phone has reported a faked location since {formatWhen(seen.mock_since)}.
           </span>

@@ -10,12 +10,12 @@ export default function SettingsLoading(): ReactNode {
         <TitleBones lines={2} />
         <div className="flex flex-col gap-4">
           {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="flex flex-col gap-1.5">
-              <Bone className="h-4 w-40 rounded-control" />
+            <div key={i} className="flex flex-col gap-2">
+              <Bone className="h-4 w-32 rounded-control" />
               <Bone className="h-12 w-full rounded-control" />
             </div>
           ))}
-          <Bone className="h-12 w-36 rounded-control" />
+          <Bone className="h-12 w-32 rounded-control" />
         </div>
       </div>
     </Loading>

@@ -5,7 +5,7 @@ import { View } from "react-native";
 import { api, ApiError } from "@/lib/api";
 import { cooldownText, useResendCooldown } from "@/lib/resend-cooldown";
 import { firstParam } from "@/lib/route-param";
-import { Button, Field, FormError, Notice, Screen, T } from "@/ui/kit";
+import { Button, Card, Field, FormError, Notice, Screen, T } from "@/ui/kit";
 import { space } from "@/ui/theme";
 
 function message(e: unknown): string {
@@ -60,7 +60,7 @@ export default function ForgotPassword(): ReactNode {
 
   if (!sent) {
     return (
-      <Screen>
+      <Screen ambient>
         <View style={{ gap: space(2) }}>
           <T tone="title" accessibilityRole="header">
             Reset your password
@@ -70,7 +70,8 @@ export default function ForgotPassword(): ReactNode {
             to choose a new password.
           </T>
         </View>
-        <View style={{ gap: space(4) }}>
+        {/* The form sits on a pane, never straight on the page's light (spec 2.4). */}
+        <Card>
           <Field
             label="University email"
             value={email}
@@ -90,13 +91,13 @@ export default function ForgotPassword(): ReactNode {
             onPress={() => void sendLink()}
           />
           <Button label="Back to sign in" variant="quiet" onPress={() => router.back()} />
-        </View>
+        </Card>
       </Screen>
     );
   }
 
   return (
-    <Screen>
+    <Screen ambient>
       <View style={{ gap: space(2) }} accessibilityLiveRegion="polite">
         <T tone="title" accessibilityRole="header">
           Check your email
@@ -112,7 +113,8 @@ export default function ForgotPassword(): ReactNode {
         <T>3. Then come back and sign in with your new password.</T>
       </View>
       <View accessibilityLiveRegion="polite">{notice ? <Notice>{notice}</Notice> : null}</View>
-      <View style={{ gap: space(4) }}>
+      {/* The buttons and any error sit on a pane; the steps above are plain text on the light. */}
+      <Card>
         <FormError message={error} />
         <Button label="Back to sign in" onPress={() => router.back()} />
         <Button
@@ -128,7 +130,7 @@ export default function ForgotPassword(): ReactNode {
             {cooldownText(cooldown.wait)}
           </T>
         ) : null}
-      </View>
+      </Card>
     </Screen>
   );
 }

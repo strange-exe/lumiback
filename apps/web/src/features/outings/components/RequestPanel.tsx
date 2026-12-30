@@ -40,7 +40,7 @@ export function RequestPanel({
   }
   if (live?.status === "approved") {
     return (
-      <p role="status" className="rounded-control bg-good-soft px-4 py-3 text-ink">
+      <p role="status" className="rounded-control bg-good-soft p-4 text-ink">
         <strong className="text-good">
           {live.again ? "Another outing approved." : "Approved."}
         </strong>{" "}
@@ -63,7 +63,7 @@ export function RequestPanel({
 function Pending({ request }: { request: OutingRequest }): ReactNode {
   const [state, action] = useActionState(cancelRequest, INITIAL);
   return (
-    <div role="status" className="flex flex-col gap-2 rounded-control bg-accent-soft px-4 py-3">
+    <div role="status" className="flex flex-col gap-2 rounded-control bg-accent-soft p-4">
       <p className="text-ink">
         <strong className="text-accent">
           {request.again ? "Another outing: waiting for approval." : "Waiting for approval."}
@@ -73,7 +73,7 @@ function Pending({ request }: { request: OutingRequest }): ReactNode {
       </p>
       <form action={action}>
         <input type="hidden" name="request_id" value={request.id} />
-        <SubmitButton variant="quiet" pendingLabel="Cancelling…" className="min-h-11 text-sm">
+        <SubmitButton variant="quiet" pendingLabel="Cancelling…" className="min-h-12 text-small">
           Cancel request
         </SubmitButton>
       </form>
@@ -107,19 +107,19 @@ function RequestForm({
     <form
       action={action}
       aria-labelledby="request-heading"
-      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-5"
+      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6"
     >
       <div className="flex flex-col gap-1">
-        <h2 id="request-heading" className="font-display text-xl text-ink">
+        <h2 id="request-heading" className="font-display text-subtitle text-ink">
           {again ? "Want to go out again?" : "Ask for today's outing"}
         </h2>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           {again
             ? "You've used today's approval. Ask the hostel office for another outing; once they approve it you can tap out at the gate or check out here."
             : `${rules.label} outings need the hostel office's OK. Send this today; once it's approved you can tap out at the gate or check out here.`}
         </p>
         {declined?.status === "declined" ? (
-          <p className="text-sm font-bold text-danger">
+          <p className="text-small font-bold text-danger">
             Your earlier request was declined{declined.note ? `: ${sentence(declined.note)}` : "."}{" "}
             You can ask again.
           </p>
@@ -135,14 +135,14 @@ function RequestForm({
         defaultValue={value("purpose", "")}
       />
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-bold text-ink">
+        <legend className="mb-1 text-small font-bold text-ink">
           Shorter than the limit? (optional)
         </legend>
         <div className="flex flex-wrap gap-2">
           {lengths.map((l, i) => (
             <label
               key={l.label}
-              className="flex min-h-11 cursor-pointer items-center rounded-control border border-line bg-surface px-4 text-sm font-bold text-ink has-[:checked]:border-accent has-[:checked]:bg-accent has-[:checked]:text-on-accent has-[:focus-visible]:outline has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
+              className="flex min-h-12 cursor-pointer items-center rounded-control border border-line bg-surface px-4 text-small font-bold text-ink has-[:checked]:border-accent has-[:checked]:bg-accent has-[:checked]:text-on-accent has-[:focus-visible]:outline has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
             >
               <input
                 type="radio"

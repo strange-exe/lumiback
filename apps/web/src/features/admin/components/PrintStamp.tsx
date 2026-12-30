@@ -20,5 +20,5 @@ export function PrintStamp({ name }: { name: string }): ReactNode {
   }, []);
   // Nothing until the print dialog opens: no clock in the server's HTML to mismatch.
   if (at === null) return null;
-  return <p className="hidden pb-4 text-sm text-ink print:block">{printStamp(name, at)}</p>;
+  return <p className="hidden pb-4 text-small text-ink print:block">{printStamp(name, at)}</p>;
 }

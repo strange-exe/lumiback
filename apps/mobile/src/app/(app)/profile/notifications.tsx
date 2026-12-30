@@ -86,7 +86,8 @@ export default function NotificationSettings(): ReactNode {
   };
 
   return (
-    <Screen edges={["bottom"]}>
+    // Ambient light at the top; the switches sit in a Section, an L1 pane (spec 2.4).
+    <Screen edges={["bottom"]} ambient>
       {/* Off for the whole app, or only the Safety alerts channel (Android's settings). */}
       <NotificationProblemCard
         staff={staff}
@@ -109,7 +110,7 @@ export default function NotificationSettings(): ReactNode {
                 <Switch
                   value={prefs[t.key]}
                   onValueChange={(v) => toggle(t.key, v)}
-                  trackColor={{ true: c.accent, false: c.line }}
+                  trackColor={{ true: c.accent, false: c.field }}
                   thumbColor={c.surface}
                 />
               }

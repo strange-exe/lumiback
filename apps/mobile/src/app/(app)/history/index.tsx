@@ -12,8 +12,9 @@ import { useNow } from "@/lib/use-now";
 import { CorrectionSheet } from "@/screens/correction-sheet";
 import { DotBackground } from "@/ui/backdrop";
 import { Illustration } from "@/ui/illustration";
-import { Button, FormError, Heading, LoadFailed, LoadingRows, T } from "@/ui/kit";
+import { Button, Card, ErrorPane, Heading, LoadFailed, LoadingRows, T } from "@/ui/kit";
 import { OutingRow } from "@/ui/OutingRow";
+import { OnAmbient } from "@/ui/surfaces";
 import { layout, space, useColors, useDockClearance } from "@/ui/theme";
 
 interface FirstPage {
@@ -87,91 +88,103 @@ export default function History(): ReactNode {
 
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: c.page }}>
-      <DotBackground />
-      <SectionList
-        sections={sections}
-        keyExtractor={(o) => o.id}
-        stickySectionHeadersEnabled={false}
-        contentContainerStyle={{
-          padding: layout.gutter,
-          paddingBottom: clearance,
-          flexGrow: 1,
-        }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => void reload()}
-            tintColor={c.accent}
-          />
-        }
-        ListHeaderComponent={
-          <View style={{ gap: space(5), paddingBottom: space(2) }}>
-            <Heading eyebrow="History" title="Your outings" />
-            {/* The totals as one line (a departures board has no stat tiles). */}
-            {summary && summary.total > 0 ? (
-              <T tone="muted" style={{ fontVariant: ["tabular-nums"], marginTop: -space(3) }}>
-                {summary.total} {summary.total === 1 ? "outing" : "outings"},{" "}
-                <T tone="muted" style={{ color: summary.returned_late > 0 ? c.danger : c.muted }}>
-                  {summary.returned_late} late
-                </T>
-                {onTime ? `, ${onTime} back on time` : ""}
-              </T>
-            ) : null}
-            {data ? <FormError message={error} /> : null}
-          </View>
-        }
-        renderSectionHeader={({ section }) => (
-          <T tone="label" style={{ color: c.muted, paddingTop: space(5), paddingBottom: space(2) }}>
-            {section.title}
-          </T>
-        )}
-        renderItem={({ item, index, section }) => (
-          <OutingRow
-            outing={item}
-            first={index === 0}
-            last={index === section.data.length - 1}
-            onFix={canAsk(item, now) ? () => setFixing(item) : undefined}
-          />
-        )}
-        ListEmptyComponent={
-          loading ? (
-            <View style={{ paddingTop: space(5) }}>
-              <LoadingRows count={3} />
-            </View>
-          ) : !data ? (
-            // A failed first load is not "no outings": say so and offer a retry.
-            <LoadFailed
-              title="Couldn't load your outings"
-              message={error}
-              after="Your trips appear here once it loads."
-              busy={refreshing}
-              onRetry={reload}
+      {/* Ambient light behind History, as on Today: each day's trips are one L1 card over it. */}
+      <DotBackground ambient />
+      <OnAmbient.Provider value>
+        <SectionList
+          sections={sections}
+          keyExtractor={(o) => o.id}
+          stickySectionHeadersEnabled={false}
+          contentContainerStyle={{
+            padding: layout.gutter,
+            paddingBottom: clearance,
+            flexGrow: 1,
+          }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void reload()}
+              tintColor={c.accent}
             />
-          ) : (
-            <View style={{ alignItems: "center", gap: space(3), paddingTop: space(6) }}>
-              <Illustration name="lantern-unlit" size={180} />
-              <T tone="headline">No outings yet</T>
-              <T tone="muted" style={{ textAlign: "center", maxWidth: 280 }}>
-                Your trips appear here once you tap out at the gate or log a trip from Today.
-              </T>
+          }
+          ListHeaderComponent={
+            <View style={{ gap: space(4), paddingBottom: space(2) }}>
+              <Heading eyebrow="History" title="Your outings" />
+              {/* The totals as one line (a departures board has no stat tiles), on a flat pane:
+                the late count is red, and red words never sit on the light (spec 2.4). */}
+              {summary && summary.total > 0 ? (
+                <Card flat>
+                  <T tone="muted" style={{ fontVariant: ["tabular-nums"] }}>
+                    {summary.total} {summary.total === 1 ? "outing" : "outings"},{" "}
+                    <T
+                      tone="muted"
+                      style={{ color: summary.returned_late > 0 ? c.danger : c.muted }}
+                    >
+                      {summary.returned_late} late
+                    </T>
+                    {onTime ? `, ${onTime} back on time` : ""}
+                  </T>
+                </Card>
+              ) : null}
+              {data ? <ErrorPane message={error} /> : null}
             </View>
-          )
-        }
-        ListFooterComponent={
-          next ? (
-            <View style={{ paddingTop: space(5), gap: space(2) }}>
-              <FormError message={moreError} />
-              <Button
-                label="Show older outings"
-                variant="secondary"
-                busy={moreBusy}
-                busyLabel="Loading…"
-                onPress={() => void loadMore()}
+          }
+          renderSectionHeader={({ section }) => (
+            <T
+              tone="label"
+              style={{ color: c.muted, paddingTop: space(6), paddingBottom: space(2) }}
+            >
+              {section.title}
+            </T>
+          )}
+          renderItem={({ item, index, section }) => (
+            <OutingRow
+              outing={item}
+              first={index === 0}
+              last={index === section.data.length - 1}
+              onFix={canAsk(item, now) ? () => setFixing(item) : undefined}
+            />
+          )}
+          ListEmptyComponent={
+            loading ? (
+              <View style={{ paddingTop: space(6) }}>
+                <LoadingRows count={3} />
+              </View>
+            ) : !data ? (
+              // A failed first load is not "no outings": say so and offer a retry.
+              <LoadFailed
+                title="Couldn't load your outings"
+                message={error}
+                after="Your trips appear here once it loads."
+                busy={refreshing}
+                onRetry={reload}
               />
-            </View>
-          ) : null
-        }
-      />
+            ) : (
+              <View style={{ alignItems: "center", gap: space(2), paddingTop: space(6) }}>
+                <Illustration name="lantern-unlit" size={180} />
+                <T tone="headline">No outings yet</T>
+                <T tone="muted" style={{ textAlign: "center", maxWidth: 280 }}>
+                  Your trips appear here once you tap out at the gate or log a trip from Today.
+                </T>
+              </View>
+            )
+          }
+          ListFooterComponent={
+            next ? (
+              <View style={{ paddingTop: space(6), gap: space(2) }}>
+                <ErrorPane message={moreError} />
+                <Button
+                  label="Show older outings"
+                  variant="secondary"
+                  busy={moreBusy}
+                  busyLabel="Loading…"
+                  onPress={() => void loadMore()}
+                />
+              </View>
+            ) : null
+          }
+        />
+      </OnAmbient.Provider>
       {fixing ? (
         <CorrectionSheet
           key={fixing.id}

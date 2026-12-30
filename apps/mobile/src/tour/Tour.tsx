@@ -10,7 +10,7 @@ import { CURRENT } from "@/updates/changelog";
 import { haptic } from "@/ui/haptics";
 import { Button } from "@/ui/kit";
 import { useReducedMotion } from "@/ui/motion";
-import { fonts, radius, space, type, useColors, useGlow } from "@/ui/theme";
+import { radius, space, type, useColors, useGlow } from "@/ui/theme";
 
 import { planTour, stepText, type TourPlan } from "./steps";
 import { measureTarget, placeCard, ringLook, useReplays, type Rect } from "./store";
@@ -268,34 +268,37 @@ function TourOverlay({
             transform: [
               { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) },
             ],
+            // The tip card is opaque (spec 2.5, section 3): it sits over the dim layer and the
+            // lit control, never glass. Its dim layer and hole are unchanged.
             backgroundColor: c.surface,
             borderRadius: radius.card,
             borderCurve: "continuous",
             borderWidth: 1,
             borderColor: c.line,
-            padding: space(5),
-            gap: space(3),
+            // A card's 16 (was 20): Skip, Back and Next still share one row on a 320 dp phone.
+            padding: space(4),
+            gap: space(4),
             boxShadow: c.shadow,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
-            <Text
-              style={[type.caption, { color: c.accentText, fontFamily: fonts.semibold, flex: 1 }]}
-            >
-              {plan.kind === "new" ? `New in ${CURRENT.version}` : "Quick tour"}
+          <View style={{ gap: space(2) }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
+              <Text style={[type.eyebrow, { color: c.accentText, flex: 1 }]}>
+                {plan.kind === "new" ? `New in ${CURRENT.version}` : "Quick tour"}
+              </Text>
+              <Text style={[type.caption, { color: c.muted, fontVariant: ["tabular-nums"] }]}>
+                {index + 1} of {plan.steps.length}
+              </Text>
+            </View>
+            <Text style={[type.headline, { color: c.ink }]} accessibilityRole="header">
+              {step.title}
             </Text>
-            <Text style={[type.caption, { color: c.muted, fontVariant: ["tabular-nums"] }]}>
-              {index + 1} of {plan.steps.length}
-            </Text>
+            <Text style={[type.body, { color: c.muted }]}>{text}</Text>
           </View>
-          <Text style={[type.headline, { color: c.ink }]} accessibilityRole="header">
-            {step.title}
-          </Text>
-          <Text style={[type.body, { color: c.muted }]}>{text}</Text>
           <View
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            style={{ flexDirection: "row", gap: space(1.5) }}
+            style={{ flexDirection: "row", gap: space(2) }}
           >
             {plan.steps.map((s, i) => (
               <View
@@ -315,17 +318,9 @@ function TourOverlay({
               variant="quiet"
               accessibilityLabel={last ? "Close the tour" : "Skip the tour"}
               onPress={onSkip}
-              style={{ paddingHorizontal: space(3) }}
             />
             <View style={{ flex: 1 }} />
-            {index > 0 ? (
-              <Button
-                label="Back"
-                variant="secondary"
-                onPress={onBack}
-                style={{ paddingHorizontal: space(4) }}
-              />
-            ) : null}
+            {index > 0 ? <Button label="Back" variant="secondary" onPress={onBack} /> : null}
             <Button
               label={last ? "Done" : "Next"}
               onPress={onNext}

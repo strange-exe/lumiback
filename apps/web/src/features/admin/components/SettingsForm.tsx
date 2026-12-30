@@ -17,7 +17,7 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
   return (
     <form
       action={action}
-      className="flex flex-col gap-5 rounded-sheet border border-line bg-surface p-5 sm:p-6"
+      className="flex flex-col gap-6 rounded-sheet border border-line bg-surface p-4 sm:p-6"
     >
       <Field
         label="Keep campus records for (days)"
@@ -29,9 +29,9 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
         defaultValue={state.fields?.retention ?? String(current.scan_retention_days)}
         hint="Gate scans, outing requests, handled late escalations, and records of who viewed a shared location are deleted automatically after this. Open escalations stay until handled. Trips in the register are kept until the student deletes their account."
       />
-      <fieldset className="flex flex-col gap-4 border-t border-line pt-5">
+      <fieldset className="flex flex-col gap-4 border-t border-line pt-6">
         <legend className="float-left mb-1 w-full font-bold text-ink">Kiosk quiet hours</legend>
-        <label className="clear-left flex min-h-11 cursor-pointer items-center gap-3 text-ink">
+        <label className="clear-left flex min-h-12 cursor-pointer items-center gap-4 text-ink">
           <input
             type="checkbox"
             name="quiet"
@@ -47,7 +47,7 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
         {/* The explanation shows with the times, so the closed section stays short and Save
             stays in a phone's first screen. */}
         <div hidden={!quiet} className="grid gap-4 sm:grid-cols-2">
-          <p id="quiet-hint" className="text-sm text-muted sm:col-span-2">
+          <p id="quiet-hint" className="text-small text-muted sm:col-span-2">
             During these hours gate tablets show when they open instead of a code, so nobody scans
             at a gate. Students tap in or out from the app or website instead, under the usual
             outing rules. Times are IST and can run past midnight.
@@ -73,12 +73,12 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
       {/* Only when the API answers it: an older one would ignore it, and a PUT without it keeps
           the value. */}
       {current.leave_enabled !== undefined ? (
-        <fieldset className="flex flex-col gap-2 border-t border-line pt-5">
+        <fieldset className="flex flex-col gap-2 border-t border-line pt-6">
           <legend className="float-left mb-1 w-full font-bold text-ink">Home leave</legend>
           <input type="hidden" name="leave_field" value="1" />
           {/* As loaded: only a change made here is sent (leave-switch.ts). */}
           <input type="hidden" name="leave_was" value={current.leave_enabled ? "1" : "0"} />
-          <label className="clear-left flex min-h-11 cursor-pointer items-center gap-3 text-ink">
+          <label className="clear-left flex min-h-12 cursor-pointer items-center gap-4 text-ink">
             <input
               type="checkbox"
               name="leave"
@@ -92,7 +92,7 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
             />
             Let students book home leave
           </label>
-          <p id="leave-hint" className="text-sm text-muted">
+          <p id="leave-hint" className="text-small text-muted">
             1 to 15 nights, approved by wardens on the Leave page. Off stops new bookings. Leave
             already booked or waiting stays until it ends.
           </p>
@@ -102,12 +102,12 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
           when the browser refuses a value in it (the same 5 to 240 the API checks), so the
           message can point at the field. */}
       <details
-        className="group border-t border-line pt-3"
+        className="group border-t border-line pt-4"
         onInvalidCapture={(event) => {
           event.currentTarget.open = true;
         }}
       >
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 font-bold text-ink">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 font-bold text-ink">
           <CaretRight
             size={16}
             weight="bold"
@@ -116,7 +116,7 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
           />
           Follow-up timings
         </summary>
-        <p className="mt-2 text-sm text-muted">
+        <p className="mt-2 text-small text-muted">
           When to nudge someone about a request nobody has decided, and about a late student nobody
           in the office has taken on. Whole minutes, from 5 to 240.
         </p>
@@ -146,10 +146,10 @@ export function SettingsForm({ current }: { current: CampusSettings }): ReactNod
           clear of it (data-sticky-save). */}
       <div
         data-sticky-save
-        className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 -mx-5 border-t border-line bg-surface px-5 py-3 sm:-mx-6 sm:px-6"
+        className="sticky bottom-0 z-10 flex flex-wrap items-center gap-4 -mx-4 border-t border-line bg-surface px-4 py-2 sm:-mx-6 sm:px-6"
       >
         <SubmitButton pendingLabel="Saving…">Save settings</SubmitButton>
-        <p aria-live="polite" className="text-sm text-good">
+        <p aria-live="polite" className="text-small text-good">
           {state.notice ?? ""}
         </p>
       </div>

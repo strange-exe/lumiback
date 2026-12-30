@@ -13,13 +13,18 @@ interface ErrorPanelProps {
   retry: () => void;
   /** Where to go instead, e.g. Today or the Register. */
   away: { href: string; label: string };
+  /**
+   * On ambient light (the student pages): the panel is an L1 card, so its buttons sit on a pane
+   * (redesign.md section 3). The office's stays on its opaque page.
+   */
+  card?: boolean;
 }
 
 /**
  * What every error boundary shows: a plain reason, a retry, and a way out. The heading takes focus
  * so a screen reader announces the change, as it would a new page.
  */
-export function ErrorPanel({ error, retry, away }: ErrorPanelProps): ReactNode {
+export function ErrorPanel({ error, retry, away, card = false }: ErrorPanelProps): ReactNode {
   const online = useOnline();
   const [retrying, startRetry] = useTransition();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -35,7 +40,7 @@ export function ErrorPanel({ error, retry, away }: ErrorPanelProps): ReactNode {
     <section
       aria-labelledby="error-heading"
       data-state="error"
-      className="flex max-w-lg flex-col gap-5 py-6"
+      className={`flex max-w-lg flex-col gap-6 ${card ? "glass-pane rounded-sheet p-4 sm:p-6" : "py-6"}`}
     >
       <div className="flex flex-col gap-2">
         <h1
@@ -46,9 +51,9 @@ export function ErrorPanel({ error, retry, away }: ErrorPanelProps): ReactNode {
         >
           {copy.title}
         </h1>
-        <p className="text-muted">{copy.body}</p>
+        <p className="text-body text-muted">{copy.body}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-4">
         <button
           type="button"
           onClick={() => startRetry(() => retry())}
@@ -59,12 +64,12 @@ export function ErrorPanel({ error, retry, away }: ErrorPanelProps): ReactNode {
         </button>
         <Link
           href={away.href}
-          className="flex min-h-12 items-center rounded-control px-3 font-bold text-accent hover:bg-accent-soft"
+          className="flex min-h-12 items-center rounded-control px-4 font-bold text-accent hover:bg-accent-soft"
         >
           {away.label}
         </Link>
       </div>
-      <p className="text-sm text-muted">
+      <p className="text-small text-muted">
         Still not working?{" "}
         <a
           href={supportHref(error.digest)}

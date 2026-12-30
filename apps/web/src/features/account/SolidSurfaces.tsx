@@ -22,10 +22,8 @@ export function SolidSurfaces({ current }: { current: boolean }): ReactNode {
       <h2 id="solid-heading" className="font-display text-headline text-ink">
         Solid surfaces
       </h2>
-      <form
-        action={action}
-        className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6"
-      >
+      {/* The L1 card (redesign.md section 3): the switch may not sit on the ambient light. */}
+      <form action={action} className="glass-pane flex flex-col gap-4 rounded-sheet p-4 sm:p-6">
         <label className="flex min-h-12 cursor-pointer items-center gap-4">
           <input
             type="checkbox"

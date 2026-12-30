@@ -21,11 +21,11 @@ import { DayRuleRow } from "./DayRuleRow";
 const EMPTY: FormState = { error: null };
 
 const input =
-  "min-h-11 w-full rounded-control border border-line bg-page px-3 text-ink focus:border-focus focus:outline-none";
+  "min-h-12 w-full rounded-control border border-line bg-page px-4 text-ink focus:border-focus focus:outline-none";
 
 function Notice({ state }: { state: FormState }): ReactNode {
   return (
-    <p aria-live="polite" className="text-sm">
+    <p aria-live="polite" className="text-small">
       {state.error ? (
         <span className="font-bold text-danger">{state.error}</span>
       ) : (
@@ -46,12 +46,12 @@ export function RuleSetForm({ ruleSet }: { ruleSet: RuleSet }): ReactNode {
   return (
     <article
       aria-labelledby={`set-${id}`}
-      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-5 sm:p-6"
+      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6"
     >
       <form action={action} className="flex flex-col gap-4">
         <input type="hidden" name="rule_set_id" value={id} />
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <label className="flex min-w-0 flex-col gap-1.5 text-sm font-bold text-ink sm:flex-1">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <label className="flex min-w-0 flex-col gap-2 text-small font-bold text-ink sm:flex-1">
             <span id={`set-${id}`}>Rules name</span>
             <input
               name="name"
@@ -62,12 +62,12 @@ export function RuleSetForm({ ruleSet }: { ruleSet: RuleSet }): ReactNode {
             />
           </label>
           {ruleSet.is_default ? (
-            <span className="rounded-full bg-accent-soft px-2.5 py-1 text-sm font-bold text-accent">
+            <span className="rounded-full bg-accent-soft px-2 py-1 text-small font-bold text-accent">
               Default for students without a hostel
             </span>
           ) : null}
         </div>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           {ruleSet.hostels.length
             ? `Followed by ${ruleSet.hostels.join(", ")}.`
             : "No hostel follows these rules yet."}
@@ -78,13 +78,13 @@ export function RuleSetForm({ ruleSet }: { ruleSet: RuleSet }): ReactNode {
             <DayRuleRow key={d.day_type} setId={id} rule={d} />
           ))}
         </div>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Coming back after &ldquo;Back by&rdquo; is recorded as late and listed on the Register. On
           days that need approval, &ldquo;No form needed from&rdquo; lets students go out without
           one from that time until &ldquo;Back by&rdquo;, with no limit, like a weekday evening.
           Holidays are the dates in the list below, whatever day they fall on.
         </p>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <SubmitButton pendingLabel="Saving…">Save rules</SubmitButton>
           <Notice state={state} />
         </div>
@@ -94,7 +94,7 @@ export function RuleSetForm({ ruleSet }: { ruleSet: RuleSet }): ReactNode {
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
           <form action={makeDefault}>
             <input type="hidden" name="rule_set_id" value={id} />
-            <SubmitButton variant="secondary" pendingLabel="Saving…" className="min-h-11 text-sm">
+            <SubmitButton variant="secondary" pendingLabel="Saving…" className="text-small">
               Make default
             </SubmitButton>
           </form>
@@ -105,7 +105,7 @@ export function RuleSetForm({ ruleSet }: { ruleSet: RuleSet }): ReactNode {
             }}
           >
             <input type="hidden" name="rule_set_id" value={id} />
-            <SubmitButton variant="quiet" pendingLabel="Deleting…" className="min-h-11 text-sm">
+            <SubmitButton variant="quiet" pendingLabel="Deleting…" className="text-small">
               Delete
             </SubmitButton>
           </form>
@@ -121,9 +121,9 @@ export function NewRuleSetForm({ sets }: { sets: RuleSet[] }): ReactNode {
   return (
     <form
       action={action}
-      className="flex flex-col gap-4 rounded-sheet border border-dashed border-line p-5 sm:p-6"
+      className="flex flex-col gap-4 rounded-sheet border border-dashed border-line p-4 sm:p-6"
     >
-      <h3 className="font-display text-lg text-ink">
+      <h3 className="font-display text-headline text-ink">
         {sets.length ? "Add another set of rules" : "Add a set of rules"}
       </h3>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -136,7 +136,7 @@ export function NewRuleSetForm({ sets }: { sets: RuleSet[] }): ReactNode {
           defaultValue={state.fields?.name}
         />
         {sets.length ? (
-          <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+          <label className="flex flex-col gap-2 text-small font-bold text-ink">
             Start from a copy of
             <select name="copy_from" className={`${input} min-h-12`}>
               {sets.map((s) => (
@@ -147,14 +147,14 @@ export function NewRuleSetForm({ sets }: { sets: RuleSet[] }): ReactNode {
             </select>
           </label>
         ) : (
-          <p className="self-end text-sm text-muted">
+          <p className="self-end text-small text-muted">
             Starts with every day 6:00–8:00 PM and no form needed. Edit its times once it&apos;s
             added.
           </p>
         )}
       </div>
       <FormError message={state.error} />
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-4">
         <SubmitButton variant="secondary" pendingLabel="Adding…">
           Add rules
         </SubmitButton>
@@ -181,13 +181,13 @@ export function HostelForm({
   const value = (field: string, fallback: string | null | undefined): string =>
     state.fields?.[field] ?? fallback ?? "";
   return (
-    <div className="flex flex-col gap-3 py-4">
+    <div className="flex flex-col gap-4 py-4">
       <form
         action={action}
-        className="grid items-end gap-3 sm:grid-cols-[1.2fr_1.2fr_1fr_1fr_auto]"
+        className="grid items-end gap-4 sm:grid-cols-[1.2fr_1.2fr_1fr_1fr_auto]"
       >
         {hostel ? <input type="hidden" name="hostel_id" value={hostel.id} /> : null}
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+        <label className="flex flex-col gap-2 text-small font-bold text-ink">
           Hostel
           <input
             name="name"
@@ -197,7 +197,7 @@ export function HostelForm({
             className={input}
           />
         </label>
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+        <label className="flex flex-col gap-2 text-small font-bold text-ink">
           Follows
           <select
             name="rule_set_id"
@@ -212,7 +212,7 @@ export function HostelForm({
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+        <label className="flex flex-col gap-2 text-small font-bold text-ink">
           Warden
           <input
             name="warden_name"
@@ -221,7 +221,7 @@ export function HostelForm({
             className={input}
           />
         </label>
-        <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+        <label className="flex flex-col gap-2 text-small font-bold text-ink">
           Warden&apos;s phone
           <input
             name="warden_phone"
@@ -235,15 +235,15 @@ export function HostelForm({
         <SubmitButton
           variant={hostel ? "secondary" : "primary"}
           pendingLabel="Saving…"
-          className="min-h-11 text-sm"
+          className="text-small"
         >
           {hostel ? "Save" : "Add hostel"}
         </SubmitButton>
       </form>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-4">
         {hostel ? (
           <>
-            <span className="text-sm text-muted">
+            <span className="text-small text-muted">
               {hostel.students} {hostel.students === 1 ? "student" : "students"}
             </span>
             <form
@@ -258,7 +258,7 @@ export function HostelForm({
               }}
             >
               <input type="hidden" name="hostel_id" value={hostel.id} />
-              <SubmitButton variant="quiet" pendingLabel="Removing…" className="min-h-11 text-sm">
+              <SubmitButton variant="quiet" pendingLabel="Removing…" className="text-small">
                 Remove<span className="sr-only"> {hostel.name}</span>
               </SubmitButton>
             </form>
@@ -281,7 +281,7 @@ export function HolidayRow({ holiday }: { holiday: Holiday }): ReactNode {
     timeZone: "UTC",
   }).format(new Date(`${holiday.day}T00:00:00Z`));
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+    <li className="flex flex-wrap items-center justify-between gap-4 py-2">
       <span className="text-ink">
         <span className="tabular-nums text-muted">{label}</span> · {holiday.name}
       </span>
@@ -298,7 +298,7 @@ export function HolidayRow({ holiday }: { holiday: Holiday }): ReactNode {
         className="flex items-center gap-2"
       >
         <input type="hidden" name="day" value={holiday.day} />
-        <SubmitButton variant="quiet" pendingLabel="Removing…" className="min-h-11 text-sm">
+        <SubmitButton variant="quiet" pendingLabel="Removing…" className="text-small">
           Remove
           <span className="sr-only">
             {" "}
@@ -314,8 +314,8 @@ export function HolidayRow({ holiday }: { holiday: Holiday }): ReactNode {
 export function NewHolidayForm({ today }: { today: string }): ReactNode {
   const [state, action] = useActionState(addHoliday, EMPTY);
   return (
-    <form action={action} className="grid items-end gap-3 sm:grid-cols-[auto_1fr_auto]">
-      <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+    <form action={action} className="grid items-end gap-4 sm:grid-cols-[auto_1fr_auto]">
+      <label className="flex flex-col gap-2 text-small font-bold text-ink">
         Date
         <input
           type="date"
@@ -326,7 +326,7 @@ export function NewHolidayForm({ today }: { today: string }): ReactNode {
           className={input}
         />
       </label>
-      <label className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+      <label className="flex flex-col gap-2 text-small font-bold text-ink">
         Holiday
         <input
           name="name"
@@ -337,7 +337,7 @@ export function NewHolidayForm({ today }: { today: string }): ReactNode {
           className={input}
         />
       </label>
-      <SubmitButton pendingLabel="Adding…" className="min-h-11 text-sm">
+      <SubmitButton pendingLabel="Adding…" className="text-small">
         Add holiday
       </SubmitButton>
       <div className="sm:col-span-3">

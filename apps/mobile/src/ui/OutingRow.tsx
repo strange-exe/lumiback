@@ -9,9 +9,12 @@ import type { Outing } from "@/lib/types";
 import { viaLabel } from "@/lib/words";
 import { Press, StatusChip, T } from "@/ui/kit";
 import { useCardSurface } from "@/ui/surfaces";
-import { radius, space, useColors } from "@/ui/theme";
+import { fonts, radius, space, useColors } from "@/ui/theme";
 
-/** The time column's width at the default font size: "12:52 PM" in the label face. */
+/**
+ * The time column's width at the default font size: "12:52 PM" in the label face. A width set by
+ * the text, not spacing, so it is exempt from the 8 dp grid (spec section 3, History).
+ */
 export const TIME_WIDTH = 76;
 /** From this font setting up, three columns no longer fit a phone's width: the row stacks. */
 const STACK_AT = 1.3;
@@ -46,7 +49,8 @@ export function OutingRow({
   onFix?: () => void;
 }): ReactNode {
   const c = useColors();
-  // The L1 pane's fill on Today's ambient light; the opaque surface on History.
+  // The L1 pane's fill on ambient light (Today's Recent trips, History); the opaque surface
+  // anywhere else. The rows of a day make one card: no glass on glass.
   const fill = useCardSurface({ flat: true }).backgroundColor;
   const { stacked, timeWidth } = outingRowLayout(useWindowDimensions().fontScale);
   const late = outing.late_minutes > 0;
@@ -76,13 +80,15 @@ export function OutingRow({
         borderColor: c.line,
         borderWidth: 1,
         borderTopWidth: first ? 1 : 0,
-        borderTopLeftRadius: first ? radius.sheet : 0,
-        borderTopRightRadius: first ? radius.sheet : 0,
-        borderBottomLeftRadius: last ? radius.sheet : 0,
-        borderBottomRightRadius: last ? radius.sheet : 0,
+        // A card's corners (the L1 recipe) on the group's first and last rows.
+        borderTopLeftRadius: first ? radius.card : 0,
+        borderTopRightRadius: first ? radius.card : 0,
+        borderBottomLeftRadius: last ? radius.card : 0,
+        borderBottomRightRadius: last ? radius.card : 0,
+        borderCurve: "continuous",
         paddingHorizontal: space(4),
         paddingVertical: space(4),
-        gap: space(3),
+        gap: space(2),
       }}
     >
       <View
@@ -98,7 +104,7 @@ export function OutingRow({
         style={
           stacked
             ? { gap: space(2) }
-            : { flexDirection: "row", alignItems: "center", gap: space(3) }
+            : { flexDirection: "row", alignItems: "center", gap: space(4) }
         }
       >
         {/* A departures-board strip: when on the left, what happened in the middle, status right.
@@ -106,15 +112,11 @@ export function OutingRow({
         <View
           style={
             stacked
-              ? { flexDirection: "row", flexWrap: "wrap", columnGap: space(3) }
-              : { width: timeWidth, gap: space(0.5) }
+              ? { flexDirection: "row", flexWrap: "wrap", columnGap: space(4) }
+              : { width: timeWidth, gap: space(1) }
           }
         >
-          <T
-            tone="label"
-            numberOfLines={1}
-            style={{ fontSize: 15, lineHeight: 22, fontVariant: ["tabular-nums"] }}
-          >
+          <T tone="label" numberOfLines={1} style={{ fontVariant: ["tabular-nums"] }}>
             {formatTime(outing.left_at)}
           </T>
           <T tone="caption" numberOfLines={1} style={{ fontVariant: ["tabular-nums"] }}>
@@ -127,7 +129,7 @@ export function OutingRow({
         </View>
         {/* flex: 1 only across a row: in the stacked column a zero basis would collapse it. */}
         <View style={stacked ? { gap: space(1) } : { flex: 1, gap: space(1) }}>
-          <T tone="label" numberOfLines={1} style={{ fontSize: 16, lineHeight: 22 }}>
+          <T tone="body" numberOfLines={1} style={{ fontFamily: fonts.semibold }}>
             {title}
           </T>
           {back && outing.duration_minutes != null ? (

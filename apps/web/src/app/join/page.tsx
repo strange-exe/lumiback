@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
-import { AuthShell } from "@/components/ui/AuthShell";
+import { AuthCard, AuthShell } from "@/components/ui/AuthShell";
 import { JoinForm } from "@/features/watch/components/JoinForm";
 import { currentUser } from "@/lib/session";
 import { JOIN_OPEN_GRAPH } from "@/lib/site";
@@ -20,12 +20,14 @@ export default async function JoinPage(): Promise<ReactNode> {
     <AuthShell>
       <div>
         <h1 className="font-display text-title text-ink">Follow someone home</h1>
-        <p className="mt-2 text-muted">
+        <p className="mt-2 text-body text-muted">
           Enter the code a Lumiback student sent you. They&apos;ll approve you before you see their
           location, and it stops when they stop sharing.
         </p>
       </div>
-      <JoinForm signedInAs={user ? user.name : null} />
+      <AuthCard>
+        <JoinForm signedInAs={user ? user.name : null} />
+      </AuthCard>
     </AuthShell>
   );
 }

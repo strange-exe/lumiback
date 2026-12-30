@@ -44,7 +44,7 @@ export function AskCorrection({
 
   return (
     <details open={open} className="group mt-1">
-      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-bold text-accent">
+      <summary className="inline-flex min-h-12 cursor-pointer list-none items-center gap-2 text-small font-bold text-accent">
         Something wrong?
         <CaretDown
           size={14}
@@ -60,7 +60,7 @@ export function AskCorrection({
         <input type="hidden" name="outing_id" value={outing.id} />
         <input type="hidden" name="left_at" value={outing.left_at} />
         <fieldset className="flex flex-col gap-1">
-          <legend className="mb-1 text-sm font-bold text-ink">What&apos;s wrong?</legend>
+          <legend className="mb-1 text-small font-bold text-ink">What&apos;s wrong?</legend>
           {(
             [
               {
@@ -75,7 +75,7 @@ export function AskCorrection({
           ).map((choice) => (
             <label
               key={choice.value}
-              className="flex min-h-11 cursor-pointer items-center gap-3 text-ink"
+              className="flex min-h-12 cursor-pointer items-center gap-4 text-ink"
             >
               <input
                 type="radio"

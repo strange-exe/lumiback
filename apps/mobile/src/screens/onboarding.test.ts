@@ -12,7 +12,10 @@ import {
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
 import Onboarding from "@/app/onboarding";
+import { offL1 } from "@/screens/layers.testing";
+import { DotBackground } from "@/ui/backdrop";
 import { Button } from "@/ui/kit";
+import { palettes } from "@/ui/theme";
 
 // 2026-12-01, build 6 on the emulator at display density 560 (default 480): the welcome tour cut
 // its first step off mid-sentence ("No register, no queue. On days that") and the top of the
@@ -164,5 +167,46 @@ describe("the welcome tour's layout", () => {
     const source = readFileSync(join(__dirname, "..", "app", "onboarding.tsx"), "utf8");
     expect(source).not.toMatch(/height:\s*300\b/);
     expect(source).not.toMatch(/size=\{250\}/);
+  });
+});
+
+// Redesign Phase 2, group 5 (spec section 3, "onboarding: ambient, art card L1").
+describe("the welcome tour's layers", () => {
+  const c = palettes["gate/light"];
+  const { setPrefs } = jest.requireActual<typeof import("@/lib/prefs")>("@/lib/prefs");
+
+  it("has ambient light behind it and each step's art on an L1 pane", async () => {
+    const tree = await render(DEFAULT);
+    expect(tree.root.findAllByType(DotBackground).map((b) => b.props.ambient)).toEqual([true]);
+    const all = cards(tree);
+    expect(all).toHaveLength(TITLES.length);
+    for (const { card } of all) {
+      expect(card.backgroundColor).toBe(c.glassPane);
+      expect(card.borderColor).toBe(c.line);
+    }
+  });
+
+  it("keeps the art on the plain surface under solid surfaces", async () => {
+    await act(async () => setPrefs({ solidSurfaces: true }));
+    try {
+      const tree = await render(DEFAULT);
+      for (const { card } of cards(tree)) expect(card.backgroundColor).toBe(c.surface);
+    } finally {
+      await act(async () => setPrefs({ solidSurfaces: false }));
+    }
+  });
+
+  it("leaves the light to plain words and filled buttons: nothing that needs a pane", async () => {
+    const tree = await render(DEFAULT);
+    expect(offL1(tree.root, c)).toEqual([]);
+    // Skip is a link-coloured word; Next is filled with the accent.
+    const look = (label: string): ViewStyle =>
+      flat(
+        tree.root.findAll(
+          (n) => n.props.accessibilityLabel === label && n.props.style !== undefined,
+        )[0]!,
+      );
+    expect(look("Skip").backgroundColor).toBe("transparent");
+    expect(look("Next").backgroundColor).toBe(c.accent);
   });
 });

@@ -93,7 +93,7 @@ export default function StudentHistory(): ReactNode {
         <StatusChip label={status.label} tone={status.tone} />
         {student.account === "off" ? <StatusChip label="Account turned off" tone="danger" /> : null}
       </View>
-      <View style={{ gap: space(3) }}>
+      <View style={{ gap: space(4) }}>
         <Contact label="Phone" phone={student.phone} />
         <Contact
           label={`Emergency contact${
@@ -119,9 +119,10 @@ export default function StudentHistory(): ReactNode {
             key={n.label}
             accessible
             accessibilityLabel={`${n.label}: ${n.value}`}
-            style={{ width: "50%", padding: space(3), gap: 2 }}
+            // A count and its name: the 4 dp label-and-value stack.
+            style={{ width: "50%", padding: space(4), gap: space(1) }}
           >
-            <T style={{ fontFamily: fonts.semibold, fontSize: 22, fontVariant: ["tabular-nums"] }}>
+            <T tone="headline" style={{ fontVariant: ["tabular-nums"] }}>
               {String(n.value)}
             </T>
             <T tone="caption">{n.label}</T>
@@ -174,7 +175,7 @@ export default function StudentHistory(): ReactNode {
 function OutingCard({ outing: o }: { outing: RecordOuting }): ReactNode {
   const backLate = o.status === "returned" && o.late_minutes > 0;
   return (
-    <View accessible style={{ padding: space(4), gap: space(1.5) }}>
+    <View accessible style={{ padding: space(4), gap: space(1) }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
         <T style={{ flex: 1, fontFamily: fonts.semibold }} numberOfLines={2}>
           {o.destination ? `To ${o.destination}` : "Outing"}
@@ -212,7 +213,7 @@ function OutingCard({ outing: o }: { outing: RecordOuting }): ReactNode {
       {o.corrections.map((c) => {
         const line = correctionLines(c);
         return (
-          <View key={c.id} style={{ gap: 2 }}>
+          <View key={c.id} style={{ gap: space(1) }}>
             <T tone="body">{line.title}</T>
             <T tone="caption">{line.detail}</T>
           </View>
@@ -225,7 +226,7 @@ function OutingCard({ outing: o }: { outing: RecordOuting }): ReactNode {
 function RequestRow({ request: r }: { request: OfficeRequest }): ReactNode {
   const status = REQUEST_STATUS[r.status];
   return (
-    <View accessible style={{ padding: space(4), gap: space(1.5) }}>
+    <View accessible style={{ padding: space(4), gap: space(1) }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
         <T style={{ flex: 1, fontFamily: fonts.semibold }}>
           {r.day ? formatDay(`${r.day}T12:00:00+05:30`) : when(r.created_at)}
@@ -247,7 +248,7 @@ function RequestRow({ request: r }: { request: OfficeRequest }): ReactNode {
 function LeaveRow({ leave: l }: { leave: OfficeLeave }): ReactNode {
   const chip = officeLeaveChip(l);
   return (
-    <View accessible style={{ padding: space(4), gap: space(1.5) }}>
+    <View accessible style={{ padding: space(4), gap: space(1) }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
         <T style={{ flex: 1, fontFamily: fonts.semibold }}>{datesText(l)}</T>
         <StatusChip label={chip.label} tone={chip.tone} />
@@ -277,7 +278,7 @@ function LeaveRow({ leave: l }: { leave: OfficeLeave }): ReactNode {
 function ScanRow({ scan }: { scan: OfficeScan }): ReactNode {
   const distance = scanDistance(scan);
   return (
-    <View accessible style={{ padding: space(4), gap: space(1.5) }}>
+    <View accessible style={{ padding: space(4), gap: space(1) }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
         <T style={{ flex: 1 }} numberOfLines={1}>
           {[scan.direction === "out" ? "Tapping out" : "Tapping in", scan.gate]

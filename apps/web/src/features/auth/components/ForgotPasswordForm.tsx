@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { AuthCard } from "@/components/ui/AuthCard";
 import { Field, FormError } from "@/components/ui/Field";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { useFocusInvalid } from "@/components/ui/use-focus-invalid";
@@ -16,7 +17,7 @@ import type { FormState } from "@/lib/types";
 const INITIAL: FormState = { error: null };
 
 const LINK =
-  "flex min-h-11 items-center self-center text-sm font-bold text-accent underline-offset-4 hover:underline";
+  "flex min-h-12 items-center self-center text-small font-bold text-accent underline-offset-4 hover:underline";
 
 /**
  * Forgot password, start to "Check your email", on one page. The address a link went to stays
@@ -52,11 +53,13 @@ function Round({ onRestart }: { onRestart: () => void }): ReactNode {
             : "Enter your university email. If it has a Lumiback account, we'll email you a link to choose a new password."}
         </p>
       </div>
-      {sentTo ? (
-        <LinkSentPanel email={sentTo} onRestart={onRestart} />
-      ) : (
-        <RequestResetForm state={state} action={action} />
-      )}
+      <AuthCard>
+        {sentTo ? (
+          <LinkSentPanel email={sentTo} onRestart={onRestart} />
+        ) : (
+          <RequestResetForm state={state} action={action} />
+        )}
+      </AuthCard>
     </section>
   );
 }
@@ -114,12 +117,12 @@ function LinkSentPanel({ email, onRestart }: { email: string; onRestart: () => v
         </SubmitButton>
         <p
           role="status"
-          className={`min-h-5 text-sm ${resent.error ? "font-bold text-danger" : "text-muted"}`}
+          className={`min-h-lh text-small ${resent.error ? "font-bold text-danger" : "text-muted"}`}
         >
           {resent.error ?? resent.notice ?? ""}
         </p>
         {/* Not a live region: it changes every second. */}
-        <p className="min-h-5 text-sm text-muted">{cooldownText(wait)}</p>
+        <p className="min-h-lh text-small text-muted">{cooldownText(wait)}</p>
       </form>
       <button type="button" onClick={onRestart} className={LINK}>
         Use a different email

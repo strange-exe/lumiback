@@ -43,21 +43,21 @@ export function NoticeForm({ hostels }: { hostels: { id: string; name: string }[
   return (
     <section
       aria-labelledby={`${id}-heading`}
-      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-5 sm:p-6"
+      className="flex flex-col gap-4 rounded-sheet border border-line bg-surface p-4 sm:p-6"
     >
       <div className="flex flex-col gap-1">
-        <h2 id={`${id}-heading`} className="font-display text-xl text-ink">
+        <h2 id={`${id}-heading`} className="font-display text-subtitle text-ink">
           Message students who are out
         </h2>
-        <p className="text-sm text-muted">
+        <p className="text-small text-muted">
           Urgent: a notification now (or email). For things every student should see, post to the
           hostel board. It is recorded in the audit log.
         </p>
       </div>
       <form ref={formRef} action={action} onChange={refreshKey} className="flex flex-col gap-4">
         <input ref={keyField} type="hidden" name={REQUEST_KEY_FIELD} defaultValue="" />
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${id}-message`} className="text-sm font-bold text-ink">
+        <div className="flex flex-col gap-2">
+          <label htmlFor={`${id}-message`} className="text-small font-bold text-ink">
             Message
           </label>
           <input
@@ -70,20 +70,20 @@ export function NoticeForm({ hostels }: { hostels: { id: string; name: string }[
             aria-describedby={`${id}-message-hint`}
             className={input}
           />
-          <p id={`${id}-message-hint`} className="text-sm text-muted">
+          <p id={`${id}-message-hint`} className="text-small text-muted">
             One line, up to {MAX_SHORT_TEXT} characters.
           </p>
         </div>
         {hostels.length > 1 ? (
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={`${id}-hostel`} className="text-sm font-bold text-ink">
+          <div className="flex flex-col gap-2">
+            <label htmlFor={`${id}-hostel`} className="text-small font-bold text-ink">
               Send to
             </label>
             <select
               id={`${id}-hostel`}
               name="hostel_id"
               defaultValue={state.fields?.hostel_id ?? ""}
-              className={`${input} px-3`}
+              className={`${input} px-4`}
             >
               <option value="">All my hostels</option>
               {hostels.map((h) => (
@@ -94,7 +94,7 @@ export function NoticeForm({ hostels }: { hostels: { id: string; name: string }[
             </select>
           </div>
         ) : null}
-        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-ink">
+        <label className="flex min-h-12 cursor-pointer items-center gap-4 text-ink">
           <input
             type="checkbox"
             name="recall"
@@ -104,9 +104,9 @@ export function NoticeForm({ hostels }: { hostels: { id: string; name: string }[
           Ask them to come back now
         </label>
         <FormError message={state.error} />
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <SubmitButton pendingLabel="Sending…">Send message</SubmitButton>
-          <p aria-live="polite" className="text-sm font-bold text-ink empty:hidden">
+          <p aria-live="polite" className="text-small font-bold text-ink empty:hidden">
             {state.notice ?? ""}
           </p>
         </div>

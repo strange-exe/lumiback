@@ -133,7 +133,7 @@ function GateCard({
         Counts scans within {g.radius_m} m of {g.lat.toFixed(5)}, {g.lng.toFixed(5)}
       </T>
       {admin ? (
-        <View style={{ gap: space(3) }}>
+        <View style={{ gap: space(2) }}>
           <FormError message={error} />
           <Button
             label="Pair a tablet"
@@ -141,7 +141,7 @@ function GateCard({
             busy={busy === "pair"}
             onPress={() => void act("pair")}
           />
-          <View style={{ flexDirection: "row", gap: space(3) }}>
+          <View style={{ flexDirection: "row", gap: space(2) }}>
             <View style={{ flex: 1 }}>
               <Button
                 label={g.active ? "Switch off" : "Switch on"}
@@ -302,14 +302,15 @@ function PairingSheet({
   pairing: KioskPairingCode;
   onClose: () => void;
 }): ReactNode {
-  const c = useColors();
   return (
     <Sheet open onClose={onClose} title={`Pairing code for ${pairing.gate_name}`}>
       <View style={{ gap: space(4) }}>
+        {/* The display step, tabular, as the app's big numbers (spec 2.2; was a 36 literal). */}
         <T
+          tone="display"
           selectable
           accessibilityLabel={`Pairing code ${pairing.code.split("").join(" ")}`}
-          style={{ fontFamily: fonts.medium, color: c.ink, fontSize: 36, textAlign: "center" }}
+          style={{ textAlign: "center" }}
         >
           {pairing.code}
         </T>

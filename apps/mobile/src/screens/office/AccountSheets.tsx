@@ -101,7 +101,7 @@ export function AccountActions({
   };
 
   return (
-    <View style={{ gap: space(3) }}>
+    <View style={{ gap: space(2) }}>
       {controls.edit ? (
         <Button
           label="Edit details"

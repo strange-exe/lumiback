@@ -20,6 +20,8 @@ import { useData } from "@/lib/use-data";
 import { haptic } from "@/ui/haptics";
 import {
   Button,
+  Card,
+  ErrorPane,
   FormError,
   LoadFailed,
   Notice,
@@ -123,8 +125,10 @@ export default function Devices(): ReactNode {
   const others = data ? data.filter((d) => !d.current).length : 0;
 
   return (
+    // Ambient light at the top; the device list and its buttons on L1 panes.
     <Screen
       edges={["bottom"]}
+      ambient
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -148,7 +152,7 @@ export default function Devices(): ReactNode {
         />
       ) : (
         <>
-          <FormError message={error} />
+          <ErrorPane message={error} />
           {done ? <Notice>{done}</Notice> : null}
           {hasCurrent(data) ? null : (
             <Notice tone="warn">
@@ -177,17 +181,22 @@ export default function Devices(): ReactNode {
               />
             ))}
           </Section>
-          <FormError message={actionError} />
-          {canSignOutOthers(data) ? (
-            <Button
-              label="Sign out of all other devices"
-              variant="secondary"
-              busy={busy === "others"}
-              busyLabel="Signing out…"
-              onPress={() => (busy ? undefined : signOutOthers(others))}
-              icon="log-out-outline"
-              iconSize={20}
-            />
+          {/* A sign-out's red words and the button go on a pane, not on the light (spec 2.4). */}
+          {actionError || canSignOutOthers(data) ? (
+            <Card>
+              <FormError message={actionError} />
+              {canSignOutOthers(data) ? (
+                <Button
+                  label="Sign out of all other devices"
+                  variant="secondary"
+                  busy={busy === "others"}
+                  busyLabel="Signing out…"
+                  onPress={() => (busy ? undefined : signOutOthers(others))}
+                  icon="log-out-outline"
+                  iconSize={20}
+                />
+              ) : null}
+            </Card>
           ) : null}
         </>
       )}
@@ -229,7 +238,7 @@ function DeviceRow({
         paddingVertical: space(4),
         flexDirection: "row",
         alignItems: "flex-start",
-        gap: space(3),
+        gap: space(4),
       }}
     >
       <Ionicons name={ICON[deviceKind(device)]} size={22} color={c.accentText} />

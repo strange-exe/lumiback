@@ -204,15 +204,28 @@ for (const { id } of THEMES) {
         if (r < min) failures.push(`${label}: ${r.toFixed(2)} < ${min}`);
       };
 
-      // L0: the page plus both ambient fields at their peak (the dot is decorative texture).
-      const l0 = composite(v("--page"), v("--ambient-a"), v("--ambient-b"));
-      for (const t of L0_TEXT) check(`L0 ${t}`, fg(t), l0, 4.5);
-      check("L0 --focus", fg("--focus"), l0, 3);
+      // L0: the page under each ambient field at its peak, alone and both together (the dot is
+      // decorative texture). Alone counts too: in dark, field B is a deep tint that, laid over
+      // A, hides how far A alone lifts the page under muted text. "A+B" is B painted over A,
+      // which is what `.ambient::before` draws (B is its first, so top, layer; glass-css.test
+      // pins that order).
+      const fields = [
+        ["A", [v("--ambient-a")]],
+        ["B", [v("--ambient-b")]],
+        ["A+B", [v("--ambient-a"), v("--ambient-b")]],
+      ] as const;
+      for (const [f, lit] of fields) {
+        const l0 = composite(v("--page"), ...lit);
+        for (const t of L0_TEXT) check(`L0 (${f}) ${t}`, fg(t), l0, 4.5);
+        check(`L0 (${f}) --focus`, fg("--focus"), l0, 3);
+      }
 
-      // L1: the pane over the dot plus both fields (the strictest point of the page).
-      const l1 = composite(v("--dot"), v("--ambient-a"), v("--ambient-b"), v("--glass-pane"));
-      for (const t of L1_TEXT) check(`L1 ${t}`, fg(t), l1, 4.5);
-      for (const t of L1_CONTROLS) check(`L1 ${t}`, fg(t), l1, 3);
+      // L1: the pane over the dot plus the fields (the strictest point of the page).
+      for (const [f, lit] of fields) {
+        const l1 = composite(v("--dot"), ...lit, v("--glass-pane"));
+        for (const t of L1_TEXT) check(`L1 (${f}) ${t}`, fg(t), l1, 4.5);
+        for (const t of L1_CONTROLS) check(`L1 (${f}) ${t}`, fg(t), l1, 3);
+      }
 
       // L2 and L3: bars and sheets over arbitrary content, so over pure black and pure white.
       // Light bars are 0.92 (eb), the app's glassBar: at 0.90 Dusk light's --warn over pure
@@ -251,8 +264,10 @@ for (const { id } of THEMES) {
       };
       const dark = mode === "dark";
       const want: Record<string, string> = {
-        "--ambient-a": src("--accent-glow") + (dark ? "24" : "29"),
-        "--ambient-b": dark ? src("--led") + "14" : src("--out-soft") + "29",
+        // Stronger ambient light (owner, 2026-12-30): A 0.32 light (LED light 0.28), 0.20 dark;
+        // B is --out-soft at 0.60 light and 0.72 dark.
+        "--ambient-a": src("--accent-glow") + (dark ? "33" : id === "led" ? "47" : "52"),
+        "--ambient-b": src("--out-soft") + (dark ? "b8" : "99"),
         "--hero-ambient": src("--hero-accent") + "3d",
         "--hero-focus": src("--hero-accent"),
         "--hero-hover": src("--on-hero") + "1f",
@@ -264,8 +279,8 @@ for (const { id } of THEMES) {
       for (const [token, value] of Object.entries(want)) {
         assert.equal(p.get(token), value, `${id}/${mode} ${token}`);
       }
-      // LED light's link is the tightest text on L0 (4.91): its field A must never get stronger.
-      if (id === "led" && !dark) assert.ok(parse(p.get("--ambient-a")!).alpha <= 0x29 / 255);
+      // LED light's link is the tightest text on L0 (4.65 under field A): A must not get stronger.
+      if (id === "led" && !dark) assert.ok(parse(p.get("--ambient-a")!).alpha <= 0x47 / 255);
     });
   }
 }

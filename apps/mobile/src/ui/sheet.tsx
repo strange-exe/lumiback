@@ -197,7 +197,7 @@ export function Sheet({
               {/* The handle and title: the part a thumb drags down to close. */}
               <View>
                 <View
-                  style={{ alignItems: "center", paddingTop: space(3), paddingBottom: space(2) }}
+                  style={{ alignItems: "center", paddingTop: space(4), paddingBottom: space(2) }}
                 >
                   <View
                     style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: c.line }}
@@ -214,8 +214,8 @@ export function Sheet({
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{
                 paddingHorizontal: layout.gutter,
-                gap: space(5),
-                paddingTop: space(5),
+                gap: space(6),
+                paddingTop: space(4),
               }}
             >
               {/* A sheet is opaque: cards in it are never glass, whatever page opened it. */}

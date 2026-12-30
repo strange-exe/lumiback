@@ -11,7 +11,18 @@ import type { Redeemed, Watching } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { haptic } from "@/ui/haptics";
 import { Illustration } from "@/ui/illustration";
-import { Button, Card, Field, FormError, LoadFailed, LoadingRows, Screen, T } from "@/ui/kit";
+import {
+  Button,
+  Card,
+  ErrorPane,
+  Field,
+  FormError,
+  LoadFailed,
+  LoadingRows,
+  Screen,
+  T,
+} from "@/ui/kit";
+import { useCardSurface } from "@/ui/surfaces";
 import { radius, space, useColors } from "@/ui/theme";
 
 /** The Follow half of the Live tab: join with a code, and the shares you can see. */
@@ -21,8 +32,10 @@ export function FollowPanel({ header }: { header: ReactNode }): ReactNode {
   const { data: watching, error, loading, refreshing, reload } = useData(load);
 
   return (
+    // Ambient light behind Follow, as behind Share: the join card and the sharers are L1 panes.
     <Screen
       edges={["top"]}
+      ambient
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -41,7 +54,7 @@ export function FollowPanel({ header }: { header: ReactNode }): ReactNode {
         </T>
       </View>
       <Join />
-      <View style={{ gap: space(3) }}>
+      <View style={{ gap: space(2) }}>
         <T tone="label">Sharing with you</T>
         {loading ? (
           <LoadingRows count={1} avatar />
@@ -64,7 +77,8 @@ export function FollowPanel({ header }: { header: ReactNode }): ReactNode {
             </T>
           </View>
         )}
-        {watching ? <FormError message={error} /> : null}
+        {/* A failed refresh's red words go on a pane, not on the light (spec 2.4). */}
+        {watching ? <ErrorPane message={error} /> : null}
       </View>
     </Screen>
   );
@@ -116,6 +130,8 @@ function Join(): ReactNode {
 
 function SharerRow({ share }: { share: Watching }): ReactNode {
   const c = useColors();
+  // An L1 pane on the ambient light, like the join card above it.
+  const surface = useCardSurface();
   const initial = share.sharer.name.trim().charAt(0).toUpperCase() || "?";
   // While they're out on an outing: when they're due back (and the earlier time, if moved).
   const due = dueLine(share.due_back_at, share.original_due_at);
@@ -128,22 +144,21 @@ function SharerRow({ share }: { share: Watching }): ReactNode {
       accessibilityRole="button"
       accessibilityLabel={`${share.sharer.name}, sharing until ${formatTime(share.ends_at)}.${due ? ` ${due}.` : ""} Open map.`}
       style={({ pressed }) => ({
+        ...surface,
         flexDirection: "row",
         alignItems: "center",
-        gap: space(3),
+        gap: space(4),
         padding: space(4),
-        borderRadius: radius.sheet,
-        borderWidth: 1,
-        borderColor: c.line,
-        backgroundColor: c.surface,
+        borderRadius: radius.card,
+        borderCurve: "continuous",
         transform: pressed ? [{ scale: 0.98 }] : [],
       })}
     >
       <View
         style={{
-          width: 44,
-          height: 44,
-          borderRadius: 22,
+          width: 48,
+          height: 48,
+          borderRadius: radius.pill,
           backgroundColor: c.accentSoft,
           alignItems: "center",
           justifyContent: "center",
@@ -153,7 +168,7 @@ function SharerRow({ share }: { share: Watching }): ReactNode {
           {initial}
         </T>
       </View>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, gap: space(1) }}>
         <T tone="label">{share.sharer.name}</T>
         <T tone="small">Live until {formatTime(share.ends_at)}</T>
         {due ? <T tone="small">{due}</T> : null}

@@ -13,7 +13,7 @@ export function ReturnButton(): ReactNode {
   const [state, action] = useActionState(markReturn, INITIAL);
   return (
     <form action={action} className="flex flex-col gap-2">
-      <SubmitButton pendingLabel="Welcome back…" className="w-full text-lg">
+      <SubmitButton pendingLabel="Welcome back…" className="w-full text-headline">
         I&apos;m back
       </SubmitButton>
       <FormError message={state.error} />
@@ -25,7 +25,7 @@ export function ReturnButton(): ReactNode {
 export function LateReply(): ReactNode {
   const [state, action] = useActionState(replyLate, INITIAL);
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form action={action} className="flex flex-col gap-4">
       <p className="text-ink">
         At 30 minutes late we ask if you&apos;re OK. Answering holds off the hostel office for an
         hour; if you&apos;re still not back then, they&apos;re told and may call you or your

@@ -7,17 +7,17 @@ export default function RulesLoading(): ReactNode {
   return (
     <Loading>
       <div className="flex flex-col gap-12">
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-6">
           <TitleBones lines={3} />
           <CardBones cards={2} />
         </div>
-        <div className="flex flex-col gap-3">
-          <Bone className="h-7 w-28 rounded-control" />
+        <div className="flex flex-col gap-4">
+          <Bone className="h-8 w-24 rounded-control" />
           <Bone className="h-4 w-full max-w-xl rounded-control" />
           <RowBones rows={3} />
         </div>
-        <div className="flex flex-col gap-3">
-          <Bone className="h-7 w-28 rounded-control" />
+        <div className="flex flex-col gap-4">
+          <Bone className="h-8 w-24 rounded-control" />
           <RowBones rows={2} />
         </div>
       </div>

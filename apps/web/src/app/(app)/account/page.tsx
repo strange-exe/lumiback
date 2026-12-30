@@ -18,6 +18,15 @@ import { currentSolid, currentTheme } from "@/lib/theme-server";
 
 export const metadata: Metadata = { title: "Account" };
 
+/** A whole L1 card that is a link or button (globals.css gives it its hover fill). */
+const LINK_CARD =
+  "glass-pane flex min-h-14 w-full items-center justify-between gap-4 rounded-sheet px-4 font-bold text-accent sm:px-6";
+
+/**
+ * The account page. Headings and help lines sit on the ambient light; every list, form and
+ * status line is on an L1 card (redesign.md section 3 and the L0 rule, 2.4).
+ */
+
 export default async function AccountPage(): Promise<ReactNode> {
   const { user, token, viewingAs } = await requireUser();
   const [profile, hostels, theme, solid] = await Promise.all([
@@ -38,19 +47,19 @@ export default async function AccountPage(): Promise<ReactNode> {
       <h1 id="account-heading" className="font-display text-title text-ink">
         Account
       </h1>
-      <dl className="flex flex-col divide-y divide-line rounded-sheet border border-line bg-surface">
+      <dl className="glass-pane flex flex-col divide-y divide-line rounded-sheet">
         {rows.map(([label, value]) => (
-          <div key={label} className="flex flex-wrap justify-between gap-x-6 gap-y-1 px-5 py-4">
-            <dt className="text-muted">{label}</dt>
-            <dd className="break-all font-bold text-ink">{value}</dd>
+          <div
+            key={label}
+            className="flex flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 sm:px-6"
+          >
+            <dt className="text-body text-muted">{label}</dt>
+            <dd className="break-all text-body font-bold text-ink">{value}</dd>
           </div>
         ))}
       </dl>
       <OutingDetails profile={profile} hostels={hostels} />
-      <Link
-        href="/account/password"
-        className="flex min-h-14 items-center justify-between gap-3 rounded-sheet border border-line bg-surface px-5 font-bold text-accent hover:bg-accent-soft"
-      >
+      <Link href="/account/password" className={LINK_CARD}>
         Change password
         <CaretRight size={18} weight="bold" aria-hidden="true" className="text-muted" />
       </Link>
@@ -64,13 +73,13 @@ export default async function AccountPage(): Promise<ReactNode> {
       {viewingAs ? null : (
         <TourReplayButton
           to={user.role === "student" ? "/home" : "/admin"}
-          className="flex min-h-14 items-center justify-between gap-3 rounded-sheet border border-line bg-surface px-5 text-left font-bold text-accent hover:bg-accent-soft"
+          className={`text-left ${LINK_CARD}`}
         >
           Take the tour again
           <CaretRight size={18} weight="bold" aria-hidden="true" className="text-muted" />
         </TourReplayButton>
       )}
-      <div className="flex flex-col gap-2 text-muted">
+      <div className="flex flex-col gap-2 text-body text-muted">
         <p>
           Need help?{" "}
           <a

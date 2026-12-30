@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 
 import { LedFigure } from "@/components/led/LedFigure";
 import { formatTime } from "@/features/outings/time";
@@ -261,7 +261,7 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
   return (
     <main className="kiosk-board flex min-h-dvh flex-col bg-board text-on-board">
       <header className="flex items-center justify-between gap-4 px-6 pt-6 sm:px-10 sm:pt-8">
-        <span className="font-display text-xl">Lumiback</span>
+        <span className="font-display text-headline">Lumiback</span>
         <span className="font-display text-title tabular-nums" aria-label="Time now">
           {now ? formatTime(new Date(now)) : ""}
         </span>
@@ -375,7 +375,7 @@ function PairForm({
     <form
       onSubmit={(event) => void submit(event)}
       aria-label="Pair this tablet"
-      className="mt-4 flex w-full max-w-sm flex-col gap-3 text-left"
+      className="mt-4 flex w-full max-w-sm flex-col gap-2 text-left"
     >
       <label htmlFor="pairing-code" className="font-bold">
         Pairing code
@@ -393,7 +393,7 @@ function PairForm({
         maxLength={12}
         aria-invalid={error ? true : undefined}
         aria-describedby="pairing-error"
-        className="min-h-14 rounded-control border border-board-muted bg-board px-4 text-center font-display text-3xl tabular-nums text-on-board placeholder:text-board-muted focus:border-focus focus:outline-none"
+        className="min-h-14 rounded-control border border-board-muted bg-board px-4 text-center font-display text-title tabular-nums text-on-board placeholder:text-board-muted focus:border-focus focus:outline-none"
       />
       <p id="pairing-error" role="alert" className="min-h-6 font-bold text-led-danger">
         {error ?? ""}
@@ -401,7 +401,7 @@ function PairForm({
       <button
         type="submit"
         disabled={busy}
-        className="inline-flex min-h-12 items-center justify-center rounded-control bg-on-board px-5 font-bold text-board hover:opacity-90 disabled:opacity-60"
+        className="inline-flex min-h-12 items-center justify-center rounded-control bg-on-board px-6 font-bold text-board hover:opacity-90 disabled:opacity-60"
       >
         {busy ? PAIRING : "Pair this tablet"}
       </button>
@@ -409,18 +409,62 @@ function PairForm({
   );
 }
 
-/** Seconds until the next code, as an LED figure. Empty until mounted (no clock on the server). */
-function NextCodeIn({ nextAt }: { nextAt: number }): ReactNode {
+/**
+ * The bar under the code and the seconds until the next one. With motion the bar drains by a
+ * CSS animation; with reduced motion that animation is off, so the bar is drawn from the seconds
+ * left (a step a second, `--kiosk-left` in globals.css) and the seconds show as plain text in
+ * place of the LED figure (redesign.md section 3). Offline the bar is empty and has no seconds.
+ */
+function Countdown({
+  qr,
+  offline,
+  countdownMs,
+  nextAt,
+}: {
+  qr: string;
+  offline: boolean;
+  countdownMs: number;
+  nextAt: number;
+}): ReactNode {
   const now = useNow(1_000);
-  if (!now || !nextAt) return <span className="h-12" />;
-  const seconds = Math.max(0, Math.ceil((nextAt - now) / 1_000));
+  // Unknown until mounted (no clock on the server): a full bar and no figure.
+  const seconds = now && nextAt ? Math.max(0, Math.ceil((nextAt - now) / 1_000)) : null;
+  const left =
+    offline || !countdownMs
+      ? 0
+      : seconds === null
+        ? 1
+        : Math.min(1, (seconds * 1_000) / countdownMs);
+  const label =
+    seconds === null ? "" : `New code in ${seconds} ${seconds === 1 ? "second" : "seconds"}`;
   return (
-    <LedFigure
-      text={String(seconds)}
-      unit="s"
-      label={`New code in ${seconds} ${seconds === 1 ? "second" : "seconds"}`}
-      className="text-5xl"
-    />
+    <div className="flex w-full items-center gap-4">
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-board-line">
+        <div
+          key={qr}
+          className="kiosk-countdown h-full origin-left rounded-full bg-led"
+          style={{ animationDuration: `${countdownMs}ms`, "--kiosk-left": left } as CSSProperties}
+        />
+      </div>
+      {offline ? null : seconds === null ? (
+        <span className="h-12" />
+      ) : (
+        <>
+          {/* A wrapper, as .led-figure's own display would beat the utility. */}
+          <span className="motion-reduce:hidden">
+            <LedFigure text={String(seconds)} unit="s" label={label} className="text-[3rem]" />
+          </span>
+          <span
+            role="img"
+            aria-label={label}
+            className="hidden font-display text-title tabular-nums motion-reduce:inline"
+            data-testid="kiosk-seconds"
+          >
+            {seconds} s
+          </span>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -438,10 +482,8 @@ function CodeView({
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-8 px-6 py-8 sm:px-10 landscape:flex-row landscape:gap-16">
       <div className="flex max-w-md flex-col gap-4 text-center landscape:text-left">
-        <h1 className="font-display text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.05]">
-          {code.gate_name}
-        </h1>
-        <p className="text-lg text-board-muted">
+        <h1 className="font-display text-display">{code.gate_name}</h1>
+        <p className="text-headline text-board-muted">
           Tap out or tap in: open the Lumiback app, tap{" "}
           <strong className="text-on-board">Scan</strong>, and point your camera here.
         </p>
@@ -457,25 +499,16 @@ function CodeView({
             : "New code every 20 seconds."}
         </p>
       </div>
-      <div className="led-board flex flex-col items-center gap-4 p-4 sm:p-5">
+      <div className="led-board flex flex-col items-center gap-4 p-4 sm:p-6">
         {/* White tile with the code's own quiet zone (qr-path.ts), so phones still scan it. */}
-        <div className="rounded-[18px] bg-white p-3">
+        <div className="rounded-[18px] bg-white p-4">
           <QrCode
             text={code.qr}
             label={`Gate code for ${code.gate_name}`}
             className={`block size-[min(72vw,48vh)] landscape:size-[min(40vw,62vh)] ${offline ? "opacity-60" : ""}`}
           />
         </div>
-        <div className="flex w-full items-center gap-4">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-board-line">
-            <div
-              key={code.qr}
-              className="kiosk-countdown h-full origin-left rounded-full bg-led"
-              style={{ animationDuration: `${countdownMs}ms` }}
-            />
-          </div>
-          {offline ? null : <NextCodeIn nextAt={nextAt} />}
-        </div>
+        <Countdown qr={code.qr} offline={offline} countdownMs={countdownMs} nextAt={nextAt} />
       </div>
     </div>
   );
@@ -496,12 +529,12 @@ function Message({
   children?: ReactNode;
 }): ReactNode {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center">
-      <div role="status" className="flex flex-col items-center gap-3">
-        <h1 className="font-display text-[clamp(1.75rem,4vw,2.75rem)] leading-tight">{title}</h1>
-        {student && <p className="max-w-lg text-xl text-on-board">{student}</p>}
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-8 text-center">
+      <div role="status" className="flex flex-col items-center gap-4">
+        <h1 className="font-display text-title sm:text-display">{title}</h1>
+        {student && <p className="max-w-lg text-headline text-on-board">{student}</p>}
         {detail && (
-          <p className={`max-w-lg text-board-muted ${student ? "text-base" : "text-lg"}`}>
+          <p className={`max-w-lg text-board-muted ${student ? "text-body" : "text-headline"}`}>
             {detail}
           </p>
         )}

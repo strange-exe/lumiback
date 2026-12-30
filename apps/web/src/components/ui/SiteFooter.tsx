@@ -4,16 +4,18 @@ import type { ReactNode } from "react";
 import { CURRENT } from "@/lib/changelog";
 import { SUPPORT_MAILTO } from "@/lib/support";
 
-const link = "font-bold text-accent underline-offset-4 hover:underline";
+/** 48 px tall targets (redesign.md 2.1), though the words are small. */
+const link =
+  "inline-flex min-h-12 items-center font-bold text-accent underline-offset-4 hover:underline";
 
 /** Public pages' footer: who runs it, the version, and where the data promises are written. */
 export function SiteFooter({ className = "" }: { className?: string }): ReactNode {
   return (
     <footer
-      className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line py-5 text-sm text-muted ${className}`}
+      className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line py-4 text-small text-muted ${className}`}
     >
       <span>&copy; {new Date().getFullYear()} Lumiback</span>
-      <span className="flex flex-wrap items-center gap-x-5 gap-y-2">
+      <span className="flex flex-wrap items-center gap-x-6">
         <Link href="/download" className={link}>
           Get the app
         </Link>

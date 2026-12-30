@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { AuthCard } from "@/components/ui/AuthCard";
 import { Field, FormError } from "@/components/ui/Field";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { SubmitButton } from "@/components/ui/SubmitButton";
@@ -24,7 +25,7 @@ import type { FormState } from "@/lib/types";
 const INITIAL: FormState = { error: null };
 
 const LINK =
-  "inline-flex min-h-11 items-center self-start font-bold text-accent underline-offset-4 hover:underline";
+  "inline-flex min-h-12 items-center self-start font-bold text-accent underline-offset-4 hover:underline";
 
 type VerifyFormProps =
   | {
@@ -95,7 +96,7 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
   const fields = [...(email ? [] : ["email"]), "code", ...(keptPassword ? [] : ["password"])];
   const shown = verifyErrorText(formLevelError(checked, fields), checked.code, keptPassword);
   return (
-    <div className="flex flex-col gap-6">
+    <AuthCard>
       <form ref={form} action={action} className="flex flex-col gap-4" noValidate>
         {email ? (
           <input type="hidden" name="email" value={email} />
@@ -164,15 +165,15 @@ export function VerifyForm({ email, password, onSignUpAgain }: VerifyFormProps):
           </SubmitButton>
           <p
             role="status"
-            className={`min-h-5 text-center text-sm ${resent.error ? "font-bold text-danger" : "text-muted"}`}
+            className={`min-h-lh text-center text-small ${resent.error ? "font-bold text-danger" : "text-muted"}`}
           >
             {resent.error ?? resent.notice ?? ""}
           </p>
           {/* Not a live region: it changes every second. */}
-          <p className="min-h-5 text-sm text-muted">{cooldownText(wait)}</p>
+          <p className="min-h-lh text-small text-muted">{cooldownText(wait)}</p>
         </div>
       </form>
-    </div>
+    </AuthCard>
   );
 }
 
@@ -192,22 +193,22 @@ function VerifiedPanel({ email }: { email: string }): ReactNode {
   const done = useRef<HTMLParagraphElement>(null);
   useEffect(() => done.current?.focus(), []);
   return (
-    <div className="flex flex-col gap-4">
+    <AuthCard className="flex flex-col gap-4">
       <p
         ref={done}
         tabIndex={-1}
         role="status"
-        className="rounded-control bg-good-soft px-4 py-3 text-ink focus:outline-none"
+        className="rounded-control bg-good-soft p-4 text-ink focus:outline-none"
       >
         Email verified. Sign in to continue.
       </p>
       <Link
         href="/sign-in?verified=1"
         onClick={() => handEmail(window.sessionStorage, "sign-in", email)}
-        className="press flex min-h-12 items-center justify-center rounded-control bg-accent px-5 font-bold text-on-accent hover:brightness-105"
+        className="press flex min-h-12 items-center justify-center rounded-control bg-accent px-6 font-bold text-on-accent hover:brightness-105"
       >
         Sign in
       </Link>
-    </div>
+    </AuthCard>
   );
 }

@@ -367,7 +367,7 @@ function StudentRow({
         {account ? <T tone="caption">{account}</T> : null}
       </Pressable>
       {open ? (
-        <View style={{ paddingHorizontal: space(4), paddingBottom: space(4), gap: space(3) }}>
+        <View style={{ paddingHorizontal: space(4), paddingBottom: space(4), gap: space(4) }}>
           <Contact label="Phone" phone={s.phone} />
           <Contact
             label={`Emergency contact${s.emergency_relation ? ` (${s.emergency_relation})` : ""}`}
@@ -592,8 +592,8 @@ function RoleSheet({
                     minHeight: 48,
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: space(3),
-                    paddingHorizontal: space(3),
+                    gap: space(2),
+                    paddingHorizontal: space(4),
                     borderRadius: radius.control,
                     borderWidth: 1,
                     borderColor: on ? c.accent : c.line,

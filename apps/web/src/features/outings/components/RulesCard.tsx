@@ -37,15 +37,15 @@ export function RulesCard({
     <div
       aria-labelledby="rules-heading"
       role="region"
-      className="flex flex-col gap-1 rounded-sheet border border-line bg-surface px-5 py-4"
+      className="flex flex-col gap-1 rounded-sheet border border-line bg-surface p-4 sm:px-6"
     >
       <h2 id="rules-heading" className="font-bold text-ink">
         {rules.label} outings: {formatTime(rules.opens_at)}–{formatTime(rules.return_by)}
       </h2>
-      <p className="text-sm text-muted">
+      <p className="text-small text-muted">
         {dueText(rules, free)}.{form} Coming back later is recorded as late.
       </p>
-      <p className="text-sm text-muted">
+      <p className="text-small text-muted">
         {rules.hostel
           ? `Rules for ${rules.hostel}.`
           : "Choose your hostel in Account to get its rules."}

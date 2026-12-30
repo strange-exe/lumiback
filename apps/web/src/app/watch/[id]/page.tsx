@@ -19,8 +19,11 @@ export default async function WatchPage({ params }: PageProps<"/watch/[id]">): P
   if (!isUuid(id)) notFound();
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-8 px-5 py-6">
-      <Link href="/" className="self-start font-display text-xl text-accent">
+    <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-8 px-4 py-6 sm:px-6">
+      <Link
+        href="/"
+        className="flex min-h-12 items-center self-start font-display text-headline text-accent"
+      >
         Lumiback
       </Link>
       <LiveView sessionId={id} />

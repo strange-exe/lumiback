@@ -200,7 +200,7 @@ function Prompt({ signedIn, pathname }: Where): ReactNode {
 function Lead({ icon, children }: { icon: "sparkles" | "download"; children: string }): ReactNode {
   const c = useColors();
   return (
-    <View style={{ flexDirection: "row", gap: space(3), alignItems: "flex-start" }}>
+    <View style={{ flexDirection: "row", gap: space(4), alignItems: "flex-start" }}>
       <View
         style={{
           width: 40,

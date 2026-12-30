@@ -16,9 +16,9 @@ import { student } from "@/lib/student-api";
 import type { OfficeContact } from "@/lib/types";
 import { helpFix } from "@/location/help-fix";
 import { haptic } from "@/ui/haptics";
-import { Button, FormError, Notice, T } from "@/ui/kit";
+import { Button, Card, FormError, Notice, T } from "@/ui/kit";
 import { Sheet } from "@/ui/sheet";
-import { radius, space, useColors } from "@/ui/theme";
+import { space, useColors } from "@/ui/theme";
 
 function callOffice(phone: string): void {
   Linking.openURL(telHref(phone)).catch(() =>
@@ -64,27 +64,16 @@ export function OutOffice({ office }: { office: OfficeContact | null | undefined
 
   const where = office?.hostel ? `${office.hostel} hostel office` : "Your hostel office";
   return (
-    <View
-      style={{
-        gap: space(3),
-        backgroundColor: c.surface,
-        borderColor: c.line,
-        borderWidth: 1,
-        borderRadius: radius.card,
-        borderCurve: "continuous",
-        padding: space(4),
-      }}
-    >
+    // An L1 pane on Today's ambient light: its good or danger answer and buttons need one.
+    <Card>
       <View
         accessible
         accessibilityLabel={
           action.kind === "call" ? `${where}, ${formatPhone(action.phone)}` : `${where}, no number`
         }
-        style={{ gap: 2 }}
+        style={{ gap: space(1) }}
       >
-        <T tone="label" style={{ fontSize: 15 }}>
-          {where}
-        </T>
+        <T tone="label">{where}</T>
         <T tone="caption">
           {action.kind === "call"
             ? formatPhone(action.phone)
@@ -133,7 +122,7 @@ export function OutOffice({ office }: { office: OfficeContact | null | undefined
         }}
       />
       {helping ? <HelpSheet office={office} onClose={() => setHelping(false)} /> : null}
-    </View>
+    </Card>
   );
 }
 
