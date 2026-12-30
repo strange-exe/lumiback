@@ -63,6 +63,7 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
+    "maxWorkers": "50%",
     "setupFilesAfterEnv": [
       "<rootDir>/jest.setup.ts"
     ],
