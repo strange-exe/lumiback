@@ -15,7 +15,8 @@ name: android release
 # must be byte for byte the one the build's runtime was computed with), and optionally
 # RELEASE_TOKEN (the owner's fine-grained token, Contents and Workflows read/write on this repo):
 # with it, releases and feed commits are the owner's and may tag any commit; without it,
-# github-actions makes them.
+# github-actions makes them. All three are secrets of the "release" environment (deployment branch
+# rule: main only), which every job here names; an environment secret wins over a repository one.
 
 on:
   workflow_run:
@@ -49,6 +50,9 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    # EXPO_TOKEN and GOOGLE_SERVICES_JSON_BASE64 live in the "release" environment, whose deployment
+    # rule admits only main: a run on any other ref never receives them.
+    environment: release
     # EAS's free queue can be slow. If this times out, run again with the build's ID.
     timeout-minutes: 240
     env:
@@ -180,6 +184,7 @@ jobs:
     needs: build
     if: needs.build.outputs.build_id != ''
     runs-on: ubuntu-latest
+    environment: release # EXPO_TOKEN
     timeout-minutes: 30
     env:
       BUILD_ID: ${{ needs.build.outputs.build_id }}
@@ -337,6 +342,7 @@ jobs:
   publish:
     needs: verify
     runs-on: ubuntu-latest
+    environment: release # RELEASE_TOKEN
     timeout-minutes: 20
     permissions:
       contents: write # the release, and the feed commit
