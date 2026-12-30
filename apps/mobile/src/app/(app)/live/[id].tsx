@@ -108,12 +108,17 @@ export default function Watch(): ReactNode {
 
   return (
     <SafeAreaView edges={[]} style={{ flex: 1, backgroundColor: c.page }}>
+      {/* No ambient light here: the map is the page (spec 2.4), so its cards stay opaque. */}
       <DotBackground scan={shown.kind === "live"} />
       <Stack.Screen
         options={{ title: shown.kind === "live" ? `Following ${first}` : "Live location" }}
       />
       <ScrollView
-        contentContainerStyle={{ padding: layout.gutter, paddingBottom: clearance, gap: space(5) }}
+        contentContainerStyle={{
+          padding: layout.gutter,
+          paddingBottom: clearance,
+          gap: layout.section,
+        }}
       >
         {shown.kind === "loading" ? (
           <LoadingCard map />
@@ -208,7 +213,7 @@ function Live({
       />
       <MockNotice state={mock} first={first} now={now} />
       <Card>
-        <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space(3) }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space(4) }}>
           <View style={{ flex: 1 }}>
             <T tone="small">{fake ? "Last real update" : "Last update"}</T>
             <T tone="heading">{updated ?? "Not yet"}</T>
