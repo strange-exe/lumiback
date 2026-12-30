@@ -9,7 +9,10 @@ import { join } from "path";
 const TOUCHED = [
   "app/(app)/live/index.tsx",
   "app/(app)/today/index.tsx",
+  "app/(auth)/forgot-password.tsx",
+  "app/(auth)/register.tsx",
   "app/(auth)/sign-in.tsx",
+  "app/(auth)/verify.tsx",
   "screens/share-panel.tsx",
   "screens/sign-in-hero.tsx",
   "ui/backdrop.tsx",

@@ -7,8 +7,8 @@ import { SignUpPasswordNeeded, useAuth } from "@/lib/auth";
 import { cooldownText, useResendCooldown } from "@/lib/resend-cooldown";
 import { firstParam } from "@/lib/route-param";
 import { verifyRefusal } from "@/lib/verify-refusal";
-import { Button, Field, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
-import { space } from "@/ui/theme";
+import { Button, Card, Field, FormError, Notice, PasswordField, Screen, T } from "@/ui/kit";
+import { space, type } from "@/ui/theme";
 
 const ELLIPSIS = String.fromCodePoint(0x2026);
 
@@ -83,7 +83,7 @@ export default function Verify(): ReactNode {
   };
 
   return (
-    <Screen>
+    <Screen ambient>
       <View style={{ gap: space(2) }}>
         <T tone="title" accessibilityRole="header">
           Check your inbox
@@ -94,7 +94,8 @@ export default function Verify(): ReactNode {
         </T>
       </View>
       {notice ? <Notice>{notice}</Notice> : null}
-      <View style={{ gap: space(4) }}>
+      {/* The form and its buttons sit on a pane, never straight on the page's light (spec 2.4). */}
+      <Card>
         <Field
           label="Code"
           value={code}
@@ -103,7 +104,8 @@ export default function Verify(): ReactNode {
           autoComplete="one-time-code"
           maxLength={7}
           placeholder="482915"
-          style={{ fontSize: 24, letterSpacing: 6 }}
+          // Six digits set large and apart, easy to check against the email.
+          style={{ fontSize: type.subtitle.fontSize, letterSpacing: 6 }}
         />
         {kept ? null : (
           <PasswordField
@@ -137,7 +139,7 @@ export default function Verify(): ReactNode {
             {cooldownText(cooldown.wait)}
           </T>
         ) : null}
-      </View>
+      </Card>
     </Screen>
   );
 }
