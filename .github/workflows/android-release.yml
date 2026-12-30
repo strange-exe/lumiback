@@ -250,10 +250,11 @@ jobs:
           # The plan reads main's NATIVE_BUILDS; the build's own commit must list its runtime as
           # the same build, or its JS can't tell which build it is and never offers later ones.
           mkdir -p "$RUNNER_TEMP/built/src/updates"
-          git show "$commit:apps/mobile/src/updates/changelog.ts" > "$RUNNER_TEMP/built/src/updates/changelog.ts"
-          own=$(python3 apps/mobile/scripts/release/android_release.py known --runtime "$runtime" --mobile "$RUNNER_TEMP/built")
-          [ "$own" = "$(field build)" ] \
-            || { echo "::error::Commit ${commit::7} lists runtime $runtime as build '${own:-none}', not build $(field build): build from a commit that lists it"; exit 1; }
+          git show "$commit:apps/mobile/src/updates/changelog.ts" > "$RUNNER_TEMP/built/src/updates/changelog.ts" \
+            || { echo "::error::Commit ${commit::7} has no apps/mobile/src/updates/changelog.ts"; exit 1; }
+          listed=$(python3 apps/mobile/scripts/release/android_release.py known --runtime "$runtime" --mobile "$RUNNER_TEMP/built")
+          [ "$listed" = "$(field build)" ] \
+            || { echo "::error::Commit ${commit::7} lists runtime $runtime as build '${listed:-none}', not build $(field build): build from a commit that lists it"; exit 1; }
           mkdir -p "$RUNNER_TEMP/release"
           cp "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/release/plan.json"
           {
@@ -350,6 +351,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Record the git setup
+        # Before any of the repo's own code runs here: the token push refuses to run if
+        # .git/config changed since (a planted core.fsmonitor or filter would run inside it).
+        run: sha256sum .git/config > "$RUNNER_TEMP/git-config.sum"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -451,25 +456,31 @@ jobs:
             echo "The feed already offers build $BUILD"
           else
             git diff --stat -- "$feed"
-            git config user.name "$NAME"
-            git config user.email "$EMAIL"
             git add -- "$feed"
-            git -c core.hooksPath=/dev/null commit -m "chore(app): Offer build $BUILD in the update feed" -m "Released as $TITLE by the android release workflow (run $GITHUB_RUN_ID)."
+            # Author by -c, not git config: .git/config stays as checkout left it (see the push).
+            git -c core.hooksPath=/dev/null -c user.name="$NAME" -c user.email="$EMAIL" commit -m "chore(app): Offer build $BUILD in the update feed" -m "Released as $TITLE by the android release workflow (run $GITHUB_RUN_ID)."
             echo "push=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Offer it to installed apps
         if: steps.feed.outputs.push == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          NAME: ${{ steps.who.outputs.name }}
+          EMAIL: ${{ steps.who.outputs.email }}
         run: |
+          sha256sum --check --quiet "$RUNNER_TEMP/git-config.sum" \
+            || { echo "::error::.git/config changed after checkout; not pushing with the token"; exit 1; }
           # The token reaches git through its environment config (git-scm.com/docs/git-config,
           # ENVIRONMENT), not the command line other processes can read. The header goes only to
           # github.com, so a rewritten remote URL can't carry it elsewhere, and no git hook runs.
-          export GIT_CONFIG_COUNT=2
+          # The identity is for the rebase below, when main moved during the release.
+          export GIT_CONFIG_COUNT=4
           export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
           GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           export GIT_CONFIG_VALUE_0
           export GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null
+          export GIT_CONFIG_KEY_2=user.name GIT_CONFIG_VALUE_2="$NAME"
+          export GIT_CONFIG_KEY_3=user.email GIT_CONFIG_VALUE_3="$EMAIL"
           for attempt in 1 2 3; do
             if git push origin HEAD:main; then
               # Pushed only if main now holds this commit (a stopped rebase would push nothing).

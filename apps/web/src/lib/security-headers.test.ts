@@ -127,6 +127,7 @@ test("the update feed is cached at most 5 minutes; every path keeps the security
   assert.equal(parts.get("max-age"), "0");
   assert.ok(parts.has("must-revalidate"));
   assert.ok(Number(parts.get("s-maxage")) > 0 && Number(parts.get("s-maxage")) <= 300, cache);
-  // Only the feed: no other route gets this rule.
-  assert.equal(routes.length, 2);
+  // Only the feed gets this rule: no other route sets Cache-Control.
+  const others = routes.filter((r) => r.source !== "/app/android.json");
+  assert.ok(others.every((r) => !r.headers.some((h) => h.key.toLowerCase() === "cache-control")));
 });

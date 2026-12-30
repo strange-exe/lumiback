@@ -236,7 +236,8 @@ def _file(path: Path) -> tuple[int, str]:
 def update_feed(feed: Path, build: int, notes: str, apks: Path, repo: str) -> None:
     """Point both channels of android.json at the release's APKs. min_build and the download
     page stay as they are; the top-level size and MD5 are the universal APK's, which builds
-    that download it themselves check."""
+    that download it themselves check. Refuses an older build, and the same build with other
+    APKs; a rerun with the same files rewrites the file unchanged."""
     data = json.loads(feed.read_text(encoding="utf-8"))
     base = f"https://github.com/{repo}/releases/download/build-{build}"
     files = {abi: _file(apks / name) for abi, name in FEED_APKS.items()}

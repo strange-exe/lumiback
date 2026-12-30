@@ -1,7 +1,8 @@
 /**
  * Security headers. Pure (no Next.js imports) so it runs under `node --test`.
  *
- * SECURITY_HEADERS go on every response (next.config.ts). The Content-Security-Policy is not
+ * SECURITY_HEADERS go on every response (next.config.ts, through headerRoutes(), which also
+ * gives the update feed its cache rule). The Content-Security-Policy is not
  * among them: it needs a fresh nonce per request, so proxy.ts builds it with
  * contentSecurityPolicy() and sets it on both the request (Next.js reads the nonce from there and
  * puts it on its own scripts) and the response. Every page already renders per request (the root
