@@ -146,7 +146,7 @@ it("tells the server this app draws the update notice and the late check itself"
 
 const OUTING = "3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b";
 
-it("the same task draws the late check and answers its buttons with the app closed", async () => {
+it("the same task draws the late check and never answers its buttons", async () => {
   const task = TaskManager.defineTask.mock.calls[0][1] as (body: { data: unknown }) => unknown;
   const late = {
     lumiback: "late_check",
@@ -163,25 +163,16 @@ it("the same task draws the late check and answers its buttons with the app clos
     }),
   );
   expect(api).not.toHaveBeenCalled(); // drawing it answers nothing
-  // On my way, pressed with the app closed: Expo hands the press to the task.
-  await task({
-    data: {
-      actionIdentifier: "on_my_way",
-      notification: { request: { identifier: `late:${OUTING}` } },
-    },
-  });
-  expect(api).toHaveBeenCalledTimes(1);
-  expect(api).toHaveBeenCalledWith("/outings/current/late-reply", {
-    method: "POST",
-    body: { reply: "on_my_way", outing_id: OUTING },
-    self: true,
-  });
-});
-
-it("leaves I'm safe to the app it opens, so the answer goes once", async () => {
-  const task = TaskManager.defineTask.mock.calls[0][1] as (body: { data: unknown }) => unknown;
-  await task({
-    data: { actionIdentifier: "safe", notification: { request: { identifier: `late:${OUTING}` } } },
-  });
+  // A button handed to the task (pressed with the app closed, perhaps on a locked screen, or on
+  // a phone still showing the old background On my way button): both open the app, which
+  // answers once the phone is unlocked (notify.ts openResponse; audit run-25, owner 2026-12-31).
+  for (const action of ["on_my_way", "safe"]) {
+    await task({
+      data: {
+        actionIdentifier: action,
+        notification: { request: { identifier: `late:${OUTING}` } },
+      },
+    });
+  }
   expect(api).not.toHaveBeenCalled();
 });

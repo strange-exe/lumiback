@@ -336,24 +336,30 @@ export const BOARD_CHANNEL = "hostel-board";
 export const SAFETY_CHANNEL = "safety-alerts";
 
 /**
- * The late check's buttons (backend push.LATE_CHECK). On my way answers in the background,
- * without opening the app (Uber RideCheck, Life360 check-ins). I'm safe opens the app (owner,
- * 2026-12-25): from a locked screen Android asks for the unlock first, so whoever says the
- * student is safe has unlocked their phone; the app then sends the answer (notify.ts
- * openResponse), never the background task. Android drops ':' and '-' in category ids, hence
- * the underscore; the action ids are the late-reply API's own answers.
+ * The late check's buttons (backend push.LATE_CHECK). Both open the app: from a locked screen
+ * Android asks for the unlock first, so whoever answers for the student has unlocked their
+ * phone (owner, 2026-12-25 for I'm safe; 2026-12-31 for On my way, after audit run-25 found a
+ * background answer could be sent from a locked phone). The app then sends the answer
+ * (notify.ts openResponse), never the background task. Android drops ':' and '-' in category
+ * ids, hence the underscore; the action ids are the late-reply API's own answers.
  */
 export const LATE_CHECK_CATEGORY = "late_check";
 export const LATE_CHECK_ACTIONS = [
-  { identifier: "on_my_way", buttonTitle: "On my way", options: { opensAppToForeground: false } },
+  { identifier: "on_my_way", buttonTitle: "On my way", options: { opensAppToForeground: true } },
   { identifier: "safe", buttonTitle: "I'm safe", options: { opensAppToForeground: true } },
 ] as const;
 export type LateReply = (typeof LATE_CHECK_ACTIONS)[number]["identifier"];
 const LATE_REPLIES: readonly string[] = LATE_CHECK_ACTIONS.map((a) => a.identifier);
 
-/** This button opens the app, which answers it (the background task leaves it alone). */
-export function opensApp(reply: LateReply): boolean {
-  return LATE_CHECK_ACTIONS.some((a) => a.identifier === reply && a.options.opensAppToForeground);
+/**
+ * Whether a button press on this phone went through the unlock, so the app may answer it as
+ * pressed. expo-notifications 57.0.26 gives a button that opens the app an activity
+ * PendingIntent (which Android puts behind the keyguard) only on API 31 and up; below that the
+ * press reaches a broadcast receiver that starts the app without an unlock. There the app opens
+ * Today and the person answers on screen.
+ */
+export function pressAnswers(os: string, version: string | number): boolean {
+  return os === "android" && Number(version) >= 31;
 }
 
 // The late check's tag (backend alerts.late_alerts): "late:" and the outing's id, nothing else.

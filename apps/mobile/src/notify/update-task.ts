@@ -1,15 +1,9 @@
 import * as Notifications from "expo-notifications";
 import * as TaskManager from "expo-task-manager";
 
-import { answerLateCheck, drawLateCheck } from "@/notify/late-check";
+import { drawLateCheck } from "@/notify/late-check";
 import { ensureCategories, ensureChannels } from "@/notify/notify";
-import {
-  APP_UPDATE_CATEGORY,
-  APP_UPDATES_CHANNEL,
-  lateAnswerFromTask,
-  opensApp,
-  updateFromTask,
-} from "@/notify/plan";
+import { APP_UPDATE_CATEGORY, APP_UPDATES_CHANNEL, updateFromTask } from "@/notify/plan";
 
 /**
  * Draws the developers' update announcement with its Changelog and Update buttons, even with
@@ -50,18 +44,13 @@ export async function drawUpdate(taskData: unknown): Promise<void> {
   }
 }
 
-/** A late check's button pressed while the app wasn't open (Expo hands it to this task). I'm
- * safe opens the app, which answers it (notify.ts openResponse): answered here too, it would go
- * twice, from a headless run that races the app starting. */
-async function answerFromTask(taskData: unknown): Promise<void> {
-  const answer = lateAnswerFromTask(taskData);
-  if (answer && !opensApp(answer.reply)) await answerLateCheck(answer);
-}
-
-// One task for every push the app draws, and for the late check's buttons: its name is what
-// phones registered (registerTaskAsync), so it stays. Each part ignores what isn't its own.
+// One task for every push the app draws: its name is what phones registered
+// (registerTaskAsync), so it stays. Each part ignores what isn't its own. A late check's button
+// handed to this task (pressed with the app closed, perhaps on a locked screen) is never
+// answered here: both buttons open the app, which answers once the phone is unlocked
+// (notify.ts openResponse; audit run-25, owner 2026-12-31).
 TaskManager.defineTask(UPDATE_TASK, async ({ data }) => {
-  await Promise.all([drawUpdate(data), drawLateCheck(data), answerFromTask(data)]);
+  await Promise.all([drawUpdate(data), drawLateCheck(data)]);
 });
 
 void Notifications.registerTaskAsync(UPDATE_TASK).catch(() => undefined);

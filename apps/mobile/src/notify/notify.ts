@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import * as Notifications from "expo-notifications";
 import { useEffect } from "react";
+import { Platform } from "react-native";
 
 import { boardTapParams, staleBoardNotifications } from "@/lib/board";
 import { loadPrefs } from "@/lib/prefs";
@@ -14,7 +15,7 @@ import {
   followRequestNotice,
   isDataOnlyPush,
   lateAnswer,
-  opensApp,
+  pressAnswers,
   RETURN_DUE,
   RETURN_SOON,
   returnReminders,
@@ -227,21 +228,21 @@ export function useNotificationRoutes(enabled: boolean): void {
  * One tapped notification or button. `live`: it came while the app was running (the
  * listener), not as the press that launched it (Expo keeps that one for the next launch).
  *
- * A late check's button answers in place: with the app open Android hands it to the app, not
- * to the background task (expo-notifications 57.0.26 ExpoHandlingDelegate
- * handleNotificationResponse runs the task only when the app isn't in the foreground), so the
- * app answers it here and the screen stays put. I'm safe opens the app (plan.ts), and only the
- * app answers it: the press that launched the app (`live` false) is answered here too, on
- * Today. On my way kept for the next launch was answered by the task when it happened: it
- * only opens Today.
+ * A late check's button: both open the app (plan.ts), so a locked phone asks for the unlock
+ * first, and only the app answers (the background task never does). On Android 12 and up the
+ * press went through that unlock, so it is answered here: in place when the app was open
+ * (`live`), on Today when it launched the app. On Android 7 to 11 a button can start the app
+ * without the unlock (plan.ts pressAnswers), so the press only opens Today, where the person
+ * answers on screen.
  */
 export function openResponse(response: Notifications.NotificationResponse, live: boolean): void {
   Notifications.clearLastNotificationResponse(); // handled: don't reopen on the next mount
   const { identifier, content } = response.notification.request;
   const answer = lateAnswer(response.actionIdentifier, identifier);
   if (answer) {
-    if (live || opensApp(answer.reply)) void answerLateCheck(answer);
-    if (!live) router.navigate("/today");
+    const inPlace = pressAnswers(Platform.OS, Platform.Version);
+    if (inPlace) void answerLateCheck(answer);
+    if (!live || !inPlace) router.navigate("/today");
     return;
   }
   const target = tapTarget(content.data, response.actionIdentifier);

@@ -10,13 +10,13 @@ import {
   lateAnswerFromTask,
   lateAnswerOutcome,
   lateCheckFromTask,
-  opensApp,
+  pressAnswers,
   SAFETY_CHANNEL,
 } from "@/notify/plan";
 
 /**
- * The late check ("Are you OK?" at 30 minutes late) with On my way, which answers it without
- * opening the app (Uber RideCheck, Life360 check-ins), and I'm safe, which opens it. With the
+ * The late check ("Are you OK?" at 30 minutes late) with On my way and I'm safe, which both
+ * open the app (so a locked phone asks for the unlock first) and answer there. With the
  * server's LATE_CHECK_DRAWN_BY_APP on, it sends it data-only to apps that draw it
  * (draws_checks), the background task draws it on Safety alerts, and a button press posts the
  * existing late-reply for the alert's own outing.
@@ -113,14 +113,21 @@ describe("reading what Expo hands over", () => {
     expect(lateAnswerFromTask(undefined)).toBeNull();
   });
 
-  it("On my way answers from the notification; I'm safe opens the app (unlocking first)", () => {
+  it("both buttons open the app, so a locked phone asks for the unlock first (Android 12+)", () => {
+    // Audit run-25 NV: On my way used to answer in the background, from a locked screen too.
     expect(LATE_CHECK_ACTIONS.map((a) => [a.identifier, a.options.opensAppToForeground])).toEqual([
-      ["on_my_way", false],
+      ["on_my_way", true],
       ["safe", true],
     ]);
-    expect(opensApp("on_my_way")).toBe(false);
-    expect(opensApp("safe")).toBe(true);
     expect(LATE_CHECK_CATEGORY).toMatch(/^[a-z_]+$/); // Android drops ':' and '-'
+  });
+
+  it("answers from a press only where opening the app needs the unlock", () => {
+    expect(pressAnswers("android", 31)).toBe(true); // Android 12
+    expect(pressAnswers("android", 35)).toBe(true);
+    expect(pressAnswers("android", 30)).toBe(false); // Android 11: may start behind the lock
+    expect(pressAnswers("android", 24)).toBe(false);
+    expect(pressAnswers("ios", "18.0")).toBe(false);
   });
 
   it("says what became of the answer", () => {
