@@ -798,3 +798,81 @@ def test_logout_revokes_the_family(client):
 def test_logout_with_unknown_token_is_harmless(client):
     r = client.post("/auth/logout", json={"refresh_token": "unknown"})
     assert r.status_code == 204
+
+
+# ---------- ending the app's shares at sign-out (audit run-26) ----------
+# The app signs out on the phone after 8 s whatever the server does; a share stop it could not
+# send then has no access token left. It sends the share ids with the sign-in's refresh token
+# here, just before /auth/logout revokes that token.
+
+
+def _share(client, headers: dict[str, str], source: str = "app") -> str:
+    r = client.post("/sessions", json={"source": source, "duration_minutes": 120}, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def _status(db, share_id: str) -> str:
+    return db.execute(
+        text("SELECT status FROM share_sessions WHERE id = :s"), {"s": share_id}
+    ).scalar_one()
+
+
+def _end_app_shares(client, token: str, ids: list[str]):
+    return client.post("/auth/logout/app-shares", json={"refresh_token": token, "session_ids": ids})
+
+
+def test_sign_out_ends_the_app_shares_it_names(client, db):
+    register(client, "a@example.com")
+    tokens = login(client, "a@example.com")
+    headers = auth_header(tokens)
+    app_share = _share(client, headers)
+    r = _end_app_shares(client, tokens["refresh_token"], [app_share])
+    assert r.status_code == 204
+    assert _status(db, app_share) == "revoked"  # ended like a stop (which deletes the location)
+
+
+def test_sign_out_leaves_shares_the_app_did_not_start(client, db):
+    register(client, "a@example.com")
+    tokens = login(client, "a@example.com")
+    manual = _share(client, auth_header(tokens), source="tab_live")
+    assert _end_app_shares(client, tokens["refresh_token"], [manual]).status_code == 204
+    assert _status(db, manual) == "active"
+
+
+def test_sign_out_never_ends_someone_elses_share(client, db):
+    register(client, "a@example.com")
+    register(client, "b@example.com")
+    mine = login(client, "a@example.com")
+    theirs = _share(client, auth_header(login(client, "b@example.com")))
+    assert _end_app_shares(client, mine["refresh_token"], [theirs]).status_code == 204
+    assert _status(db, theirs) == "active"
+
+
+@pytest.mark.parametrize("token", ["unknown", "signed-out"])
+def test_ending_app_shares_needs_a_live_sign_in(client, db, token):
+    register(client, "a@example.com")
+    tokens = login(client, "a@example.com")
+    share = _share(client, auth_header(tokens))
+    if token == "signed-out":
+        client.post("/auth/logout", json={"refresh_token": tokens["refresh_token"]})
+        token = tokens["refresh_token"]
+    assert _end_app_shares(client, token, [share]).status_code == 204  # says nothing either way
+    assert _status(db, share) == "active"
+
+
+def test_a_token_rotated_during_the_wait_still_ends_the_share(client, db):
+    # A refresh may answer the server while the phone has given up waiting: the token the phone
+    # kept was retired seconds ago, inside the retry window, and the sign-in is still on.
+    register(client, "a@example.com")
+    tokens = login(client, "a@example.com")
+    share = _share(client, auth_header(tokens))
+    assert _refresh(client, tokens["refresh_token"]).status_code == 200
+    assert _end_app_shares(client, tokens["refresh_token"], [share]).status_code == 204
+    assert _status(db, share) == "revoked"
+
+
+def test_ending_app_shares_takes_a_bounded_list(client):
+    ids = [str(uuid.uuid4()) for _ in range(11)]
+    assert _end_app_shares(client, "unknown", ids).status_code == 422
+    assert _end_app_shares(client, "unknown", []).status_code == 422

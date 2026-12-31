@@ -23,13 +23,14 @@ from app.api.deps import (
 )
 from app.config import Settings
 from app.email import Email, Mailer
-from app.models import LinkPurpose, SessionStatus, ShareSession, ShareViewer, User
+from app.models import LinkPurpose, SessionStatus, ShareSession, ShareSource, ShareViewer, User
 from app.realtime import AccessChanged
 from app.schemas import (
     ChangePasswordIn,
     DeleteAccountIn,
     DeviceOut,
     EmailIn,
+    EndAppSharesIn,
     LinkInfoOut,
     LinkTokenIn,
     LoginIn,
@@ -59,6 +60,7 @@ from app.services import (
     refresh_tokens,
     verification,
 )
+from app.services import sessions as share_sessions
 from app.services.safe_return import canonical_address
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -177,6 +179,8 @@ RENEW_PER_USER = Limit(max_hits=60, window_seconds=3600)  # across all of one's 
 RETRIES_PER_TOKEN = Limit(
     max_hits=15, window_seconds=int(refresh_tokens.RETRY_WINDOW.total_seconds())
 )
+# Ending the app's shares at sign-out: one call per sign-out, so a handful is plenty.
+END_SHARES_PER_SIGN_IN = Limit(max_hits=10, window_seconds=3600)
 VERIFY_FAILURES_PER_IP = Limit(max_hits=200, window_seconds=3600)
 # Verifies past a code's open tries that send a password: each runs Argon2 (owner decision D3).
 VERIFY_CONTESTED_PER_IP = Limit(max_hits=20, window_seconds=3600)
@@ -734,6 +738,51 @@ async def refresh(
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(body: RefreshIn, session: SessionDep) -> Response:
     await refresh_tokens.revoke_by_token(session, body.refresh_token)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/logout/app-shares", status_code=status.HTTP_204_NO_CONTENT)
+async def end_app_shares(
+    body: EndAppSharesIn,
+    request: Request,
+    session: SessionDep,
+    limiter: LimiterDep,
+    hub: HubDep,
+) -> Response:
+    """Sign-out in the app ends the shares the phone was sending, like a stop (audit run-26).
+    The app signs out on the phone once it stops waiting for the server, so a stop it could
+    not send has no access token left: the sign-in's refresh token speaks for it instead, sent
+    just before /auth/logout revokes it. Only the token owner's own shares started in the app;
+    a safe-return share (source outing) keeps running, as the app's own stop leaves it. The
+    answer is 204 whatever was found."""
+    renewing = await refresh_tokens.renewing_sign_in(session, body.refresh_token)
+    try:
+        if renewing is None:
+            await limiter.hit("logout-shares:ip", client_ip(request), REFUSED_REFRESH_PER_IP)
+        else:
+            key = str(renewing.family_id)
+            await limiter.hit("logout-shares:sign-in", key, END_SHARES_PER_SIGN_IN)
+    except RateLimited as e:
+        raise too_many(e) from None
+    if renewing is None:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    owned = list(
+        (
+            await session.execute(
+                select(ShareSession.id).where(
+                    ShareSession.id.in_(set(body.session_ids)),
+                    ShareSession.sharer_id == renewing.user_id,
+                    ShareSession.source == ShareSource.APP,
+                    ShareSession.status == SessionStatus.ACTIVE,
+                )
+            )
+        ).scalars()
+    )
+    for share_id in owned:
+        if await share_sessions.end(
+            session, share_id, status=SessionStatus.REVOKED, reason="stopped_by_sharer"
+        ):
+            await hub.publish(AccessChanged(share_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -134,6 +134,13 @@ class RefreshIn(Input):
     refresh_token: str = Field(min_length=1, max_length=200)
 
 
+class EndAppSharesIn(Input):
+    """Sign-out in the app after it stopped waiting: the shares this phone was sending."""
+
+    refresh_token: str = Field(min_length=1, max_length=200)
+    session_ids: list[uuid.UUID] = Field(min_length=1, max_length=10)
+
+
 class DeviceOut(BaseModel):
     """One signed-in device (a sign-in that's still on)."""
 
