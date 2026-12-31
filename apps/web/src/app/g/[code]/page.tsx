@@ -19,7 +19,11 @@ export default function GateCodePage(): ReactNode {
   return (
     <div className="ambient">
       <div className="mx-auto flex min-h-dvh max-w-xl flex-col px-4 sm:px-6">
-        <main className="flex flex-1 flex-col items-start justify-center gap-6 py-12">
+        <main
+          id="content"
+          tabIndex={-1}
+          className="flex flex-1 flex-col items-start justify-center gap-6 py-12"
+        >
           {/* The Lantern stays here as illustration (redesign.md section 7 carry-over). */}
           <Lantern lit className="h-24 w-20" />
           <div className="flex flex-col gap-4">

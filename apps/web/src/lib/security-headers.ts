@@ -2,12 +2,13 @@
  * Security headers. Pure (no Next.js imports) so it runs under `node --test`.
  *
  * SECURITY_HEADERS go on every response (next.config.ts, through headerRoutes(), which also
- * gives the update feed its cache rule). The Content-Security-Policy is not
+ * gives the update feed its cache rule). A production build adds HSTS to them; development,
+ * which is plain http on localhost, does not. The Content-Security-Policy is not
  * among them: it needs a fresh nonce per request, so proxy.ts builds it with
  * contentSecurityPolicy() and sets it on both the request (Next.js reads the nonce from there and
  * puts it on its own scripts) and the response. Every page already renders per request (the root
  * layout reads the session cookie), which nonces require.
- * Guide: node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md
+ * Guide: node_modules/next/dist/docs/app/guides/content-security-policy.md
  */
 export const SECURITY_HEADERS: { key: string; value: string }[] = [
   // Nothing frames the site (no iframe in the web app; the mobile app's map WebView loads its
@@ -23,19 +24,35 @@ export const SECURITY_HEADERS: { key: string; value: string }[] = [
   },
 ];
 
+/**
+ * Browsers that have seen this use https only, for two years, for the host that sent it and any
+ * host under it. Sent by the site's own subdomain it does not reach the parent domain. No
+ * `preload`: that is a decision for the whole parent domain and is slow to undo
+ * (hstspreload.org). To withdraw it, serve max-age=0 over https; removing the header is not
+ * enough.
+ */
+export const HSTS: { key: string; value: string } = {
+  key: "Strict-Transport-Security",
+  value: "max-age=63072000; includeSubDomains",
+};
+
 /** OpenStreetMap's standard tiles (components/map/LiveMap.tsx). */
 const MAP_TILES = "https://tile.openstreetmap.org";
 
 /**
  * The routes next.config.ts gives headers() (checked before /public files): SECURITY_HEADERS
- * everywhere, and a short cache for the in-app update feed. The installed app asks for the feed
- * with no-store, but a CDN in front of the site (Cloudflare, Vercel) could otherwise hold an old
- * copy and delay a new build, a security fix included. Browsers revalidate every time; a CDN may
- * keep it 5 minutes at most.
+ * everywhere (with HSTS in production), and a short cache for the in-app update feed. The
+ * installed app asks for the feed with no-store, but a CDN in front of the site (Cloudflare,
+ * Vercel) could otherwise hold an old copy and delay a new build, a security fix included.
+ * Browsers revalidate every time; a CDN may keep it 5 minutes at most.
  */
-export function headerRoutes(): { source: string; headers: { key: string; value: string }[] }[] {
+export function headerRoutes({
+  production,
+}: {
+  production: boolean;
+}): { source: string; headers: { key: string; value: string }[] }[] {
   return [
-    { source: "/:path*", headers: SECURITY_HEADERS },
+    { source: "/:path*", headers: production ? [...SECURITY_HEADERS, HSTS] : SECURITY_HEADERS },
     {
       source: "/app/android.json",
       headers: [

@@ -21,7 +21,13 @@ export function AuthShell({ children }: { children: ReactNode }): ReactNode {
             Lumiback
           </Link>
         </header>
-        <main className="flex flex-1 flex-col justify-center gap-6 pb-12 pt-4">{children}</main>
+        <main
+          id="content"
+          tabIndex={-1}
+          className="flex flex-1 flex-col justify-center gap-6 pb-12 pt-4"
+        >
+          {children}
+        </main>
         <SiteFooter />
       </div>
     </div>

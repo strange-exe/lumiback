@@ -1,9 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type BrowserContext, type Page } from "./fixtures";
 
+import { FAULT_HEADER } from "../src/lib/test-faults";
 import {
   allowLocation,
   ensureIn,
+  FIRST_SHARE_TIMEOUT,
   newJoinCode,
   startSharing,
   stopSharing,
@@ -94,7 +96,17 @@ test.describe("live sharing", () => {
 
     await expect(guest.getByRole("heading", { name: `${SHARER}'s way back` })).toBeVisible();
     await expect(guest.getByText(/^Live · updated/)).toBeVisible();
+    // The live region holds the state alone. The ticking "updated … ago" sits beside it, so a
+    // screen reader is not made to repeat the line every few seconds.
+    for (const view of [guest, page]) {
+      await expect(view.locator('[aria-live="polite"]').filter({ hasText: /^Live$/ })).toHaveCount(
+        1,
+      );
+    }
     await expect(guest.getByRole("region", { name: /accurate to about 12 metres/ })).toBeVisible();
+    // A 48 px target, like every standalone control (redesign.md 2.1).
+    const maps = (await guest.getByRole("link", { name: "Open in Google Maps" }).boundingBox())!;
+    expect(maps.height, JSON.stringify(maps)).toBeGreaterThanOrEqual(48);
 
     // The student moves; the guest's map follows without a reload.
     await page.context().setGeolocation({ latitude: 30.2701, longitude: 77.9969, accuracy: 30 });
@@ -240,6 +252,51 @@ test.describe("live sharing", () => {
     await guest.context().close();
   });
 
+  test("the sharer's screen says paused while their location isn't reaching the server", async ({
+    page,
+  }) => {
+    await stopSharing(page);
+    // Fail the server's own call for the location upload only (src/lib/test-faults.ts): the
+    // share starts, but no position lands.
+    const uploads = "**/api/share/*/location";
+    await page.route(uploads, async (route) =>
+      route.continue({
+        headers: { ...(await route.request().allHeaders()), [FAULT_HEADER]: "/sessions" },
+      }),
+    );
+    const refused = page.waitForResponse(
+      (response) => response.request().method() === "PUT" && response.url().endsWith("/location"),
+      { timeout: FIRST_SHARE_TIMEOUT },
+    );
+    await page.getByRole("button", { name: "Start sharing" }).click();
+    // 503 is the injected failure. A 403 would be the route's same-origin check, which would
+    // also read as "paused" and prove nothing.
+    expect((await refused).status()).toBe(503);
+
+    await expect(page.getByRole("heading", { name: "You're sharing your location" })).toBeVisible({
+      timeout: FIRST_SHARE_TIMEOUT,
+    });
+    await expect(page.getByText("Paused: your location isn't getting through")).toBeVisible();
+    await expect(page.getByText(/isn't reaching Lumiback/)).toBeVisible();
+    await expect(page.getByText(/^Live/)).toHaveCount(0);
+
+    // The strip on other pages agrees. An in-app link: loading a page would end the tab's share.
+    await page.getByRole("link", { name: "Today" }).click();
+    const bar = page.getByRole("link", { name: /^Sharing paused · 0 viewers/ });
+    await expect(bar).toBeVisible();
+    await bar.click();
+    await expect(page).toHaveURL(/\/share$/);
+
+    // The connection comes back, and the next fix lands: the screen recovers by itself. The
+    // student moves to produce that fix, because the browser's mocked location answers the
+    // 20 s heartbeat only when the position has changed.
+    await page.unroute(uploads);
+    await page.context().setGeolocation({ latitude: 30.2701, longitude: 77.9969, accuracy: 30 });
+    await expect(page.getByText(/^Live · updated/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/isn't reaching Lumiback/)).toHaveCount(0);
+    await stopSharing(page);
+  });
+
   test("while sharing, every page says so", async ({ page }) => {
     await startSharing(page);
     await page.getByRole("link", { name: "Today" }).click();
@@ -247,6 +304,12 @@ test.describe("live sharing", () => {
     await expect(bar).toBeVisible();
     // A 48 px target (redesign.md 2.1), opaque accent: it is a status, not glass.
     expect((await bar.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    // The status dot shows while sharing works: it is not drawn in the strip's own colour.
+    const colours = await bar.evaluate((link) => {
+      const dot = link.querySelector('span[aria-hidden="true"]')!;
+      return [getComputedStyle(dot).backgroundColor, getComputedStyle(link).backgroundColor];
+    });
+    expect(colours[0]).not.toBe(colours[1]);
     await bar.click();
     await expect(page).toHaveURL(/\/share$/);
     await stopSharing(page);

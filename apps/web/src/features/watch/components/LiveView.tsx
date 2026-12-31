@@ -7,6 +7,7 @@ import { Lantern } from "@/components/illustrations/Lantern";
 import { LiveMap } from "@/components/map/LiveMap";
 import { dueLine } from "@/features/outings/running-late";
 import { formatTime } from "@/features/outings/time";
+import { STALE_MS } from "@/features/share/sender-status";
 import type { ClaimResult } from "@/features/watch/access";
 import { claimWatchKey } from "@/features/watch/actions";
 import { TERMINAL, type WatchEvent } from "@/features/watch/events";
@@ -17,7 +18,6 @@ import { useNow } from "@/lib/use-now";
 
 type Phase = "connecting" | "pending" | "live" | "ended" | "gone" | "offline";
 
-const STALE_MS = 60_000; // matches the backend: no update for a minute reads as paused
 const MAX_SILENT_RETRIES = 5;
 
 function endedText(reason: string, name: string): string {
@@ -164,7 +164,10 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
             ? "Their location is no longer visible to you."
             : "It may have ended, or this browser hasn't joined it. Ask them for a new code."}
         </p>
-        <Link href="/join" className="font-bold text-accent underline-offset-4 hover:underline">
+        <Link
+          href="/join"
+          className="inline-flex min-h-12 items-center font-bold text-accent underline-offset-4 hover:underline"
+        >
           Enter a new code
         </Link>
       </section>
@@ -192,13 +195,22 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
     );
   }
 
-  const status = fake
+  // The line is two spans. `state` is the live region: its text changes only when the state
+  // does, so a screen reader speaks it once. `detail` carries the clock, which ticks every few
+  // seconds and is never announced.
+  const state = fake
     ? "Location faked by a mock-location app"
     : !location
       ? "Waiting for their first location…"
       : paused
-        ? `Paused · last update ${ago(recordedAt ?? 0, now)}. Their phone may be locked or offline.`
-        : `Live · updated ${now ? ago(recordedAt ?? 0, now) : "just now"}`;
+        ? "Paused. Their phone may be locked or offline."
+        : "Live";
+  const detail =
+    fake || !location
+      ? ""
+      : paused
+        ? ` Last update ${ago(recordedAt ?? 0, now)}.`
+        : ` · updated ${now ? ago(recordedAt ?? 0, now) : "just now"}`;
 
   return (
     <section aria-labelledby="watch-heading" className="flex flex-col gap-6">
@@ -210,7 +222,10 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
             aria-hidden="true"
             className={`size-2 rounded-full ${fake ? "bg-danger" : location && !paused ? "bg-accent" : "bg-muted"}`}
           />
-          <span aria-live="polite">{status}</span>
+          <span>
+            <span aria-live="polite">{state}</span>
+            <span>{detail}</span>
+          </span>
         </p>
         <h1 id="watch-heading" className="mt-1 font-display text-title text-ink">
           {share ? `${share.sharer.name}'s way back` : "Live location"}
@@ -259,7 +274,7 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
           href={`https://www.google.com/maps/search/?api=1&query=${location.lat},${location.lng}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="self-start font-bold text-accent underline-offset-4 hover:underline"
+          className="inline-flex min-h-12 items-center self-start font-bold text-accent underline-offset-4 hover:underline"
         >
           Open in Google Maps
         </a>

@@ -68,7 +68,7 @@ export default async function Landing(): Promise<ReactNode> {
         </div>
       </header>
 
-      <main className="flex flex-1 flex-col">
+      <main id="content" tabIndex={-1} className="flex flex-1 flex-col">
         {/* Full bleed, under the header: the dark hero field with its ambient light. No photo
             (owner, 2026-12-29). On a phone it is as tall as its words, which start just under the
             header; from md it is min(88svh, 47.5rem) tall with the text at the bottom, the

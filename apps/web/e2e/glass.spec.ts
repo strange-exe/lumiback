@@ -391,6 +391,10 @@ test.describe("the landing hero", () => {
         // Keyboard focus: every hero and header control rings in --hero-focus.
         await page.mouse.move(0, 0);
         const rings: string[] = [];
+        // The skip link is the first stop on every page (components/ui/SkipLink.tsx). It is a
+        // pill of its own on top of the page, not a hero control.
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
         // Header (2), then the hero's three: nothing else comes before them.
         for (let i = 0; i < 5; i++) {
           await page.keyboard.press("Tab");

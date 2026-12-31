@@ -9,7 +9,7 @@ import {
   REFRESH_COOKIE,
   REFRESH_MAX_AGE,
 } from "@/lib/cookies";
-import { whenRefreshUnavailable } from "@/lib/refresh-policy";
+import { isAssetPath, whenRefreshUnavailable } from "@/lib/refresh-policy";
 import { PATH_HEADER, requestPath } from "@/lib/safe-next";
 import { contentSecurityPolicy, newNonce } from "@/lib/security-headers";
 import type { TokenPair } from "@/lib/types";
@@ -95,7 +95,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   const access = request.cookies.get(ACCESS_COOKIE)?.value;
   const refresh = request.cookies.get(REFRESH_COOKIE)?.value;
-  if (access || !refresh) return next();
+  // An asset path gets the CSP and nothing else (see isAssetPath and the matcher below).
+  if (access || !refresh || isAssetPath(request.nextUrl.pathname)) return next();
 
   const clientIp = clientIpFrom(request.headers, IP_TRUST);
   const outcome = await refreshOnce(refresh, clientIp);
@@ -141,8 +142,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 // app/android.json is the update feed: a static file that security-headers.ts marks shareable by
 // the CDN (public, s-maxage=300). The proxy must not run on it, or a session refresh would set the
 // visitor's new tokens as cookies on a response a shared cache may keep and hand to someone else.
+//
+// Paths that look like an image or the manifest are not excluded: when no such file exists the
+// answer is the HTML not-found page, which needs the CSP like any other page. The proxy gives
+// them the header and never refreshes a session on them (isAssetPath), for the reason above.
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|icon.svg|app/android\\.json$|.*\\.(?:svg|png|ico|webp|avif|webmanifest)$).*)",
-  ],
+  matcher: ["/((?!_next/static|_next/image|app/android\\.json$).*)"],
 };

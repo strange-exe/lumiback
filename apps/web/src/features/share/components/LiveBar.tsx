@@ -5,7 +5,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { isSending, senderState } from "@/features/share/sender-status";
 import { useShare } from "@/features/share/ShareProvider";
+import type { ShareSession } from "@/lib/types";
+import { useNow } from "@/lib/use-now";
 
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -17,9 +20,17 @@ function plural(n: number, word: string): string {
  * the person sharing. Hidden on /share itself, which shows all of this in full.
  */
 export function LiveBar(): ReactNode {
-  const { session, problem, sendingHere } = useShare();
+  const { session } = useShare();
   const path = usePathname();
   if (!session || path === "/share") return null;
+  return <Bar session={session} />;
+}
+
+/** The strip itself. Apart from the guard above so its clock only runs while a share does. */
+function Bar({ session }: { session: ShareSession }): ReactNode {
+  const { problem, sentAt, sendFailed, sendingHere } = useShare();
+  const now = useNow(5_000);
+  const sender = senderState({ sendingHere, problem, sentAt, sendFailed, now });
 
   const watching = session.viewers.filter((v) => v.status === "granted").length;
   const waiting = session.viewers.filter((v) => v.status === "pending").length;
@@ -31,17 +42,20 @@ export function LiveBar(): ReactNode {
     >
       {/* Opaque accent, not glass: it is a status (redesign.md section 3). */}
       <span className="mx-auto flex min-h-12 max-w-xl items-center gap-2 px-4 py-2 text-small">
+        {/* On the accent strip the dot takes the strip's text colour, which every theme defines
+            against the accent. The accent itself (or the LED colour, equal to it in one theme)
+            would be invisible here. */}
         <span
           aria-hidden="true"
-          className={`size-2 shrink-0 rounded-full ${problem || !sendingHere ? "bg-on-accent/50" : "bg-accent"}`}
+          className={`size-2 shrink-0 rounded-full ${isSending(sender) ? "bg-on-accent" : "bg-on-accent/50"}`}
         />
         <span className="min-w-0 flex-1 truncate">
           <strong>
-            {!sendingHere
+            {sender === "elsewhere"
               ? "Sharing on, not from this browser"
-              : problem
-                ? "Sharing paused"
-                : "Sharing your location"}
+              : isSending(sender)
+                ? "Sharing your location"
+                : "Sharing paused"}
           </strong>
           <span className="opacity-85">
             {" "}

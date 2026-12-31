@@ -35,6 +35,11 @@ interface ShareContextValue {
   fix: Fix | null;
   /** When the server last accepted a fix (ms since epoch). */
   sentAt: number | null;
+  /**
+   * The last upload of a fix did not reach the server (offline, rate limited, a server error).
+   * Cleared by the next one that does. See sender-status.ts for what the screen makes of it.
+   */
+  sendFailed: boolean;
   /** Why location is not coming through right now, in words a student can act on. */
   problem: string | null;
   /** Why the last share ended, for a one-line notice. */
@@ -145,6 +150,7 @@ export function ShareProvider({
   const [starting, setStarting] = useState(false);
   const [fix, setFix] = useState<Fix | null>(null);
   const [sentAt, setSentAt] = useState<number | null>(null);
+  const [sendFailed, setSendFailed] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [endedReason, setEndedReason] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0); // bump to restart location tracking
@@ -170,6 +176,7 @@ export function ShareProvider({
     if (!initial) {
       setFix(null);
       setSentAt(null);
+      setSendFailed(false);
       setProblem(null);
     }
   }
@@ -183,6 +190,7 @@ export function ShareProvider({
     setSession(null);
     setFix(null);
     setSentAt(null);
+    setSendFailed(false);
     setProblem(null);
     setEndedReason(reason);
   }, []);
@@ -222,11 +230,15 @@ export function ShareProvider({
         if (response.ok) {
           lastSent.current = Date.now();
           setSentAt(lastSent.current);
+          setSendFailed(false);
         } else if ([401, 404, 409].includes(response.status)) {
           await refresh(id); // ended elsewhere (time ran out, another tab), or signed out
+        } else {
+          setSendFailed(true); // rate limited or a server error: retried like a network blip
         }
       } catch {
-        // Network blip: the next fix or heartbeat tries again.
+        // Network blip: the next fix or heartbeat tries again. The screen says it didn't land.
+        setSendFailed(true);
       } finally {
         sending.current = false;
       }
@@ -413,11 +425,17 @@ export function ShareProvider({
   const sendFromHere = useCallback(() => {
     if (!sessionId) return;
     setProblem(null);
+    // A fresh start for this tab: "finding you" until its first fix lands, never "paused"
+    // because of an upload from an earlier spell of sending.
+    setSentAt(null);
+    setSendFailed(false);
     sendHere.set(sessionId);
   }, [sessionId]);
 
   const sendFor = useCallback((id: string) => {
     setProblem(null);
+    setSentAt(null);
+    setSendFailed(false);
     sendHere.set(id);
   }, []);
 
@@ -439,6 +457,7 @@ export function ShareProvider({
       starting,
       fix,
       sentAt,
+      sendFailed,
       problem,
       endedReason,
       screenAwake,
@@ -458,6 +477,7 @@ export function ShareProvider({
       starting,
       fix,
       sentAt,
+      sendFailed,
       problem,
       endedReason,
       screenAwake,

@@ -40,13 +40,22 @@ test("the proxy still runs on pages, actions and API paths that need the session
   }
 });
 
-test("the proxy still skips static assets", () => {
+test("the proxy still skips the build's own files", () => {
+  for (const url of ["/_next/static/chunks/a.js", "/_next/image?url=%2Fog.png&w=64&q=75"]) {
+    assert.equal(runsOn(url), false, url);
+  }
+});
+
+test("the proxy runs on image and manifest paths, so a missing one's not-found page has the CSP", () => {
+  // It never refreshes a session on them (isAssetPath in lib/refresh-policy.ts).
   for (const url of [
-    "/_next/static/chunks/a.js",
     "/icon.svg",
+    "/og.png",
     "/app/logo.png",
     "/manifest.webmanifest",
+    "/favicon.ico",
+    "/no-such-file.png",
   ]) {
-    assert.equal(runsOn(url), false, url);
+    assert.equal(runsOn(url), true, url);
   }
 });

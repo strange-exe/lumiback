@@ -21,7 +21,9 @@ export function PublicShell({ children }: { children: ReactNode }): ReactNode {
             Lumiback
           </Link>
         </header>
-        <main className="flex flex-1 flex-col gap-12 pb-16 pt-6">{children}</main>
+        <main id="content" tabIndex={-1} className="flex flex-1 flex-col gap-12 pb-16 pt-6">
+          {children}
+        </main>
         <SiteFooter />
       </div>
     </div>

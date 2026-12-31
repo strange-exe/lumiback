@@ -59,7 +59,9 @@ export default async function AppLayout({ children }: { children: ReactNode }): 
               ))}
             </nav>
           </header>
-          <main className="flex-1 pb-12 pt-2">{children}</main>
+          <main id="content" tabIndex={-1} className="flex-1 pb-12 pt-2">
+            {children}
+          </main>
           <footer className="flex flex-col gap-1 border-t border-line py-4 text-small text-muted sm:flex-row sm:items-center sm:justify-between">
             <span className="min-w-0 truncate">Signed in as {user.name}</span>
             <div className="-mx-4 flex flex-wrap items-center">

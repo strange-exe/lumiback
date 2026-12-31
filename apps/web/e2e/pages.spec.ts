@@ -1,3 +1,7 @@
+import type { Page } from "@playwright/test";
+
+import { ADMIN_STATE } from "../playwright.config";
+
 import { expect, test } from "./fixtures";
 
 import { watchForErrors } from "./helpers";
@@ -51,8 +55,93 @@ test("every script on a page carries the response's nonce", async ({ request }) 
   expect(response.headers()["permissions-policy"]).toContain("geolocation=(self)");
 });
 
+test("a missing image path is still an HTML page under the CSP", async ({ request }) => {
+  const response = await request.get("/no-such-file.png");
+  expect(response.status()).toBe(404);
+  expect(response.headers()["content-type"]).toContain("text/html");
+  const csp = response.headers()["content-security-policy"] ?? "";
+  expect(csp).toContain("script-src 'self' 'nonce-");
+  expect(csp).toContain("object-src 'none'");
+});
+
+test("real static files still load, and never carry a session cookie", async ({ request }) => {
+  for (const [path, type] of [
+    ["/og.png", "image/png"],
+    ["/icon.svg", "image/svg+xml"],
+    ["/apple-icon.png", "image/png"],
+    ["/icons/lantern-192.png", "image/png"],
+    ["/manifest.webmanifest", "application/manifest+json"],
+  ] as const) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()["content-type"], path).toContain(type);
+    expect(response.headers()["set-cookie"], path).toBeUndefined();
+  }
+});
+
+/** The first Tab lands on the skip link, it shows, and following it moves focus into <main>. */
+async function expectSkipLink(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await page.keyboard.press("Tab");
+  const skip = page.getByRole("link", { name: "Skip to content" });
+  await expect(skip, path).toBeFocused();
+  await expect(skip, path).toBeVisible();
+  // Out of sight until focused, then a 48 px pill fixed at the top left, over the header.
+  const box = (await skip.boundingBox())!;
+  expect(await skip.evaluate((a) => getComputedStyle(a).position), path).toBe("fixed");
+  expect(box.x, JSON.stringify(box)).toBeGreaterThanOrEqual(0);
+  expect(box.y, JSON.stringify(box)).toBeGreaterThanOrEqual(0);
+  expect(box.width, JSON.stringify(box)).toBeGreaterThan(48);
+  expect(box.height, JSON.stringify(box)).toBeGreaterThanOrEqual(48);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main#content"), path).toBeFocused();
+  // Focus has left the link, so it is out of the way again.
+  expect(await skip.evaluate((a) => getComputedStyle(a).position), path).toBe("absolute");
+}
+
+test("the first Tab stop skips to the page content", async ({ page }) => {
+  await expectSkipLink(page, "/home");
+});
+
+test("every page has exactly one skip target", async ({ page }) => {
+  // The axe rule for duplicate ids is deprecated and outside the tags the suite runs, so this
+  // count is the guard against a page shipping two targets, or none.
+  for (const path of ["/home", "/share", "/watch/00000000-0000-4000-8000-000000000000"]) {
+    await page.goto(path);
+    await expect(page.locator("#content"), path).toHaveCount(1);
+    await expect(page.locator("main#content"), path).toHaveCount(1);
+  }
+});
+
+test.describe("office", () => {
+  test.use({ storageState: ADMIN_STATE });
+
+  test("the first Tab stop skips past the office header and its section tabs", async ({ page }) => {
+    await expectSkipLink(page, "/admin");
+    await expect(page.locator("#content")).toHaveCount(1);
+    // The Register streams in after the header; until then <main> holds only the loading
+    // placeholder, with nothing in it to Tab to.
+    await expect(page.getByRole("heading", { name: "Register", level: 1 })).toBeVisible();
+    await expect(page.locator("main#content")).toBeFocused();
+    // The next Tab continues inside the content, not back at the wordmark.
+    await page.keyboard.press("Tab");
+    expect(
+      await page.evaluate(() => document.activeElement?.closest("main#content") !== null),
+    ).toBe(true);
+  });
+});
+
 test.describe("signed out", () => {
   test.use({ storageState: SIGNED_OUT });
+
+  test("signed-out pages have the skip link and exactly one target", async ({ page }) => {
+    for (const path of ["/", "/sign-in", "/privacy", "/join"]) {
+      await page.goto(path);
+      await expect(page.locator("main#content"), path).toHaveCount(1);
+      await expect(page.locator("#content"), path).toHaveCount(1);
+    }
+    await expectSkipLink(page, "/sign-in");
+  });
 
   test("public pages run under the CSP without violations", async ({ page }) => {
     const errors = watchForErrors(page);

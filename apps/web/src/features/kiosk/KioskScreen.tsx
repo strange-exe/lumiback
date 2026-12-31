@@ -259,7 +259,11 @@ export function KioskScreen({ apiUrl }: { apiUrl: string }): ReactNode {
   };
 
   return (
-    <main className="kiosk-board flex min-h-dvh flex-col bg-board text-on-board">
+    <main
+      id="content"
+      tabIndex={-1}
+      className="kiosk-board flex min-h-dvh flex-col bg-board text-on-board"
+    >
       <header className="flex items-center justify-between gap-4 px-6 pt-6 sm:px-10 sm:pt-8">
         <span className="font-display text-headline">Lumiback</span>
         <span className="font-display text-title tabular-nums" aria-label="Time now">

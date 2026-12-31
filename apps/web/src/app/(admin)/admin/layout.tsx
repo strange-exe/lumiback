@@ -13,7 +13,7 @@ import { ViewAsBanner } from "@/features/developer/components/ViewAsBanner";
 import { Tour } from "@/features/tour/Tour";
 import { TourReplayButton } from "@/features/tour/TourReplayButton";
 import { CURRENT } from "@/lib/changelog";
-import { requireStaff } from "@/lib/session";
+import { accessToken, requireStaff } from "@/lib/session";
 import { ROLE_LABEL } from "@/lib/types";
 
 export const metadata: Metadata = {
@@ -30,9 +30,15 @@ export default async function AdminLayout({
 }: {
   children: ReactNode;
 }): Promise<ReactNode> {
+  // The counts are asked for before the role check finishes, so the two overlap instead of
+  // queueing; the read below picks up the same request (adminApi.overview is cached per render).
+  // Nothing is shown until requireStaff has answered. A student gets its 404 and this answer is
+  // never used: the API refuses them the counts anyway.
+  const early = await accessToken();
+  if (early) void adminApi.overview(early).catch(() => undefined);
   const { user, token, viewingAs, developer } = await requireStaff();
   // The queues' counts for the tabs and the tab title. Shared with the Register's own read
-  // (adminApi.overview is cached per render); a failure only hides the counts.
+  // (the same cache); a failure only hides the counts.
   const overview = await adminApi.overview(token).catch(() => null);
   const counts = attentionFrom(overview);
   // Tighter on a phone, where the three share the name's row from 320 px (owner, 2026-11-26).
@@ -89,7 +95,7 @@ export default async function AdminLayout({
         {/* One refresh a minute on the live queues only (isLiveQueue), the tabs' counts with it. */}
         <AutoRefresh />
         <LiveSignals urgent={urgentCount(counts)} help={counts ? counts.help : null} />
-        <main className="flex-1 py-6 sm:py-8">
+        <main id="content" tabIndex={-1} className="flex-1 py-6 sm:py-8">
           <PrintStamp name={user.name} />
           {children}
         </main>
