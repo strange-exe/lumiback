@@ -77,6 +77,12 @@
       ],
       "./plugins/with-abi-splits",
       "./plugins/with-config-changes",
+      [
+        "./plugins/with-night-background",
+        {
+          "color": "#090e10"
+        }
+      ],
       "./plugins/with-app-icon"
     ],
     "experiments": {

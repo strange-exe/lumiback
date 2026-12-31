@@ -8,6 +8,7 @@ import withAppIcon, {
   VARIANTS,
 } from "../plugins/with-app-icon";
 import withConfigChanges, { mergeConfigChanges } from "../plugins/with-config-changes";
+import withNightBackground, { NAME, setNightBackground } from "../plugins/with-night-background";
 
 import { DEFAULT_THEME, notificationColour, themes } from "@/ui/theme";
 import { CHANGELOG, compareVersions } from "@/updates/changelog";
@@ -126,6 +127,56 @@ describe("build 6 colours", () => {
     };
     expect(splash.backgroundColor).toBe(gate.light.page);
     expect(splash.dark.backgroundColor).toBe(gate.dark.page);
+  });
+});
+
+describe("window background in dark mode", () => {
+  type Colors = { resources: { color?: { $: { name: string }; _: string }[] } };
+  const night = (): Colors => ({
+    resources: { color: [{ $: { name: "splashscreen_background" }, _: "#090e10" }] },
+  });
+
+  it("is the default theme's dark page, like the dark splash", () => {
+    expect(typeof withNightBackground).toBe("function");
+    expect(options("./plugins/with-night-background")).toEqual({ color: themes.gate.dark.page });
+    // The light value stays app.json's backgroundColor.
+    expect(expo.backgroundColor).toBe(themes.gate.light.page);
+  });
+
+  it("writes the colour AppTheme's windowBackground points at, keeping the others", () => {
+    // Expo names it in withAndroidRootViewBackgroundColor (@expo/prebuild-config); if an SDK
+    // upgrade renames it, this plugin would write a colour nothing reads.
+    const expoPlugin = readFileSync(
+      join(
+        root,
+        "node_modules/@expo/prebuild-config/build/plugins/unversioned/expo-system-ui",
+        "withAndroidRootViewBackgroundColor.js",
+      ),
+      "utf8",
+    );
+    expect(expoPlugin).toContain(`const WINDOW_BACKGROUND_COLOR = '${NAME}'`);
+    const xml = setNightBackground(night(), "#090e10") as Colors;
+    expect(xml.resources.color).toEqual([
+      { $: { name: "splashscreen_background" }, _: "#090e10" },
+      { $: { name: "activityBackground" }, _: "#090e10" },
+    ]);
+    // Run again with another colour: replaced, not repeated.
+    const again = setNightBackground(xml, "#101418") as Colors;
+    expect(again.resources.color?.filter((c) => c.$.name === NAME)).toEqual([
+      { $: { name: NAME }, _: "#101418" },
+    ]);
+    // An empty or missing values-night/colors.xml.
+    expect((setNightBackground({ resources: {} }, "#090e10") as Colors).resources.color).toEqual([
+      { $: { name: NAME }, _: "#090e10" },
+    ]);
+  });
+
+  it("fails the build without a #rrggbb colour", () => {
+    const config = { name: "Lumiback", slug: "lumiback" };
+    expect(() => withNightBackground(config)).toThrow(/with-night-background/);
+    expect(() => withNightBackground(config, {})).toThrow(/with-night-background/);
+    expect(() => withNightBackground(config, { color: "black" })).toThrow(/with-night-background/);
+    expect(() => withNightBackground(config, { color: "#090e10" })).not.toThrow();
   });
 });
 

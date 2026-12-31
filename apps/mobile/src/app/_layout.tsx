@@ -57,9 +57,10 @@ function Navigator(): ReactNode {
   useEffect(() => {
     void applyStoredAppearance().finally(() => setPrefsLoaded(true));
   }, []);
-  // The window behind every screen follows the theme's page colour (natively it is the light
-  // page colour in both modes). Set again on each mount and theme change: an Activity relaunch
-  // resets it. The first frame of a cold start stays light until a new build sets it natively.
+  // The window behind every screen follows the theme's page colour. Natively it is the default
+  // theme's page: light, and from build 8 dark when the phone is (plugins/with-night-background);
+  // on older builds light in both modes. Set again on each mount and theme change: an Activity
+  // relaunch resets it.
   useEffect(() => {
     if (!prefsLoaded) return;
     void SystemUI.setBackgroundColorAsync(colors.page).catch(() => undefined);
