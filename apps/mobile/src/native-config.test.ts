@@ -10,12 +10,14 @@ import withAppIcon, {
 import withConfigChanges, { mergeConfigChanges } from "../plugins/with-config-changes";
 
 import { DEFAULT_THEME, notificationColour, themes } from "@/ui/theme";
+import { CHANGELOG, compareVersions } from "@/updates/changelog";
 
 // app.json and the config plugins only reach phones with a new native build (they change the
 // runtime fingerprint), so mistakes here are expensive: these checks run before every build.
 const root = join(__dirname, "..");
 type Plugin = string | [string, Record<string, unknown>];
 const expo = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo as {
+  version: string;
   backgroundColor: string;
   icon: string;
   android: {
@@ -87,6 +89,21 @@ describe("release manifest", () => {
     // expo-updates' state. None of that belongs in a cloud copy or on another phone. The session
     // was never restored (SecureStore is excluded), so a new phone signs in again either way.
     expect(expo.android.allowBackup).toBe(false);
+  });
+
+  it("names the version of a build's own release", () => {
+    // expo.version becomes Android's versionName: what Settings > Apps and the installer show.
+    // It is set to the version of the build's "Install build N:" changelog entry, and stays
+    // there until the next build: it is part of the runtime fingerprint, so an over-the-air
+    // release must never move it (CURRENT.version does move, which is why it isn't compared).
+    expect(expo.version).toMatch(/^\d+\.\d+\.\d+$/);
+    const builds = CHANGELOG.filter((release) =>
+      /^Install build \d+\b/.test(release.summary ?? ""),
+    );
+    expect(builds.length).toBeGreaterThan(0);
+    // "At least": the version is set before the build's runtime is known, and so before its
+    // changelog entry can be written. Once that entry is in, the two are equal.
+    expect(compareVersions(expo.version, builds[0]!.version)).toBeGreaterThanOrEqual(0);
   });
 });
 

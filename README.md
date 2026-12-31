@@ -70,10 +70,13 @@ one. Phones pick the APK for their processor. The version people see comes from
 
 To release a new build:
 
-1. Add its runtime (`npx expo-updates fingerprint:generate --platform android` in `apps/mobile`) to
+1. Set `version` in `apps/mobile/app.json` to the release's version, in the last native change
+   before the runtime is computed. Android shows it as the app's version in Settings and in the
+   installer. It is part of the runtime fingerprint, so leave it alone between builds.
+2. Add its runtime (`npx expo-updates fingerprint:generate --platform android` in `apps/mobile`) to
    `NATIVE_BUILDS` in `src/updates/changelog.ts`, and a `changelog.json` entry whose summary starts
    `Install build N:`. That entry becomes the release's title and notes.
-2. Push to main. Once the mobile checks pass, the **android release** workflow builds on EAS,
+3. Push to main. Once the mobile checks pass, the **android release** workflow builds on EAS,
    checks the APKs (signing key, version code, processor), publishes the GitHub release `build-N`
    and points `android.json` at it. On pushes that list no new build it stops after one check.
    It can also be run by hand from the Actions tab. EAS deletes these builds' files after about
