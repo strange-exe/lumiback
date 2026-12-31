@@ -72,8 +72,10 @@ jobs:
     # below needs no apt (on 2026-11-11 apt could not resolve the Ubuntu mirrors on 26.04 or 24.04).
     runs-on: ubuntu-24.04
     # The suite takes about 13-19 minutes (477 tests on one worker, runs from 2026-12-18 to
-    # 12-29); 20 minutes cancelled a run on its last test.
-    timeout-minutes: 30
+    # 12-29); 20 minutes cancelled a run on its last test. The demo specs' second run (69 tests,
+    # 2.4 minutes on a development machine) has not been timed on a hosted runner: set this from
+    # the first measured run.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
@@ -116,6 +118,13 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx playwright install chromium
       - run: npm run test:e2e
+      # The specs that need the demo hostel (e2e_server.py --demo): the office pages and home
+      # leave. A second run, not a flag on the first: other specs expect the plain seed
+      # (view-as.spec.ts), and the config starts fresh servers and resets the database each
+      # time, so the demo data never reaches the main run.
+      - run: npx playwright test e2e/office.spec.ts e2e/home-leave.spec.ts
+        env:
+          E2E_DEMO: "1"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
