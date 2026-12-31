@@ -110,11 +110,16 @@ test("location is for this site only; camera and microphone for nobody", () => {
 });
 
 test("the update feed is cached at most 5 minutes; every path keeps the security headers", () => {
-  const routes = headerRoutes();
+  const routes = headerRoutes({ production: false });
   const all = routes.find((r) => r.source === "/:path*");
   assert.deepEqual(all?.headers, SECURITY_HEADERS);
   const feed = routes.filter((r) => r.source === "/app/android.json");
   assert.equal(feed.length, 1);
+  // The feed's rule is the same in a production build.
+  assert.deepEqual(
+    headerRoutes({ production: true }).filter((r) => r.source === "/app/android.json"),
+    feed,
+  );
   const cache = feed[0].headers.find((h) => h.key === "Cache-Control")?.value ?? "";
   const parts = new Map(
     cache.split(",").map((p) => {
@@ -130,4 +135,28 @@ test("the update feed is cached at most 5 minutes; every path keeps the security
   // Only the feed gets this rule: no other route sets Cache-Control.
   const others = routes.filter((r) => r.source !== "/app/android.json");
   assert.ok(others.every((r) => !r.headers.some((h) => h.key.toLowerCase() === "cache-control")));
+});
+
+const everyPath = (production: boolean): { key: string; value: string }[] =>
+  headerRoutes({ production }).find((r) => r.source === "/:path*")?.headers ?? [];
+const hsts = (production: boolean): string | undefined =>
+  everyPath(production).find((h) => h.key.toLowerCase() === "strict-transport-security")?.value;
+
+test("production tells browsers to use https only, for this host and those under it, without preloading", () => {
+  const parts = (hsts(true) ?? "").split(";").map((p) => p.trim().toLowerCase());
+  const maxAge = parts.find((p) => p.startsWith("max-age="))?.slice("max-age=".length) ?? "";
+  assert.match(maxAge, /^\d+$/);
+  assert.ok(Number(maxAge) >= 31_536_000, `max-age ${maxAge} is under a year`);
+  assert.ok(parts.includes("includesubdomains"));
+  // Preloading is a decision for the whole parent domain and is slow to undo.
+  assert.ok(!parts.includes("preload"));
+  // The other four headers are still sent.
+  for (const expected of SECURITY_HEADERS) assert.ok(everyPath(true).includes(expected));
+  assert.equal(everyPath(true).length, SECURITY_HEADERS.length + 1);
+});
+
+test("development sends no HSTS (plain http on localhost)", () => {
+  assert.equal(hsts(false), undefined);
+  // And it is not one of the headers every environment sends.
+  assert.equal(header("Strict-Transport-Security"), undefined);
 });
