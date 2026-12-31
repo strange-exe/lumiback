@@ -122,7 +122,9 @@ describe("the gate scan screen's panels", () => {
   });
 
   it("scrolls a linked code's confirm step at a larger display size", async () => {
-    mockParams = { qr: "00000000-0000-4000-8000-000000000000.1.ABCDEFGHIJ" };
+    // A code from the window showing now: one that ran out long ago skips the confirm step.
+    const window = Math.floor(Date.now() / 20_000);
+    mockParams = { qr: `00000000-0000-4000-8000-000000000000.${window}.ABCDEFGHIJ` };
     const tree = await render(DENSE);
     expectScrollingPanel(textNode(tree, "Check in or out at this gate?"));
   });

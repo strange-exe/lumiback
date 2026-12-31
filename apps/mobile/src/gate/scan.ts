@@ -15,19 +15,48 @@ export function gateCode(scanned: string): string | null {
   return GATE_QR.test(text) ? text : null;
 }
 
+/** A code names the 20-second window it was shown in (WINDOW_SECONDS in gate_codes.py). */
+const WINDOW_MS = 20_000;
+
+/**
+ * How long after its window a linked code is still offered for confirming. The server takes a
+ * code for about a minute (ACCEPT_WINDOWS); the rest is room for a phone clock that runs fast,
+ * so a code the server would still take is never turned away here.
+ */
+export const LINK_KEPT_MS = 5 * 60_000;
+
+/**
+ * A gate code whose time is long past: a link opened again from the camera's history, a
+ * browser tab or a message. The server would refuse it, after a location check for nothing.
+ */
+export function linkRanOut(qr: string, now: number): boolean {
+  const window = Number(GATE_QR.exec(qr.trim())?.[2]);
+  return Number.isFinite(window) && now - (window + 1) * WINDOW_MS > LINK_KEPT_MS;
+}
+
 /**
  * Where the scan screen starts. A code from the camera is the student's own action; a code that
  * arrived with the screen (lumiback://scan?qr=..., a gate link) could have been opened by any
- * link or app, so it waits on a confirm step and nothing is checked or sent until they tap.
+ * link or app, so it waits on a confirm step and nothing is checked or sent until they tap. One
+ * that ran out long ago skips that step: Scan again opens the camera on the code showing now.
  */
 export function startPhase(
   linked: string | undefined,
+  now: number = Date.now(),
 ):
   | { kind: "camera" }
   | { kind: "confirm"; qr: string }
   | { kind: "refused"; message: string; retry: boolean; fallback: boolean } {
   if (!linked) return { kind: "camera" };
   const qr = gateCode(linked);
+  if (qr && linkRanOut(qr, now)) {
+    return {
+      kind: "refused",
+      message: "That gate code has run out. Scan the gate screen again.",
+      retry: true,
+      fallback: true,
+    };
+  }
   if (qr) return { kind: "confirm", qr };
   return {
     kind: "refused",
@@ -48,9 +77,10 @@ export function phaseForNewLink(
   previous: string | undefined,
   next: string | undefined,
   shown: "camera" | "confirm" | "checking" | "refused" | "done" | "stale" | "leave",
+  now: number = Date.now(),
 ): { phase: ReturnType<typeof startPhase>; safeReturn: false } | null {
   if (!next || next === previous || shown === "checking") return null;
-  return { phase: startPhase(next), safeReturn: false };
+  return { phase: startPhase(next, now), safeReturn: false };
 }
 
 /**

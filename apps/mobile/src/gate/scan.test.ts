@@ -7,6 +7,8 @@ import {
   confirmCopy,
   doneCopy,
   gateCode,
+  LINK_KEPT_MS,
+  linkRanOut,
   phaseForNewLink,
   refusal,
   rescanMessage,
@@ -266,13 +268,49 @@ describe("startPhase", () => {
     expect(startPhase("")).toEqual({ kind: "camera" });
   });
 
+  // Window 89570238 is the 20 seconds up to SHOWN_UNTIL (gate_codes.py: window_ends_at).
+  const SHOWN_UNTIL = (89570238 + 1) * 20_000;
+  const link = `https://lumiback.abhinesh.codes/g/${GATE}.89570238.MMTP1QMYEA`;
+  const ranOut = {
+    kind: "refused",
+    message: "That gate code has run out. Scan the gate screen again.",
+    retry: true,
+    fallback: true,
+  };
+
   it("asks before using a code that arrived by link: nothing is checked or sent yet", () => {
-    const link = `https://lumiback.abhinesh.codes/g/${GATE}.89570238.MMTP1QMYEA`;
-    expect(startPhase(link)).toEqual({ kind: "confirm", qr: link });
-    expect(startPhase(`  ${GATE}.1.ABCDEFGHJK `)).toEqual({
+    expect(startPhase(link, SHOWN_UNTIL)).toEqual({ kind: "confirm", qr: link });
+    expect(startPhase(`  ${GATE}.1.ABCDEFGHJK `, 30_000)).toEqual({
       kind: "confirm",
       qr: `${GATE}.1.ABCDEFGHJK`,
     });
+  });
+
+  it("offers the camera, not the confirm step, for a linked code that ran out long ago", () => {
+    // A gate link opened again from the camera's history or a message: the server would refuse
+    // it after a location check for nothing. Scan again (retry) reads the code showing now.
+    expect(startPhase(link, SHOWN_UNTIL + LINK_KEPT_MS + 1)).toEqual(ranOut);
+    expect(startPhase(link, SHOWN_UNTIL + 24 * 3600_000)).toEqual(ranOut);
+    expect(startPhase(link)).toEqual(ranOut); // today, long after that window
+    expect(startPhase(`${link}?utm=x`, SHOWN_UNTIL + 24 * 3600_000)).toEqual(ranOut);
+    expect(ranOut.message).not.toMatch(/—/);
+  });
+
+  it("leaves a code the server might still take to the server, slow or fast phone clock", () => {
+    // The server takes a code for about a minute after its window. A phone clock up to
+    // LINK_KEPT_MS fast, or any amount slow, must not turn a fresh code away here.
+    expect(LINK_KEPT_MS).toBeGreaterThanOrEqual(3 * 60_000);
+    for (const now of [
+      SHOWN_UNTIL - 3600_000,
+      SHOWN_UNTIL - 20_000,
+      SHOWN_UNTIL + 60_000,
+      SHOWN_UNTIL + LINK_KEPT_MS,
+    ]) {
+      expect(startPhase(link, now)).toEqual({ kind: "confirm", qr: link });
+      expect(linkRanOut(link, now)).toBe(false);
+    }
+    expect(linkRanOut(link, SHOWN_UNTIL + LINK_KEPT_MS + 1)).toBe(true);
+    expect(linkRanOut("https://example.com/menu", SHOWN_UNTIL)).toBe(false);
   });
 
   it("refuses a link that isn't a gate code", () => {
@@ -289,16 +327,31 @@ describe("phaseForNewLink", () => {
   const first = `${GATE}.1.ABCDEFGHJK`;
   const second = `${GATE}.2.ABCDEFGHJK`;
 
+  // Windows 1 and 2 were shown in the first minute of 1970: `NOW` is while they are current.
+  const NOW = 45_000;
+
   it("asks again for a new linked code on an open screen, never with safe return", () => {
     for (const shown of ["camera", "confirm", "refused", "done"] as const) {
-      expect(phaseForNewLink(first, second, shown)).toEqual({
+      expect(phaseForNewLink(first, second, shown, NOW)).toEqual({
         phase: { kind: "confirm", qr: second },
         safeReturn: false,
       });
     }
     // The screen was opened for the camera, then a link arrived.
-    expect(phaseForNewLink(undefined, first, "camera")).toEqual({
+    expect(phaseForNewLink(undefined, first, "camera", NOW)).toEqual({
       phase: { kind: "confirm", qr: first },
+      safeReturn: false,
+    });
+  });
+
+  it("says so when the new linked code ran out long ago, with Scan again", () => {
+    expect(phaseForNewLink(first, second, "confirm")).toEqual({
+      phase: {
+        kind: "refused",
+        message: "That gate code has run out. Scan the gate screen again.",
+        retry: true,
+        fallback: true,
+      },
       safeReturn: false,
     });
   });
