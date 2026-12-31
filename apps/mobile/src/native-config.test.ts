@@ -530,7 +530,7 @@ describe("launcher icons", () => {
     };
 
     const TRAY_GUARD = "if (trayHasFirebaseDrawn(ctx)) return held(";
-    const LAST_LOOK = "if (foregroundCount != seen) {";
+    const LAST_LOOK = "if (!stillAway(seen)) {";
 
     it("keeps the switch pending while a Firebase-drawn notification is in the tray", () => {
       // Firebase draws a backgrounded push with an explicit intent for the alias enabled then;
@@ -589,6 +589,43 @@ describe("launcher icons", () => {
       expect(apply.slice(second, disable)).toContain("return Outcome.CANCELLED");
       // The count moves on every return to the foreground.
       expect(kt).toMatch(/OnActivityEntersForeground \{\n\s+foregroundCount\+\+/);
+      // The look is answered on the main thread, behind any resume already queued there, and it
+      // reads both the count and the activity's state. No answer in time counts as back.
+      const look2 = body("stillAway");
+      expect(look2).toContain(
+        "FutureTask<Boolean> { !closed && foregroundCount == seen && !visible() }",
+      );
+      expect(look2).toContain("if (!main.post(answer)) return false");
+      expect(look2).toContain("answer.get(MAIN_WAIT_MS, TimeUnit.MILLISECONDS)");
+      expect(look2).toMatch(
+        /catch \(e: TimeoutException\) \{\n\s+answer\.cancel\(false\)\n\s+false/,
+      );
+      // Nothing else in the module decides from the count alone on the worker.
+      expect(apply).not.toContain("foregroundCount");
+    });
+
+    it("does nothing but ask again when a check runs late, as it does after a process freeze", () => {
+      // An overdue message runs ahead of the resume that woke the process, so the activity
+      // still reads as stopped. Every post of the check records when it is due...
+      const post = body("postCheck");
+      expect(post).toContain("checkDueAt = SystemClock.uptimeMillis() + delayMs");
+      expect(post).toContain("main.postDelayed(check, delayMs)");
+      expect(kt.match(/main\.postDelayed\(/g)).toHaveLength(1);
+      expect(kt).toMatch(/rechecks = 0\n\s+postCheck\(LEAVE_DELAY_MS\)/);
+      // ...and the check compares against it before anything is read or queued.
+      const queue = body("applyIfLeft");
+      const late = queue.indexOf("if (late > LATE_SLACK_MS) {");
+      expect(queue).toContain("val late = SystemClock.uptimeMillis() - checkDueAt");
+      expect(late).toBeGreaterThan(-1);
+      expect(late).toBeLessThan(queue.indexOf("if (visible()) {"));
+      expect(late).toBeLessThan(queue.indexOf("worker.execute"));
+      // It asks again after the leave delay, without spending a re-check.
+      const skipped = queue.slice(late, queue.indexOf("if (visible()) {"));
+      expect(skipped).toContain("postCheck(LEAVE_DELAY_MS)");
+      expect(skipped).toMatch(/Log\.i\(TAG, "Skipped: woke late[^\n]*\n\s+return\n/);
+      expect(skipped).not.toContain("rechecks");
+      expect(kt).toMatch(/private const val LATE_SLACK_MS = [\d_]+L/);
+      expect(kt).toMatch(/private const val MAIN_WAIT_MS = [\d_]+L/);
     });
 
     it("keeps the wish after an error, so it is tried again", () => {
@@ -607,16 +644,17 @@ describe("launcher icons", () => {
       // Not after a return to the foreground, and not for ever.
       expect(again).toContain("foregroundCount != seen");
       expect(again).toContain("if (rechecks >= MAX_RECHECKS)");
-      expect(again).toContain("main.postDelayed(check, RECHECK_MS)");
+      expect(again).toContain("postCheck(RECHECK_MS)");
       expect(kt).toMatch(/private const val RECHECK_MS = [\d_]+L/);
       expect(kt).toMatch(/private const val MAX_RECHECKS = \d+/);
     });
 
     it("never switches while the activity is visible", () => {
       const queue = body("applyIfLeft");
-      const visible = queue.indexOf("isAtLeast(Lifecycle.State.STARTED)");
+      const visible = queue.indexOf("if (visible()) {");
       expect(visible).toBeGreaterThan(-1);
       expect(visible).toBeLessThan(queue.indexOf("worker.execute"));
+      expect(body("visible")).toContain("isAtLeast(Lifecycle.State.STARTED)");
     });
 
     it("says why in logcat whenever a switch is not made, under one tag", () => {

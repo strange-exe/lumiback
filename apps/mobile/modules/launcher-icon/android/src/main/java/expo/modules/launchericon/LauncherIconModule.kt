@@ -10,12 +10,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * Switches the launcher icon between the six activity-alias entries that
@@ -31,6 +36,11 @@ import java.util.concurrent.Executors
  * MAX_RECHECKS times, and then on the next leave. Every write uses DONT_KILL_APP, or the system
  * would kill the process on the package-changed broadcast.
  * https://developer.android.com/reference/android/content/pm/PackageManager#DONT_KILL_APP
+ *
+ * Android freezes a cached app, so a delayed check can run much later than asked, at the moment
+ * the process wakes, which is often the student opening it. A check that runs late therefore
+ * only asks again LEAVE_DELAY_MS later, and the write itself first waits for the main thread to
+ * finish whatever lifecycle work is already queued there (stillAway).
  *
  * Every switch that is not made says why in logcat (adb logcat -s LauncherIcon).
  *
@@ -55,6 +65,9 @@ class LauncherIconModule : Module() {
   private var userLeft = false
   private var rechecks = 0
   private val check = Runnable { applyIfLeft() }
+
+  /** When `check` was asked to run (uptime ms, the clock Handler delays are counted on). */
+  private var checkDueAt = 0L
 
   override fun definition() = ModuleDefinition {
     Name("LauncherIcon")
@@ -82,8 +95,7 @@ class LauncherIconModule : Module() {
         Log.i(TAG, if (userLeft) "Armed: left by Home or Recents" else "Armed: left by Back")
         userLeft = true
         rechecks = 0
-        main.removeCallbacks(check)
-        main.postDelayed(check, LEAVE_DELAY_MS)
+        postCheck(LEAVE_DELAY_MS)
       }
     }
 
@@ -110,6 +122,19 @@ class LauncherIconModule : Module() {
   private fun component(ctx: Context, variant: String): ComponentName =
     ComponentName(ctx.packageName, "$NAMESPACE.${ALIASES.getValue(variant)}")
 
+  /** Main thread: the one place `check` is scheduled, so its due time is always recorded. */
+  private fun postCheck(delayMs: Long) {
+    main.removeCallbacks(check)
+    checkDueAt = SystemClock.uptimeMillis() + delayMs
+    main.postDelayed(check, delayMs)
+  }
+
+  /** Main thread: our activity is started (on screen, or under a translucent window). */
+  private fun visible(): Boolean {
+    val act = appContext.currentActivity
+    return act is LifecycleOwner && act.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+  }
+
   /** Main thread: the activity has stayed out of sight since the leave, so try the switch. */
   private fun applyIfLeft() {
     if (closed) return
@@ -118,12 +143,22 @@ class LauncherIconModule : Module() {
       Log.i(TAG, "Skipped: no icon change is waiting")
       return
     }
-    val act = appContext.currentActivity
-    if (act is LifecycleOwner && act.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+    // A check that runs late ran because the process was frozen and has just woken. If the
+    // student woke it, the main queue runs this overdue message ahead of the resume it has only
+    // now been sent, so the activity still reads as stopped. Don't trust that: ask again. The
+    // resume cancels the new check; a wake for a broadcast gets its switch LEAVE_DELAY_MS later.
+    // Not counted as a re-check: nothing was tried.
+    val late = SystemClock.uptimeMillis() - checkDueAt
+    if (late > LATE_SLACK_MS) {
+      postCheck(LEAVE_DELAY_MS)
+      Log.i(TAG, "Skipped: woke late (by $late ms), checking again")
+      return
+    }
+    if (visible()) {
       Log.i(TAG, "Skipped: still visible") // for example under a translucent window
       return
     }
-    val task = act?.taskId
+    val task = appContext.currentActivity?.taskId
     if (task == null) {
       Log.i(TAG, "Skipped: no activity to read the task from")
       return
@@ -149,8 +184,29 @@ class LauncherIconModule : Module() {
       return
     }
     rechecks++
-    main.removeCallbacks(check)
-    main.postDelayed(check, RECHECK_MS)
+    postCheck(RECHECK_MS)
+  }
+
+  /**
+   * Worker thread: whether the student is still away, answered by the main thread. The question
+   * is posted, so it runs behind any resume already in the main queue and sees its effect. Only
+   * a resume that arrives after the answer can still slip in before the write (a binder call or
+   * two, which app code cannot close). No answer within MAIN_WAIT_MS counts as back.
+   */
+  private fun stillAway(seen: Int): Boolean {
+    val answer = FutureTask<Boolean> { !closed && foregroundCount == seen && !visible() }
+    if (!main.post(answer)) return false
+    return try {
+      answer.get(MAIN_WAIT_MS, TimeUnit.MILLISECONDS)
+    } catch (e: TimeoutException) {
+      answer.cancel(false)
+      false
+    } catch (e: ExecutionException) {
+      false
+    } catch (e: InterruptedException) {
+      Thread.currentThread().interrupt()
+      false
+    }
   }
 
   /** Worker thread: PackageManager writes are IPC and persist state. */
@@ -169,9 +225,8 @@ class LauncherIconModule : Module() {
       }
       val target = component(ctx, v)
       val others = ALIASES.keys.filter { it != v }.map { component(ctx, it) }
-      // Last look: the student may have come back while the checks above ran. The lifecycle
-      // events arrive on the main thread, so a few binder calls' worth of gap remains.
-      if (foregroundCount != seen) {
+      // Last look: the student may have come back while the checks above ran.
+      if (!stillAway(seen)) {
         Log.i(TAG, "Skipped: back in the foreground")
         return Outcome.CANCELLED
       }
@@ -208,7 +263,7 @@ class LauncherIconModule : Module() {
             // Disabling the old alias is the write that removes the task. If the student came
             // back during the calls above, stop: two entries show until the next leave, when
             // the still-pending wish finishes the job.
-            if (foregroundCount != seen) {
+            if (!stillAway(seen)) {
               Log.i(TAG, "Skipped: back in the foreground before the old icon was turned off")
               return Outcome.CANCELLED
             }
@@ -334,6 +389,12 @@ class LauncherIconModule : Module() {
     /** While still stopped, how often and how many times a held or failed switch is tried again. */
     private const val RECHECK_MS = 15_000L
     private const val MAX_RECHECKS = 12 // 3 minutes
+
+    /** A check that runs more than this long after it was due woke with a frozen process. */
+    private const val LATE_SLACK_MS = 1_500L
+
+    /** How long the worker waits for the main thread's answer before the write. */
+    private const val MAIN_WAIT_MS = 2_000L
 
     /** A Back press counts as a leave if the activity pauses within this long after it. */
     private const val BACK_ARM_WINDOW_MS = 2_000L
