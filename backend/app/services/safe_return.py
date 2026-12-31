@@ -399,5 +399,6 @@ async def send(mailer: Mailer, email: Email | None) -> None:
         return
     try:
         await mailer.send(email)
-    except Exception:
-        logger.exception("safe return email failed")
+    except Exception as e:
+        # The type only: the error's text (or its traceback) can quote the contact's address.
+        logger.error("safe return email failed (%s)", type(e).__name__)

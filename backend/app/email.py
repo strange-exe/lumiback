@@ -45,6 +45,15 @@ class Mailer(Protocol):
     async def send(self, email: Email) -> None: ...
 
 
+class EmailRefused(RuntimeError):
+    """The provider answered with an error. Carries the status only: the answer's body can
+    quote the recipient's address, and an exception's text ends up in logs and tracebacks."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"Resend answered {status}")
+        self.status = status
+
+
 class ConsoleMailer:
     """Development only (settings refuse it in production): prints instead of sending."""
 
@@ -125,8 +134,9 @@ class ResendMailer:
             async with httpx.AsyncClient(timeout=15) as client:
                 response = await client.post(self.URL, json=payload, headers=headers)
         if not response.is_success:
-            # Resend's error body names the problem (bad key, unverified domain); no secrets in it.
-            raise RuntimeError(f"Resend answered {response.status_code}: {response.text[:300]}")
+            # The status only. Resend's error body names the problem (bad key, unverified
+            # domain) but can quote the recipient's address; read it in Resend's dashboard.
+            raise EmailRefused(response.status_code)
 
 
 def make_mailer(settings: Settings) -> Mailer:

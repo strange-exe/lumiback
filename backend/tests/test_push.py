@@ -663,6 +663,29 @@ def test_a_notice_for_a_phone_whose_sign_in_ended_is_emailed(client, db, push):
     assert [m.to for m in mailer.outbox] == ["riya@example.com"]
 
 
+def test_a_failed_notice_email_logs_no_address_or_provider_answer(client, push, caplog):
+    from app.email import Email
+    from app.push import notify_or_email
+
+    class Refusing:
+        async def send(self, email: Email) -> None:
+            raise RuntimeError(f"Resend answered 422: {email.to} is not allowed")
+
+    _, riya = signup(client, "riya@example.com", "Riya")  # no phone: emailed
+    me = client.get("/auth/me", headers=riya).json()["id"]
+    client.portal.call(
+        notify_or_email,
+        client.app.state.sessionmaker,
+        push,
+        Refusing(),
+        uuid.UUID(me),
+        PushMessage(title="Hi", body="There", channel="share-status"),
+        lambda user: Email(user.email, "Hi", "There"),
+    )
+    assert f"notice email to user {me} failed (RuntimeError)" in caplog.text
+    assert "riya@example.com" not in caplog.text and "Resend answered" not in caplog.text
+
+
 @dataclasses.dataclass
 class PoolWatchingSender(MemoryPushSender):
     """Records how many pool connections are checked out while each send waits on Expo."""

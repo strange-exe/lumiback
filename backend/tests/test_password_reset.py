@@ -182,6 +182,18 @@ def test_a_failed_send_leaves_the_emailed_link_working(client, monkeypatch):
     assert reset(client, held).status_code == 200
 
 
+def test_a_failed_link_email_logs_no_address_or_provider_answer(client, monkeypatch, caplog):
+    signup(client, "riya@example.com", "Riya")
+
+    async def refuse(email):
+        raise RuntimeError(f"Resend answered 422: {email.to} is not allowed")
+
+    monkeypatch.setattr(client.app.state.mailer, "send", refuse)
+    assert forgot(client, "riya@example.com").status_code == 503
+    assert "could not send a set-password link (RuntimeError)" in caplog.text
+    assert "riya@example.com" not in caplog.text and "Resend answered" not in caplog.text
+
+
 def test_a_link_emailed_while_the_address_changed_is_never_saved(client, db, monkeypatch):
     """The link is saved only after its email went out, and only if the account still has
     that address: an admin's change while the email was on its way wins."""

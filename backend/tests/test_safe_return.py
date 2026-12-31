@@ -472,13 +472,16 @@ def test_a_sweep_without_the_pepper_leaves_the_contacts_email_waiting(client, db
     assert len(to_contact(client)) == 2
 
 
-def test_a_failed_back_email_is_not_kept_to_try_again(client, db, riya):
+def test_a_failed_back_email_is_not_kept_to_try_again(client, db, riya, caplog):
     """The privacy page: the contact's address is kept only until the student is back. So
     "back" is one try from memory, and nothing holds the address afterwards."""
     go_out(client, riya, safe_return=True)
     flaky(client, 1)
     assert client.post("/outings/current/return", headers=riya).status_code == 200
     assert to_contact(client) == []
+    # The log names the error's type: never the address or the provider's answer.
+    assert "safe return email failed (RuntimeError)" in caplog.text
+    assert CONTACT not in caplog.text and "Resend answered" not in caplog.text
     assert db.execute(text("SELECT safe_return_email FROM outings")).scalar_one() is None
     kept = "\n".join(
         db.execute(text("SELECT key || ' ' || payload::text FROM alert_outbox")).scalars()

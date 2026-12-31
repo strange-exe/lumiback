@@ -679,5 +679,6 @@ async def notify_or_email(
         return
     try:
         await mailer.send(email(user))
-    except Exception:
-        logger.exception("notice email to user %s failed", user_id)
+    except Exception as e:
+        # The type only: the error's text (or its traceback) can quote the address.
+        logger.error("notice email to user %s failed (%s)", user_id, type(e).__name__)
