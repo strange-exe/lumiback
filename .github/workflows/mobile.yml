@@ -122,7 +122,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      # Critical only, for now: the known high advisories (expo-router -> query-string ->
-      # decode-uri-component) are fixed only by expo-router 58, which needs the next native build.
-      # Raise this to --audit-level=high once that build ships.
-      - run: npm audit --omit=dev --audit-level=critical
+      # High and critical advisories fail, except in the packages .github/tools/ci/mobile-audit-allow.json
+      # names with the reason each one waits (expo-router -> query-string -> decode-uri-component
+      # are fixed only by expo-router 58, which needs the next native build). npm audit exits
+      # non-zero whenever it finds anything, so the script decides; an audit that failed leaves no
+      # report, and the script fails on that too.
+      - run: |
+          npm audit --omit=dev --json > "$RUNNER_TEMP/audit.json" || true
+          python3 "$GITHUB_WORKSPACE/.github/tools/ci/audit_gate.py" \
+            --audit "$RUNNER_TEMP/audit.json" \
+            --allow "$GITHUB_WORKSPACE/.github/tools/ci/mobile-audit-allow.json"
