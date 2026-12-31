@@ -531,3 +531,12 @@ export function useGlow(): boolean {
 export function useIsDark(): boolean {
   return useColorScheme() === "dark";
 }
+
+/**
+ * Profile's initials disc. The dark `hero` band reads as a strong mark on the light pages but
+ * nearly vanishes on the dark ones (about 1.05:1 against the page), so dark mode uses the primary
+ * button's fill and ink, made to be seen in every palette. Light themes keep the dark disc.
+ */
+export function avatarColours(c: Colors, dark: boolean): { fill: string; ink: string } {
+  return dark ? { fill: c.accent, ink: c.onAccent } : { fill: c.hero, ink: c.onHero };
+}
