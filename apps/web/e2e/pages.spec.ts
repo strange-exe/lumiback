@@ -37,6 +37,14 @@ test("every script on a page carries the response's nonce", async ({ request }) 
   expect(scriptSrc).not.toContain("'unsafe-inline'");
   expect(csp).toContain("object-src 'none'");
   expect(csp).toContain("frame-ancestors 'self'");
+  // The built app drops what only the dev server needs: eval, and the live-reload socket. This
+  // is also the proof that the production run is not on the dev server by accident.
+  if (process.env.E2E_PROD === "1") {
+    expect(scriptSrc).not.toContain("'unsafe-eval'");
+    expect(csp).not.toContain("ws:");
+  } else {
+    expect(scriptSrc).toContain("'unsafe-eval'");
+  }
 
   const html = await response.text();
   const scripts = html.match(/<script\b[^>]*>/g) ?? [];
