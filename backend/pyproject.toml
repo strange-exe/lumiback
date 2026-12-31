@@ -29,6 +29,9 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
 filterwarnings = ["error"]
+markers = [
+    "real_argon2: use the app's production Argon2 parameters instead of the cheap test ones",
+]
 
 [tool.ruff]
 line-length = 100

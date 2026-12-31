@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import Connection, Engine, create_engine, make_url, text
@@ -18,12 +19,25 @@ from app.config import Settings, TestDbSettings
 from app.email import MemoryMailer
 from app.main import create_app
 from app.models import Base
+from app.security import passwords
 from app.security.breached import MemoryBreachChecker
 from app.security.rate_limit import RateLimiter
 from app.services.rules import IST
 
 BACKEND = Path(__file__).resolve().parents[1]
 FAKE_SECRET = "t3st-only-" + "x7Kq9Zp2" * 5
+
+# The app's own hasher uses RFC 9106's parameters (slow on purpose, ~70 ms a hash). Tests use the
+# cheapest Argon2id parameters instead: hashing took about a fifth of the suite's time, and the
+# hashes are still real Argon2id. Tests about the parameters themselves (the dummy hash that
+# equalises login timing) are marked real_argon2 and keep the app's hasher.
+CHEAP_HASHER = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+
+
+@pytest.fixture(autouse=True)
+def cheap_argon2(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if request.node.get_closest_marker("real_argon2") is None:
+        monkeypatch.setattr(passwords, "_hasher", CHEAP_HASHER)
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
