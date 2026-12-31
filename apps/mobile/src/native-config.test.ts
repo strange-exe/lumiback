@@ -259,6 +259,41 @@ describe("release manifest", () => {
     // changelog entry can be written. Once that entry is in, the two are equal.
     expect(compareVersions(expo.version, builds[0]!.version)).toBeGreaterThanOrEqual(0);
   });
+
+  it("keeps over-the-air releases below the next build's version until that build is listed", () => {
+    // Between the commit that sets expo.version for a build and the commit that lists the
+    // build, an over-the-air release must not take that version or a later one. Versions are
+    // unique and newest first (changelog.test.ts), so the build's entry would then need a higher
+    // version than app.json has, in a commit that may not touch app.json: the version is in the
+    // runtime fingerprint, and the hash just listed would stop matching.
+    /** The releases that are in the way, newest first. None once the build's entry is in. */
+    const inTheWay = (
+      appVersion: string,
+      log: readonly { version: string; summary?: string }[],
+    ) => {
+      const newestBuild = log.find((r) => /^Install build \d+\b/.test(r.summary ?? ""));
+      if (newestBuild?.version === appVersion) return [];
+      return log.filter((r) => compareVersions(r.version, appVersion) >= 0).map((r) => r.version);
+    };
+    const build7 = { version: "1.28.0", summary: "Install build 7: new icons." };
+    const ota = (version: string) => ({ version, summary: "A fix." });
+    // Waiting for build 8 at 1.29.0: releases below it are fine, 1.29.0 or later is the trap.
+    expect(inTheWay("1.29.0", [ota("1.28.9"), build7])).toEqual([]);
+    expect(inTheWay("1.29.0", [ota("1.29.0"), ota("1.28.9"), build7])).toEqual(["1.29.0"]);
+    expect(inTheWay("1.29.0", [ota("1.30.0"), build7])).toEqual(["1.30.0"]);
+    // Once the build is listed under its version, later releases move on freely.
+    const build8 = { version: "1.29.0", summary: "Install build 8: a calmer icon switch." };
+    expect(inTheWay("1.29.0", [ota("1.29.1"), build8, ota("1.28.9"), build7])).toEqual([]);
+
+    const taken = inTheWay(expo.version, CHANGELOG);
+    if (taken.length > 0) {
+      throw new Error(
+        `changelog.json has ${taken.join(", ")}, but app.json's version ${expo.version} is kept ` +
+          "for the next build's own entry. Number this release below it. If that can't be, " +
+          "raise app.json's version in a native change before the build's runtime is read.",
+      );
+    }
+  });
 });
 
 describe("build 6 colours", () => {

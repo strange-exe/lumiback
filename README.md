@@ -72,7 +72,10 @@ To release a new build:
 
 1. Set `version` in `apps/mobile/app.json` to the release's version, in the last native change
    before the runtime is computed. Android shows it as the app's version in Settings and in the
-   installer. It is part of the runtime fingerprint, so leave it alone between builds.
+   installer. It is part of the runtime fingerprint, so leave it alone between builds. Until the
+   build is listed (step 2), number every over-the-air release below it: the build's own entry
+   takes exactly this version, and changing `version` afterwards changes the runtime again. A
+   mobile test fails if a release takes it first.
 2. Add its runtime (`npx expo-updates fingerprint:generate --platform android` in `apps/mobile`) to
    `NATIVE_BUILDS` in `src/updates/changelog.ts`, and a `changelog.json` entry whose summary starts
    `Install build N:`. That entry becomes the release's title and notes.
