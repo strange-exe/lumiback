@@ -94,6 +94,13 @@ test.describe("live sharing", () => {
 
     await expect(guest.getByRole("heading", { name: `${SHARER}'s way back` })).toBeVisible();
     await expect(guest.getByText(/^Live · updated/)).toBeVisible();
+    // The live region holds the state alone. The ticking "updated … ago" sits beside it, so a
+    // screen reader is not made to repeat the line every few seconds.
+    for (const view of [guest, page]) {
+      await expect(view.locator('[aria-live="polite"]').filter({ hasText: /^Live$/ })).toHaveCount(
+        1,
+      );
+    }
     await expect(guest.getByRole("region", { name: /accurate to about 12 metres/ })).toBeVisible();
 
     // The student moves; the guest's map follows without a reload.

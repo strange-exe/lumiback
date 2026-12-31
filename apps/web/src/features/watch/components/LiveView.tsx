@@ -192,13 +192,22 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
     );
   }
 
-  const status = fake
+  // The line is two spans. `state` is the live region: its text changes only when the state
+  // does, so a screen reader speaks it once. `detail` carries the clock, which ticks every few
+  // seconds and is never announced.
+  const state = fake
     ? "Location faked by a mock-location app"
     : !location
       ? "Waiting for their first location…"
       : paused
-        ? `Paused · last update ${ago(recordedAt ?? 0, now)}. Their phone may be locked or offline.`
-        : `Live · updated ${now ? ago(recordedAt ?? 0, now) : "just now"}`;
+        ? "Paused. Their phone may be locked or offline."
+        : "Live";
+  const detail =
+    fake || !location
+      ? ""
+      : paused
+        ? ` Last update ${ago(recordedAt ?? 0, now)}.`
+        : ` · updated ${now ? ago(recordedAt ?? 0, now) : "just now"}`;
 
   return (
     <section aria-labelledby="watch-heading" className="flex flex-col gap-6">
@@ -210,7 +219,10 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
             aria-hidden="true"
             className={`size-2 rounded-full ${fake ? "bg-danger" : location && !paused ? "bg-accent" : "bg-muted"}`}
           />
-          <span aria-live="polite">{status}</span>
+          <span>
+            <span aria-live="polite">{state}</span>
+            <span>{detail}</span>
+          </span>
         </p>
         <h1 id="watch-heading" className="mt-1 font-display text-title text-ink">
           {share ? `${share.sharer.name}'s way back` : "Live location"}

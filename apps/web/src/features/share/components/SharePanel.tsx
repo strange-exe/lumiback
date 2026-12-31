@@ -200,13 +200,18 @@ function LiveShare(): ReactNode {
   if (!session) return null;
   const safeReturn = session.source === "outing";
 
-  const status = !sendingHere
+  // The line is two spans. `state` is the live region: its text changes only when the state
+  // does, so a screen reader speaks it once. `detail` carries the clock, which ticks every few
+  // seconds and is never announced.
+  const live = sendingHere && !problem && Boolean(sentAt && now);
+  const state = !sendingHere
     ? "Not sending from this browser"
     : problem
       ? "Paused: we can't get your location"
-      : sentAt && now
-        ? `Live · updated ${ago(sentAt, now)}`
+      : live
+        ? "Live"
         : "Live · finding you…";
+  const detail = live && sentAt ? ` · updated ${ago(sentAt, now)}` : "";
 
   return (
     <section aria-labelledby="live-heading" className="flex flex-col gap-6">
@@ -216,7 +221,10 @@ function LiveShare(): ReactNode {
             aria-hidden="true"
             className={`size-2 rounded-full ${problem || !sendingHere ? "bg-muted" : "bg-accent"}`}
           />
-          <span aria-live="polite">{status}</span>
+          <span>
+            <span aria-live="polite">{state}</span>
+            <span>{detail}</span>
+          </span>
         </p>
         <h1 id="live-heading" className="mt-1 font-display text-title text-ink">
           You&apos;re sharing your location
