@@ -185,6 +185,13 @@ async def _step[T](
         return default
 
 
+async def _retention_days(session: AsyncSession) -> int:
+    """How many days the campus keeps its records (Admin > Settings); the default while no
+    settings row exists. A read that fails raises: it must never pass for the default."""
+    days = await session.scalar(select(CampusSettings.scan_retention_days))
+    return days or DEFAULT_SCAN_RETENTION_DAYS
+
+
 async def _error_upkeep(
     sessionmaker: async_sessionmaker[AsyncSession],
     session: AsyncSession,
@@ -407,14 +414,23 @@ async def sweep(
         # One retention period (Admin > Settings) for the campus records: gate scans, who
         # viewed a share, outing requests, home leaves, and handled late escalations. Open
         # escalations stay until an admin resolves them: deleting one would hide a late student.
-        retention = await step(
-            "retention setting",
-            lambda: session.scalar(select(CampusSettings.scan_retention_days)),
-            None,
+        # None: the setting could not be read this sweep. Its deletes are then skipped rather
+        # than run on the default, which would delete for good what a campus with a longer
+        # period chose to keep. The next sweep reads it again.
+        kept_days = await step("retention setting", lambda: _retention_days(session), None)
+
+        async def past_retention(name: str, statement: Callable[[datetime], Delete]) -> int:
+            """One delete of records older than the retention period, as a step."""
+            if kept_days is None:
+                return 0
+            return await deleted(name, statement(now - timedelta(days=kept_days)))
+
+        scans = await past_retention(
+            "gate scans", lambda cutoff: delete(GateScan).where(GateScan.scanned_at < cutoff)
         )
-        cutoff = now - timedelta(days=retention or DEFAULT_SCAN_RETENTION_DAYS)
-        scans = await deleted("gate scans", delete(GateScan).where(GateScan.scanned_at < cutoff))
-        views = await deleted("access log", delete(AccessLog).where(AccessLog.viewed_at < cutoff))
+        views = await past_retention(
+            "access log", lambda cutoff: delete(AccessLog).where(AccessLog.viewed_at < cutoff)
+        )
         # A request behind an open escalation keeps the contacts the student gave for that
         # outing, which the admin following up needs.
         escalated = (
@@ -422,15 +438,15 @@ async def sweep(
             .join(Escalation, Escalation.outing_id == Outing.id)
             .where(Outing.request_id == OutingRequest.id, Escalation.resolved_at.is_(None))
         )
-        old_requests = await deleted(
+        old_requests = await past_retention(
             "outing requests",
-            delete(OutingRequest).where(
+            lambda cutoff: delete(OutingRequest).where(
                 OutingRequest.day < cutoff.astimezone(IST).date(), ~escalated.exists()
             ),
         )
-        handled = await deleted(
+        handled = await past_retention(
             "handled escalations",
-            delete(Escalation).where(
+            lambda cutoff: delete(Escalation).where(
                 Escalation.resolved_at.is_not(None), Escalation.created_at < cutoff
             ),
         )
@@ -439,17 +455,19 @@ async def sweep(
         # from the deletion rather than from the trip: the office keeps a full period to
         # answer for any recent outing whenever the account was deleted, and a deletion never
         # shortens what it already had. (A live account's outings aren't purged at all.)
-        detached = await deleted(
+        detached = await past_retention(
             "detached outings",
-            delete(Outing).where(Outing.student_id.is_(None), Outing.detached_at < cutoff),
+            lambda cutoff: delete(Outing).where(
+                Outing.student_id.is_(None), Outing.detached_at < cutoff
+            ),
         )
         # Home leave: one no outing used (declined, cancelled, expired) goes the same period
         # after it closed; one an outing used lives as long as its outing, so a deleted
         # account's goes right after its outing above (a live account's stays).
         used = select(Outing.id).where(Outing.home_leave_id == HomeLeave.id).exists()
-        old_leaves = await deleted(
+        old_leaves = await past_retention(
             "home leaves",
-            delete(HomeLeave).where(
+            lambda cutoff: delete(HomeLeave).where(
                 ~used, or_(HomeLeave.closed_at < cutoff, HomeLeave.student_id.is_(None))
             ),
         )
@@ -468,9 +486,9 @@ async def sweep(
             .where(HelpRequest.created_at < now - KEEP_HELP_FIX, HelpRequest.lat.is_not(None))
             .values(lat=None, lng=None, accuracy_m=None),
         )
-        old_help = await deleted(
+        old_help = await past_retention(
             "help requests",
-            delete(HelpRequest).where(
+            lambda cutoff: delete(HelpRequest).where(
                 HelpRequest.handled_at.is_not(None), HelpRequest.created_at < cutoff
             ),
         )

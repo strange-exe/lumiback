@@ -175,6 +175,49 @@ def test_a_failing_timed_out_notice_does_not_keep_a_location(client, db, monkeyp
     assert db.execute(text("SELECT count(*) FROM locations")).scalar_one() == 0
 
 
+def test_a_failed_retention_read_deletes_nothing_on_the_default_period(client, db, monkeypatch):
+    """The campus keeps its records 730 days. A sweep that can't read that must not fall back
+    to the 180-day default: what it would delete is gone for good."""
+    riya, arjun, s = setup_share(client)
+    assert client.get(f"/sessions/{s['id']}/location", headers=arjun).status_code == 200
+    scan = {"qr": "garbage", "lat": 30.0, "lng": 78.0, "accuracy_m": 5}
+    client.post("/gates/scan", json=scan, headers=riya)
+    client.post(f"/sessions/{s['id']}/codes", headers=riya)
+    db.execute(text("UPDATE campus_settings SET scan_retention_days = 730"))
+    db.execute(text("UPDATE access_log SET viewed_at = now() - interval '200 days'"))
+    db.execute(text("UPDATE gate_scans SET scanned_at = now() - interval '200 days'"))
+    db.execute(
+        text(
+            "UPDATE share_codes SET created_at = now() - interval '3 days', "
+            "expires_at = now() - interval '2 days'"
+        )
+    )
+    db.commit()
+
+    def kept() -> tuple[int, int]:
+        views = db.execute(text("SELECT count(*) FROM access_log")).scalar_one()
+        return views, db.execute(text("SELECT count(*) FROM gate_scans")).scalar_one()
+
+    assert kept() == (1, 1)
+    monkeypatch.setattr(expiry, "_retention_days", broken)
+    result = run_sweep(client)
+
+    assert result.failed_steps == ("retention setting",)
+    assert (result.deleted_views, result.deleted_scans) == (0, 0)
+    assert kept() == (1, 1)
+    assert result.deleted_codes == 1  # the housekeeping with fixed periods still ran
+    assert reported(db) == ["sweep: retention setting"]
+
+    monkeypatch.undo()  # read again, the campus's own period holds: 200 days is inside 730
+    again = run_sweep(client)
+    assert (again.failed_steps, again.deleted_views, again.deleted_scans) == ((), 0, 0)
+    db.execute(text("UPDATE campus_settings SET scan_retention_days = 180"))
+    db.commit()
+    shorter = run_sweep(client)
+    assert (shorter.deleted_views, shorter.deleted_scans) == (1, 1)
+    assert kept() == (0, 0)
+
+
 def test_sweep_removes_long_dead_codes_and_refresh_tokens(client, db):
     riya, _, s = setup_share(client)
     client.post(f"/sessions/{s['id']}/codes", headers=riya)
