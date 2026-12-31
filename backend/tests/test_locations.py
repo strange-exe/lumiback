@@ -62,8 +62,33 @@ def test_out_of_order_update_does_not_overwrite_newer(client, shared):
     assert get(client, shared, "arjun").json()["location"]["lat"] == 31.0
 
 
-def test_old_fix_is_marked_stale(client, shared):
-    put(client, shared, fix(ago=timedelta(minutes=2)))
+def test_a_slow_device_clock_is_not_shown_as_stale(client, shared):
+    """Stale means the server has not heard from the phone, whatever the phone's clock says."""
+    put(client, shared, fix(ago=timedelta(minutes=5)))
+    loc = get(client, shared, "arjun").json()["location"]
+    assert loc["stale"] is False
+    # The device's own time is still what viewers are shown.
+    assert datetime.fromisoformat(loc["recorded_at"]) < datetime.now(UTC) - timedelta(minutes=4)
+
+
+def test_a_fix_goes_stale_by_server_time(client, shared, db):
+    put(client, shared, fix())
+    assert get(client, shared, "arjun").json()["location"]["stale"] is False
+    db.execute(text("UPDATE locations SET received_at = now() - interval '2 minutes'"))
+    db.commit()
+    assert get(client, shared, "arjun").json()["location"]["stale"] is True
+
+    put(client, shared, fix())  # the next fix is the server hearing from the phone again
+    assert get(client, shared, "arjun").json()["location"]["stale"] is False
+
+
+def test_a_repeated_or_older_fix_does_not_keep_a_share_looking_live(client, shared, db):
+    body = fix()
+    put(client, shared, body)
+    db.execute(text("UPDATE locations SET received_at = now() - interval '2 minutes'"))
+    db.commit()
+    put(client, shared, body)  # the same fix again
+    put(client, shared, fix(ago=timedelta(seconds=30)))  # and one from before it
     assert get(client, shared, "arjun").json()["location"]["stale"] is True
 
 

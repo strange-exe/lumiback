@@ -65,7 +65,9 @@ async def upsert(session: AsyncSession, share_id: uuid.UUID, body: LocationIn) -
     if live is None:
         await session.rollback()
         raise SessionNotLive
-    values = body.model_dump()
+    # received_at: this server's clock, the one `latest` compares it with. Set by name: the
+    # column's default would only apply to a new row, not to the update of a kept one.
+    values = {**body.model_dump(), "received_at": now}
     await session.execute(
         insert(Location)
         .values(session_id=share_id, **values)
@@ -100,7 +102,9 @@ async def latest(session: AsyncSession, share_id: uuid.UUID) -> SessionLocationO
             lng=loc.lng,
             accuracy_m=loc.accuracy_m,
             recorded_at=loc.recorded_at,
-            stale=now - loc.recorded_at > STALE_AFTER,
+            # By when the server last heard from the device, not by the device's own clock:
+            # a phone running slow would otherwise look paused while it shares live.
+            stale=now - loc.received_at > STALE_AFTER,
         )
         for loc in rows
     }

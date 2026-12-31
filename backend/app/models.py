@@ -1343,7 +1343,10 @@ class Location(Base):
     lat: Mapped[float] = mapped_column(Float)
     lng: Mapped[float] = mapped_column(Float)
     accuracy_m: Mapped[float] = mapped_column(Float)
-    recorded_at: Mapped[datetime]
+    recorded_at: Mapped[datetime]  # the device's own clock, shown to viewers
+    # The server's clock when it last stored a fix here: what "stale" is measured from, so a
+    # phone whose clock is wrong is not shown as paused (services/locations.py).
+    received_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class AccessLog(Base):
