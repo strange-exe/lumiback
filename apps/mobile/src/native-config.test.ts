@@ -18,7 +18,12 @@ type Plugin = string | [string, Record<string, unknown>];
 const expo = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo as {
   backgroundColor: string;
   icon: string;
-  android: { package: string; adaptiveIcon: Record<string, string> };
+  android: {
+    package: string;
+    adaptiveIcon: Record<string, string>;
+    permissions: string[];
+    blockedPermissions: string[];
+  };
   plugins: Plugin[];
 };
 const plugin = (name: string): Plugin | undefined =>
@@ -52,6 +57,27 @@ describe("MainActivity configChanges", () => {
   it("is a plugin app.json runs", () => {
     expect(typeof withConfigChanges).toBe("function");
     expect(plugin("./plugins/with-config-changes")).toBeDefined();
+  });
+});
+
+describe("release manifest", () => {
+  it("asks for nothing it does not use", () => {
+    // Expo's template manifest asks for "display over other apps" and, with expo-file-system,
+    // for shared storage up to Android 12L. Lumiback uses neither: update APKs go to the app's
+    // own cache and reach the installer as a content URI (src/updates/apk.ts), the crash report
+    // to the app's own documents (src/lib/error-handler.ts). A blocked name is written with
+    // tools:node="remove", which also strips the copy a library declares.
+    expect(expo.android.blockedPermissions).toEqual([
+      "android.permission.ACCESS_BACKGROUND_LOCATION",
+      "android.permission.RECORD_AUDIO",
+      "android.permission.SYSTEM_ALERT_WINDOW",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+    ]);
+    const asked = new Set(expo.android.permissions);
+    expect(expo.android.blockedPermissions.filter((name) => asked.has(name))).toEqual([]);
+    // The in-app update needs this one (it opens the system installer).
+    expect(asked.has("android.permission.REQUEST_INSTALL_PACKAGES")).toBe(true);
   });
 });
 
