@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 import { expect, test, type Browser, type Page } from "./fixtures";
@@ -21,6 +21,11 @@ const HEAD = readdirSync(path.join(__dirname, "../../../backend/migrations/versi
   .sort()
   .at(-1);
 
+/** The API's version, as backend/pyproject.toml gives it ([project] comes first in that file). */
+const API_VERSION = /^version = "(\d+\.\d+\.\d+)"$/m.exec(
+  readFileSync(path.join(__dirname, "../../../backend/pyproject.toml"), "utf8"),
+)?.[1];
+
 /** The developer's own session (signed in once, in auth.setup.ts), in a fresh context. */
 async function asDeveloper(browser: Browser): Promise<Page> {
   const context = await browser.newContext({ storageState: DEVELOPER_STATE });
@@ -37,7 +42,8 @@ test("a developer sees the API, database and website status", async ({ browser }
     await expect(page.getByRole("heading", { name: "Status", level: 1 })).toBeVisible();
 
     const api = page.getByRole("region", { name: "API" });
-    await expect(api.getByText("0.1.0", { exact: true })).toBeVisible();
+    expect(API_VERSION).toBeDefined();
+    await expect(api.getByText(API_VERSION ?? "", { exact: true })).toBeVisible();
     await expect(api).toContainText("Not reported");
     await expect(api).toContainText("Reachable");
     await expect(api).toContainText("Up to date");
