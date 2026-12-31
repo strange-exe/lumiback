@@ -21,6 +21,7 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.8",
     "httpx2>=2.13.1",
+    "pytest-xdist>=3.9",
 ]
 
 [tool.pytest.ini_options]
@@ -28,6 +29,9 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
 filterwarnings = ["error"]
+markers = [
+    "real_argon2: use the app's production Argon2 parameters instead of the cheap test ones",
+]
 
 [tool.ruff]
 line-length = 100

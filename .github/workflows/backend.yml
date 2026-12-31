@@ -16,8 +16,10 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # The suite takes about 17-24 minutes on a hosted runner (1,900+ tests on one Postgres, runs
-    # from 2026-12-18 to 12-29); 25 minutes cancelled a passing run that had reached 100%.
+    # Serial, the suite took 17-24 minutes on a hosted runner (1,900+ tests, runs from 2026-12-18
+    # to 12-31). It now runs one pytest-xdist worker per CPU, each on its own database that the
+    # conftest creates (the service's POSTGRES_USER is a superuser, so it may), and the tests
+    # hash passwords with cheap Argon2 parameters except tests marked real_argon2.
     timeout-minutes: 35
     defaults:
       run:
@@ -49,7 +51,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest
+      - run: uv run pytest -n auto
 
   audit:
     runs-on: ubuntu-latest

@@ -1,28 +1,46 @@
 import asyncio
 import os
+import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.pool import NullPool
 
 from app.config import Settings, TestDbSettings
 from app.email import MemoryMailer
 from app.main import create_app
 from app.models import Base
+from app.security import passwords
 from app.security.breached import MemoryBreachChecker
 from app.security.rate_limit import RateLimiter
 from app.services.rules import IST
 
 BACKEND = Path(__file__).resolve().parents[1]
 FAKE_SECRET = "t3st-only-" + "x7Kq9Zp2" * 5
+
+# The app's own hasher (RFC 9106 parameters: slow on purpose, ~70 ms a hash). Tests use the
+# cheapest Argon2id parameters instead, which took about a fifth of the suite's time; the
+# hashes are still real Argon2id. Tests about the parameters themselves (the dummy hash that
+# equalises login timing) are marked real_argon2 and keep this one.
+PRODUCTION_HASHER = passwords._hasher
+CHEAP_HASHER = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+
+
+@pytest.fixture(autouse=True)
+def cheap_argon2(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if request.node.get_closest_marker("real_argon2") is None:
+        monkeypatch.setattr(passwords, "_hasher", CHEAP_HASHER)
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
@@ -43,14 +61,59 @@ def alembic_config(url: str) -> Config:
     return cfg
 
 
-@pytest.fixture(scope="session")
-def test_db_url() -> str:
+WORKER_ID = re.compile(r"gw[0-9]{1,3}")
+
+
+def worker_db_url(base: str, worker: str) -> str:
+    """The database a pytest-xdist worker uses: outing_test -> outing_gw0_test, on the same
+    local server, so it still passes TestDbSettings' checks (local, name ending in _test)."""
+    if not WORKER_ID.fullmatch(worker):
+        raise ValueError(f"unexpected xdist worker id {worker!r}")
+    parts = urlsplit(base)
+    name = parts.path.rstrip("/").rsplit("/", 1)[-1]
+    return urlunsplit(parts._replace(path=f"/{name.removesuffix('_test')}_{worker}_test"))
+
+
+def _checked(**source: object) -> str:
     try:
-        settings = TestDbSettings(_env_file=BACKEND / ".env")  # type: ignore[call-arg]
+        settings = TestDbSettings(**source)  # type: ignore[arg-type]
     except ValidationError as e:
         reasons = "; ".join(err["msg"] for err in e.errors(include_input=False))
         pytest.fail(f"TEST_DATABASE_URL missing or unsafe: {reasons}", pytrace=False)
     return settings.test_database_url.get_secret_value()
+
+
+@pytest.fixture(scope="session")
+def test_db_url() -> str:
+    """The test database. Under pytest-xdist (`-n auto`) each worker gets its own database on
+    the same server, created on first use, so workers never share rows."""
+    base = _checked(_env_file=BACKEND / ".env")
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if not worker:
+        return base
+    url = _checked(_env_file=None, test_database_url=worker_db_url(base, worker))
+    name = urlsplit(url).path.rsplit("/", 1)[-1]
+    admin = create_engine(base, poolclass=NullPool, isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as conn:
+            exists = conn.execute(
+                text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name}
+            ).first()
+            if exists is None:
+                try:
+                    conn.execute(text(f'CREATE DATABASE "{name}"'))  # name: validated above
+                except ProgrammingError as e:
+                    if e.orig is None or e.orig.sqlstate != "42501":  # insufficient_privilege
+                        raise
+                    pytest.fail(
+                        f"parallel tests need a database per worker, and the test role may not "
+                        f"create {name!r}: grant it CREATEDB, create the database yourself, or "
+                        f"run without -n",
+                        pytrace=False,
+                    )
+    finally:
+        admin.dispose()
+    return url
 
 
 @pytest.fixture(scope="session")
