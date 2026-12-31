@@ -9,12 +9,15 @@ on:
       - "apps/web/public/app/android.json"
       - "apps/web/src/lib/changelog.json"
       - ".github/workflows/mobile.yml"
+      # The scripts the fingerprint job runs, and their tests.
+      - ".github/tools/ci/**"
   pull_request:
     paths:
       - "apps/mobile/**"
       - "apps/web/public/app/android.json"
       - "apps/web/src/lib/changelog.json"
       - ".github/workflows/mobile.yml"
+      - ".github/tools/ci/**"
   schedule:
     - cron: "30 3 * * 1" # Mondays 09:00 IST: surface new advisories without a push
 
@@ -54,11 +57,60 @@ jobs:
       - run: npm test
       # The android release workflow's script (plan, safe extraction, feed).
       - run: python3 -m unittest discover -s scripts/release
+      # This workflow's own scripts (the fingerprint job below).
+      - run: python3 -m unittest discover -s "$GITHUB_WORKSPACE/.github/tools/ci"
       - run: npm run format:check
       # Pinned to the release npm tags for this SDK (expo-doctor@sdk-57): an unpinned npx takes
       # whatever was published last (1.21.7 crashed on start, missing @expo/env). Bump with the SDK.
       - run: npx --yes expo-doctor@1.20.5
       - run: npx expo export --platform android --output-dir /tmp/export
+
+  # Fails a pull request that moves the Android runtime fingerprint without listing a new build in
+  # NATIVE_BUILDS: installed apps could not receive an update made from it. The base and the pull
+  # request are fingerprinted one after the other in the same directory, on the same Node, and
+  # both without google-services.json (a pull request never gets the release environment's
+  # secrets). So neither hash is a real build's runtime: they only show whether the inputs moved.
+  fingerprint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The pull request's merge commit and its parents: the first parent is the base it was
+      # merged into, whatever main has done since the pull request was opened.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - name: Fingerprint the base
+        run: |
+          # The script comes from the pull request, since the base may not have it yet.
+          cp "$GITHUB_WORKSPACE/.github/tools/ci/fingerprint_gate.py" "$RUNNER_TEMP/fingerprint_gate.py"
+          git rev-parse --verify --quiet "HEAD^2" > /dev/null || { echo "::error::Expected the pull request's merge commit, with two parents."; exit 1; }
+          git checkout --quiet --detach "HEAD^1"
+          test ! -e google-services.json
+          npm ci --ignore-scripts
+          npx expo-updates fingerprint:generate --platform android > "$RUNNER_TEMP/base.json"
+          python3 "$RUNNER_TEMP/fingerprint_gate.py" builds > "$RUNNER_TEMP/base-builds.json"
+      - name: Fingerprint this pull request
+        run: |
+          git checkout --quiet --detach "$GITHUB_SHA"
+          # As a fresh checkout would be: nothing the base's install or fingerprint left behind.
+          git -C "$GITHUB_WORKSPACE" clean -ffdxq
+          test ! -e google-services.json
+          npm ci --ignore-scripts
+          npx expo-updates fingerprint:generate --platform android > "$RUNNER_TEMP/head.json"
+          python3 "$RUNNER_TEMP/fingerprint_gate.py" builds > "$RUNNER_TEMP/head-builds.json"
+      - name: Compare
+        run: |
+          python3 "$RUNNER_TEMP/fingerprint_gate.py" compare \
+            --base "$RUNNER_TEMP/base.json" --head "$RUNNER_TEMP/head.json" \
+            --base-builds "$RUNNER_TEMP/base-builds.json" --head-builds "$RUNNER_TEMP/head-builds.json" \
+            --summary "$GITHUB_STEP_SUMMARY"
 
   audit:
     runs-on: ubuntu-latest
