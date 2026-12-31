@@ -77,6 +77,28 @@ describe("build 6 colours", () => {
   });
 });
 
+describe("TouchGuard", () => {
+  const dir = join(root, "modules/touch-guard/android/src/main/java/expo/modules/touchguard");
+
+  it("tells JS whether this phone reports partly covering windows (Android 10 on)", () => {
+    // FLAG_WINDOW_IS_PARTIALLY_OBSCURED exists from API 29; minSdk is 24. The module must say
+    // so itself, and with Constant: Constants(...) is deprecated in expo-modules-core.
+    const module = readFileSync(join(dir, "TouchGuardModule.kt"), "utf8");
+    expect(module).toContain(
+      'Constant("seesPartialOverlays") { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q }',
+    );
+    expect(module).toMatch(/^import android\.os\.Build$/m);
+    expect(module).not.toMatch(/\bConstants\(/);
+  });
+
+  it("still refuses a tap under either kind of overlay", () => {
+    const view = readFileSync(join(dir, "TouchGuardView.kt"), "utf8");
+    expect(view).toMatch(
+      /OBSCURED_FLAGS =\s+MotionEvent\.FLAG_WINDOW_IS_OBSCURED or MotionEvent\.FLAG_WINDOW_IS_PARTIALLY_OBSCURED/,
+    );
+  });
+});
+
 describe("launcher icons", () => {
   type Node = { $: Record<string, string> };
   type Filter = { action?: Node[]; category?: Node[]; data?: Node[] };

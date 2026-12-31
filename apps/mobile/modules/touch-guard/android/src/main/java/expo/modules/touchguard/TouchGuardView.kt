@@ -23,6 +23,11 @@ import expo.modules.kotlin.views.ExpoView
  * - A gesture that began here cleanly but ends with an obscured ACTION_UP (an overlay appeared
  *   mid-press) is sent on as ACTION_CANCEL, so the press never fires.
  * Both send onBlockedTouch. Touches anywhere else pass through untouched.
+ *
+ * Limit on Android 7 to 9 (minSdk is 24): FLAG_WINDOW_IS_PARTIALLY_OBSCURED exists from API 29.
+ * Below it the system never sets that bit, so only an overlay directly over the touch point is
+ * seen; one that hides the text around the control passes. TouchGuardModule reports this to JS
+ * as seesPartialOverlays.
  */
 class TouchGuardView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   // Named like the event in TouchGuardModule's Events(...), as the Expo docs require.
@@ -77,6 +82,8 @@ class TouchGuardView(context: Context, appContext: AppContext) : ExpoView(contex
   }
 }
 
+// The API 29 flag is a compile-time constant, so naming it is safe on older phones: the bit is
+// simply never set there.
 private const val OBSCURED_FLAGS =
   MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED
 

@@ -4,8 +4,10 @@ import { View } from "react-native";
 import {
   PlainTouchGuard,
   TouchGuard,
+  pickSeesPartialOverlays,
   pickTouchGuard,
   touchGuardActive,
+  touchGuardSeesPartialOverlays,
   type TouchGuardProps,
 } from "../../modules/touch-guard";
 
@@ -48,6 +50,39 @@ describe("TouchGuard in jest", () => {
   it("is the plain stand-in, so screens still render", () => {
     expect(TouchGuard).toBe(PlainTouchGuard);
     expect(touchGuardActive).toBe(false);
+  });
+
+  it("claims no overlay detection at all", () => {
+    expect(touchGuardSeesPartialOverlays).toBe(false);
+  });
+});
+
+describe("pickSeesPartialOverlays", () => {
+  it("is false without a guard, whatever the phone", () => {
+    expect(pickSeesPartialOverlays(false, null, 36)).toBe(false);
+    expect(pickSeesPartialOverlays(false, { seesPartialOverlays: true }, 36)).toBe(false);
+  });
+
+  it("takes the native module's word from build 8 on", () => {
+    // Android 7 to 9: only an overlay at the touch point is seen.
+    expect(pickSeesPartialOverlays(true, { seesPartialOverlays: false }, 28)).toBe(false);
+    expect(pickSeesPartialOverlays(true, { seesPartialOverlays: true }, 29)).toBe(true);
+    // The module knows its own phone better than a number passed in.
+    expect(pickSeesPartialOverlays(true, { seesPartialOverlays: false }, 36)).toBe(false);
+  });
+
+  it("goes by the Android version on build 7, which has the guard but not the constant", () => {
+    expect(pickSeesPartialOverlays(true, {}, 24)).toBe(false);
+    expect(pickSeesPartialOverlays(true, {}, 28)).toBe(false);
+    expect(pickSeesPartialOverlays(true, {}, 29)).toBe(true);
+    expect(pickSeesPartialOverlays(true, {}, 36)).toBe(true);
+  });
+
+  it("claims nothing when it can't tell", () => {
+    expect(pickSeesPartialOverlays(true, {}, undefined)).toBe(false);
+    expect(pickSeesPartialOverlays(true, {}, "17.4")).toBe(false);
+    const odd = { seesPartialOverlays: "yes" } as unknown as { seesPartialOverlays?: boolean };
+    expect(pickSeesPartialOverlays(true, odd, 28)).toBe(false);
   });
 });
 

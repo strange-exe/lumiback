@@ -33,12 +33,48 @@ export function pickTouchGuard(
   }
 }
 
-const hasNativeModule =
-  Platform.OS === "android" && requireOptionalNativeModule("TouchGuard") != null;
+/** What the Kotlin module (TouchGuardModule.kt) exposes besides the view. */
+export interface NativeTouchGuard {
+  /** From build 8. Android reports partly covering windows only from API 29 (Android 10). */
+  seesPartialOverlays?: boolean;
+}
 
-export const TouchGuard = pickTouchGuard(Platform.OS, hasNativeModule, () =>
+/** The first Android release whose touch events carry FLAG_WINDOW_IS_PARTIALLY_OBSCURED. */
+const PARTIAL_OVERLAY_API = 29;
+
+/**
+ * Whether the guard also refuses a tap while another app covers a part of the window away from
+ * the touch point. Without it (Android 7 to 9) only an overlay directly over the control is
+ * seen. The native module says so from build 8; build 7 has the same guard without the
+ * constant, so there the Android version answers. No guard at all sees nothing.
+ */
+export function pickSeesPartialOverlays(
+  active: boolean,
+  native: NativeTouchGuard | null,
+  apiLevel: unknown,
+): boolean {
+  if (!active) return false;
+  const reported = native?.seesPartialOverlays;
+  if (typeof reported === "boolean") return reported;
+  return typeof apiLevel === "number" && apiLevel >= PARTIAL_OVERLAY_API;
+}
+
+const nativeModule =
+  Platform.OS === "android" ? requireOptionalNativeModule<NativeTouchGuard>("TouchGuard") : null;
+
+export const TouchGuard = pickTouchGuard(Platform.OS, nativeModule != null, () =>
   requireNativeView<TouchGuardProps>("TouchGuard"),
 );
 
 /** Whether taps are really guarded in this build (false means the plain View stand-in). */
 export const touchGuardActive = TouchGuard !== PlainTouchGuard;
+
+/**
+ * Whether the guard sees every overlay, or only one at the touch point (see
+ * pickSeesPartialOverlays). Always false where touchGuardActive is false.
+ */
+export const touchGuardSeesPartialOverlays = pickSeesPartialOverlays(
+  touchGuardActive,
+  nativeModule,
+  Platform.Version,
+);
