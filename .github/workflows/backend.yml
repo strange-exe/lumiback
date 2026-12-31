@@ -22,11 +22,10 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # The suite took about 17-24 minutes on a hosted runner on one worker (1,900+ tests on one
-    # Postgres, runs from 2026-12-18 to 12-29); 25 minutes cancelled a passing run that had
-    # reached 100%. It now runs on one worker per core (pytest -n auto), which has not been timed
-    # on a hosted runner: lower this from the first measured runs.
-    timeout-minutes: 35
+    # One worker per core with cheap test hashing: the pytest step took 6-9 minutes on a hosted
+    # runner (six runs, 2026-12-31). 15 minutes leaves room for a slow runner and still stops a
+    # hung run early.
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
@@ -54,6 +53,13 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+      - name: Skip disk syncs on the throwaway test database
+        # Every test empties the tables, and each commit waits for a disk flush. This database
+        # dies with the job, so it doesn't need crash safety. All three settings apply on reload.
+        run: >-
+          docker exec ${{ job.services.postgres.id }} psql -U outing_test -d outing_test
+          -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()"
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .

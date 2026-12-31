@@ -71,11 +71,16 @@ jobs:
     # Pinned to an image that already ships Chrome's system libraries, so the browser install
     # below needs no apt (on 2026-11-11 apt could not resolve the Ubuntu mirrors on 26.04 or 24.04).
     runs-on: ubuntu-24.04
-    # The suite takes about 13-19 minutes (477 tests on one worker, runs from 2026-12-18 to
-    # 12-29); 20 minutes cancelled a run on its last test. The demo specs' second run (69 tests,
-    # 2.4 minutes on a development machine) has not been timed on a hosted runner: set this from
-    # the first measured run.
-    timeout-minutes: 45
+    # On one job the suite took 13-19 minutes (477 tests on one worker, runs from 2026-12-18 to
+    # 12-31). It now runs as four shards, each a whole job with its own API, database and sign-ins
+    # (the setup project runs in every shard), plus the demo specs as a fifth job.
+    # Playwright shards by file, so the shards are uneven. The limit leaves room for the slowest.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/4", "2/4", "3/4", "4/4", demo]
+    name: e2e (${{ matrix.part }})
     services:
       postgres:
         image: postgres:17
@@ -117,18 +122,22 @@ jobs:
           uv run alembic -x db=test upgrade head
       - run: npm ci --ignore-scripts
       - run: npx playwright install chromium
-      - run: npm run test:e2e
+      - if: matrix.part != 'demo'
+        run: npx playwright test --shard="$PART"
+        env:
+          PART: ${{ matrix.part }}
       # The specs that need the demo hostel (e2e_server.py --demo): the office pages and home
-      # leave. A second run, not a flag on the first: other specs expect the plain seed
-      # (view-as.spec.ts), and the config starts fresh servers and resets the database each
-      # time, so the demo data never reaches the main run.
-      - run: npx playwright test e2e/office.spec.ts e2e/home-leave.spec.ts
+      # leave. A separate run, not a flag on the others: other specs expect the plain seed
+      # (view-as.spec.ts), and this job has its own servers and database, so the demo data
+      # never reaches the plain runs.
+      - if: matrix.part == 'demo'
+        run: npx playwright test e2e/office.spec.ts e2e/home-leave.spec.ts
         env:
           E2E_DEMO: "1"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-results
+          name: playwright-results-${{ strategy.job-index }}
           path: apps/web/test-results
           retention-days: 7
 
