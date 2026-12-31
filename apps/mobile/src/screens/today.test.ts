@@ -299,6 +299,21 @@ describe("the student's Today", () => {
     expect(loads()).toBe(before + 1);
   });
 
+  it("puts Help before the phase strip while out, clear of the dock's Scan button", async () => {
+    current = trip({ office: { hostel: "Ganga", name: null, phone: null } });
+    const tree = await render();
+    // Document order: findAll walks the tree depth first, top of the page to bottom.
+    const all = tree.root.findAll(() => true);
+    const help = all.findIndex((n) => n.props.label === "Help");
+    const strip = all.findIndex(
+      (n) =>
+        typeof n.props.accessibilityLabel === "string" && /^Left /.test(n.props.accessibilityLabel),
+    );
+    expect(help).toBeGreaterThan(-1);
+    expect(strip).toBeGreaterThan(-1);
+    expect(help).toBeLessThan(strip);
+  });
+
   describe("while an outing request is waiting", () => {
     const pending = (): OutingRequest => ({
       id: "q1",

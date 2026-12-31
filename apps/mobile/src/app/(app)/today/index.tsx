@@ -856,14 +856,14 @@ function Out({
       {/* The "are you OK?" check and the reminders come as notifications: say when they can't. */}
       <NotificationProblemCard />
 
+      {/* Who to call while out or late, and Help (confirmed first). */}
+      <OutOffice office={outing.office} />
+
       {/* The strip's times are today's; a leave is due back on another day (the board says). */}
       {leave ? null : <PhaseStrip outing={outing} overdue={overdue} />}
 
       {/* Once per outing, while the server still offers it (never on home leave). */}
       {leave ? null : <RunningLate outing={outing} onDone={onChange} />}
-
-      {/* Who to call while out or late, and Help (confirmed first). */}
-      <OutOffice office={outing.office} />
 
       {leave ? (
         <Text style={[type.caption, { color: c.muted, textAlign: "center" }]}>
