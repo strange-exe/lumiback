@@ -255,7 +255,7 @@ describe("Dock (students)", () => {
     for (const p of Object.values(palettes)) expect(p.scanShadow).toMatch(/^0 \d+px \d+px rgba\(/);
   });
 
-  it("gives the scan line a fading trail above it, hidden from screen readers", async () => {
+  it("gives the scan line a fading trail behind it either way, hidden from screen readers", async () => {
     const scan = one(scans((await render()).root));
     const beam = one(
       scan.findAll(
@@ -263,13 +263,25 @@ describe("Dock (students)", () => {
           typeof n.type === "string" && n.props.importantForAccessibility === "no-hide-descendants",
       ),
     );
-    // The line, then two bands above it that fade the further they are from it.
-    const bands = beam.findAll((n) => n.type === View && typeof flat(n).opacity === "number");
-    expect(bands).toHaveLength(2);
-    const [near, far] = bands.map(flat).sort((a, b) => Number(b.opacity) - Number(a.opacity));
-    expect(Number(near!.bottom)).toBeLessThan(Number(far!.bottom)); // nearer the line
-    expect(Number(near!.opacity)).toBeLessThan(1);
-    for (const b of bands) expect(flat(b).backgroundColor).toBe(colours().onScan);
+    // Two bands that fade the further they are from the line: above it for the way down, and
+    // mirrored below it for the way back up.
+    const bands = beam.findAll(
+      (n) => n.type === View && typeof flat(n).opacity === "number" && "backgroundColor" in flat(n),
+    );
+    expect(bands).toHaveLength(4);
+    for (const edge of ["bottom", "top"] as const) {
+      const side = bands.map(flat).filter((b) => b[edge] !== undefined);
+      expect(side).toHaveLength(2);
+      const [near, far] = side.sort((a, b) => Number(b.opacity) - Number(a.opacity));
+      expect(Number(near![edge])).toBeLessThan(Number(far![edge])); // nearer the line
+      expect(Number(near!.opacity)).toBeLessThan(1);
+      for (const b of side) expect(b.backgroundColor).toBe(colours().onScan);
+    }
+    // At rest the line is about to move down: only the trail above it shows.
+    const sides = beam.findAll(
+      (n) => n.type === View && flat(n).top === 0 && flat(n).bottom === 0 && n !== beam,
+    );
+    expect(sides.map((s) => flat(s).opacity)).toEqual([1, 0]);
   });
 
   it("gives Scan's glyph at least the 3:1 an icon needs in every theme, light or dark glyph", () => {
@@ -528,24 +540,29 @@ describe("Dock glass", () => {
 
 describe("Scan's motion", () => {
   // Driven on the JS side here (jest has no native driver), sampled every frame.
-  function run(): { beam: number; shown: number; pop: number; t: number }[] {
+  type Frame = { beam: number; shown: number; pop: number; dir: number; t: number };
+  function run(): Frame[] {
     jest.useFakeTimers();
     const v = {
       beam: new Animated.Value(0),
       shown: new Animated.Value(0),
       pop: new Animated.Value(0),
+      dir: new Animated.Value(0),
     };
     const loop = scanLoop(v, false);
     loop.start();
     const frames = [];
-    const total = SCAN_MOTION.pass + SCAN_MOTION.fadeOut + SCAN_MOTION.rest + 400;
+    const total = SCAN_MOTION.pass * 2 + SCAN_MOTION.fadeOut + SCAN_MOTION.rest + 400;
+    const value = (a: Animated.Value): number =>
+      (a as unknown as { __getValue(): number }).__getValue();
     for (let t = 0; t <= total * 2; t += 16) {
       jest.advanceTimersByTime(16);
       frames.push({
         t,
-        beam: (v.beam as unknown as { __getValue(): number }).__getValue(),
-        shown: (v.shown as unknown as { __getValue(): number }).__getValue(),
-        pop: (v.pop as unknown as { __getValue(): number }).__getValue(),
+        beam: value(v.beam),
+        shown: value(v.shown),
+        pop: value(v.pop),
+        dir: value(v.dir),
       });
     }
     loop.stop();
@@ -553,25 +570,41 @@ describe("Scan's motion", () => {
     return frames;
   }
 
-  it("passes the line down once while it shows, never back up: a scanner reads one way", () => {
-    const frames = run();
-    for (let i = 1; i < frames.length; i++) {
-      if (frames[i]!.shown > 0.01 && frames[i - 1]!.shown > 0.01) {
-        expect(frames[i]!.beam).toBeGreaterThanOrEqual(frames[i - 1]!.beam - 1e-6);
-      }
+  /** The first full sweep: from the first frame shown to the first frame hidden again. */
+  function firstSweep(frames: Frame[]): Frame[] {
+    const start = frames.findIndex((f) => f.shown > 0.01);
+    const end = frames.findIndex((f, i) => i > start && f.shown < 0.01);
+    return frames.slice(start, end);
+  }
+
+  it("sweeps the line down to the bottom and back up to the top in view, then hides it", () => {
+    const sweep = firstSweep(run());
+    const deepest = Math.max(...sweep.map((f) => f.beam));
+    expect(deepest).toBeCloseTo(1, 2); // it does reach the bottom
+    const first = sweep.findIndex((f) => f.beam === deepest);
+    const last = sweep.length - 1 - [...sweep].reverse().findIndex((f) => f.beam === deepest);
+    // Down, then up: never turning back midway.
+    for (let i = 1; i < sweep.length; i++) {
+      const step = sweep[i]!.beam - sweep[i - 1]!.beam;
+      if (i <= first) expect(step).toBeGreaterThanOrEqual(-1e-6);
+      if (i > last) expect(step).toBeLessThanOrEqual(1e-6);
     }
-    // It does reach the bottom, and it is back at the top for the next pass.
-    expect(Math.max(...frames.map((f) => f.beam))).toBeCloseTo(1, 2);
-    expect(frames.some((f, i) => i > 0 && f.beam < 0.01 && frames[i - 1]!.beam > 0.99)).toBe(true);
+    // Back at the top before it fades out: the line never vanishes halfway.
+    const fading = sweep.findIndex((f, i) => i > last && f.shown < 0.99);
+    expect(sweep[fading]!.beam).toBeLessThan(0.01);
+    // The trail follows the line: above it going down, below it coming back up.
+    expect(sweep.slice(0, first).every((f) => f.dir === 0)).toBe(true);
+    expect(sweep.slice(last + 1).every((f) => f.dir === 1)).toBe(true);
   });
 
   it("pops the QR code once the line has read it, then rests with nothing moving", () => {
     const frames = run();
     const peak = frames.reduce((a, f) => (f.pop > a.pop ? f : a));
     expect(peak.pop).toBeGreaterThan(0.9);
-    // The pop comes after the line reached the bottom.
-    const bottom = frames.find((f) => f.beam > 0.99)!;
-    expect(peak.t).toBeGreaterThanOrEqual(bottom.t);
+    // The pop comes after the line has come back to the top.
+    const bottom = frames.findIndex((f) => f.beam > 0.99);
+    const back = frames.find((f, i) => i > bottom && f.beam < 0.01)!;
+    expect(peak.t).toBeGreaterThanOrEqual(back.t);
     // A rest of at least 2 s where the line is hidden and the code is still.
     let still = 0;
     let longest = 0;

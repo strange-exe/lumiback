@@ -54,9 +54,10 @@ const TRAIL = [
   [5, 0.12],
 ] as const;
 /**
- * Scan's loop, as a real scanner reads: the line fades in at the top and passes down once
- * (eased at both ends), fades out at the bottom while the QR code pops (a spring with a slight
- * overshoot: "read"), jumps back to the top unseen, then everything rests. Entrances ease out,
+ * Scan's loop, as a scanner's beam sweeps: the line fades in at the top, passes down to the
+ * bottom and back up to the top (each leg eased at both ends; owner 2026-12-31: the sweep
+ * should finish where it started, not stop halfway), then fades out there while the QR code
+ * pops (a spring with a slight overshoot: "read"), and everything rests. Entrances ease out,
  * exits ease in, nothing is linear (owner's animation brief).
  */
 export const SCAN_MOTION = {
@@ -74,10 +75,20 @@ const POP_SCALE = 1.08;
 
 /** The loop itself. `native` is false only in tests, where jest has no native driver. */
 export function scanLoop(
-  v: { beam: Animated.Value; shown: Animated.Value; pop: Animated.Value },
+  v: { beam: Animated.Value; shown: Animated.Value; pop: Animated.Value; dir: Animated.Value },
   native = true,
 ): Animated.CompositeAnimation {
   const m = SCAN_MOTION;
+  const pass = (toValue: number): Animated.CompositeAnimation =>
+    Animated.timing(v.beam, {
+      toValue,
+      duration: m.pass,
+      easing: m.passEasing,
+      useNativeDriver: native,
+    });
+  // Which side the trail is on: 0 above the line (going down), 1 below it (coming back up).
+  const turn = (toValue: number): Animated.CompositeAnimation =>
+    Animated.timing(v.dir, { toValue, duration: 0, useNativeDriver: native });
   return Animated.loop(
     Animated.sequence([
       Animated.parallel([
@@ -87,13 +98,10 @@ export function scanLoop(
           easing: m.fadeInEasing,
           useNativeDriver: native,
         }),
-        Animated.timing(v.beam, {
-          toValue: 1,
-          duration: m.pass,
-          easing: m.passEasing,
-          useNativeDriver: native,
-        }),
+        pass(1),
       ]),
+      turn(1),
+      pass(0),
       Animated.parallel([
         Animated.timing(v.shown, {
           toValue: 0,
@@ -118,8 +126,7 @@ export function scanLoop(
           }),
         ]),
       ]),
-      // Back to the top while hidden, so the line never travels up in view.
-      Animated.timing(v.beam, { toValue: 0, duration: 0, useNativeDriver: native }),
+      turn(0), // hidden: the next sweep starts downwards again
       Animated.delay(m.rest),
     ]),
   );
@@ -291,7 +298,7 @@ export function Dock({ state, navigation }: DockProps): ReactNode {
 /**
  * Scan: an accent circle in a page-coloured ring, so it reads apart from what scrolls behind.
  * Its glyph is a QR code in the scanner's corner brackets. A scan line with a fading trail
- * passes down through it once, the code pops as if read, then it rests (SCAN_MOTION), so the
+ * sweeps down through it and back up, the code pops as if read, then it rests (SCAN_MOTION), so the
  * button reads as "scan" before anyone taps it. Pressing it squeezes slightly (Press). With
  * Android animations off the line never shows and the code stays still.
  */
@@ -300,14 +307,17 @@ function ScanButton(): ReactNode {
   const [beam] = useState(() => new Animated.Value(0)); // 0 top of the brackets, 1 bottom
   const [shown] = useState(() => new Animated.Value(0));
   const [pop] = useState(() => new Animated.Value(0)); // 0 still, 1 the pop's peak
+  const [dir] = useState(() => new Animated.Value(0)); // 0 moving down, 1 moving back up
   useLoop(
-    () => scanLoop({ beam, shown, pop }),
+    () => scanLoop({ beam, shown, pop, dir }),
     () => {
       beam.setValue(0);
       shown.setValue(0);
       pop.setValue(0);
+      dir.setValue(0);
     },
   );
+  const behind = [dir.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }), dir] as const;
   return (
     <View ref={tourTarget("scan")} collapsable={false}>
       <Press
@@ -377,20 +387,35 @@ function ScanButton(): ReactNode {
                 ],
               }}
             >
-              {/* The trail: the line only ever moves down, so it fades out behind, above it. */}
-              {TRAIL.map(([height, opacity], i) => (
-                <View
-                  key={i}
+              {/* The trail fades out behind the line: above it going down, below it coming
+                  back up. Each side shows only while the line moves away from it. */}
+              {(["bottom", "top"] as const).map((edge, side) => (
+                <Animated.View
+                  key={edge}
                   style={{
                     position: "absolute",
-                    left: 1,
-                    right: 1,
-                    bottom: LINE + TRAIL.slice(0, i).reduce((sum, [h]) => sum + h, 0),
-                    height,
-                    opacity,
-                    backgroundColor: c.onScan,
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    opacity: behind[side],
                   }}
-                />
+                >
+                  {TRAIL.map(([height, opacity], i) => (
+                    <View
+                      key={i}
+                      style={{
+                        position: "absolute",
+                        left: 1,
+                        right: 1,
+                        [edge]: LINE + TRAIL.slice(0, i).reduce((sum, [h]) => sum + h, 0),
+                        height,
+                        opacity,
+                        backgroundColor: c.onScan,
+                      }}
+                    />
+                  ))}
+                </Animated.View>
               ))}
             </Animated.View>
           </View>
