@@ -59,6 +59,26 @@ Access tokens last 15 minutes; refresh tokens rotate on every use. Guests send t
 `X-Guest-Token` header. Outing times are returned in IST (`+05:30`); outing status (out, overdue,
 returned) is computed when read.
 
+### API version
+
+The API's version is `version` in `backend/pyproject.toml`, and `GET /meta/status` reports it
+beside the deployed commit. It counts the API's changes the way the app's version counts releases:
+`1.MINOR.PATCH`.
+
+- A change that adds something (a route, a field, a notice, a new rule) raises `MINOR` by one and
+  sets `PATCH` to 0.
+- Any other change to `backend/app` or `backend/migrations` (a fix, a limit, a speed-up) raises
+  `PATCH` by one.
+- Changes to tests, tooling or locked dependencies alone leave it as it is.
+
+Change the number in the commit that changes the API, then run `uv lock` in `backend/` so
+`uv.lock` carries it too.
+
+The count behind 1.61.19 (31 December 2026): 37 database migrations existed when this
+repository's history starts (27 November 2026), the only record left of the earlier work, and each
+counts as one addition. The 24 additions made since bring `MINOR` to 61, and 19 other changes have
+followed the last of them.
+
 ## App updates
 
 JavaScript-only changes reach installed apps over the air. `runtimeVersion` uses Expo's

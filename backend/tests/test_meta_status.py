@@ -75,6 +75,22 @@ def test_the_api_version_is_the_package_version(client, dev):
     assert '"0.1.0"' not in (BACKEND / "app" / "main.py").read_text(encoding="utf-8")
 
 
+def test_the_api_version_counts_changes_and_the_lock_file_agrees():
+    """README "API version": 1.MINOR.PATCH, raised with each API change, never the 0.1.0 the
+    project was created with. uv.lock repeats it, and `uv sync --locked` refuses a mismatch."""
+    import re
+    import tomllib
+
+    with open(BACKEND / "pyproject.toml", "rb") as f:
+        package = tomllib.load(f)["project"]["version"]
+    match = re.fullmatch(r"1\.(\d+)\.(\d+)", package)
+    assert match, package
+    assert (int(match[1]), int(match[2])) >= (61, 19)
+    with open(BACKEND / "uv.lock", "rb") as f:
+        locked = tomllib.load(f)["package"]
+    assert [p["version"] for p in locked if p["name"] == "outing-backend"] == [package]
+
+
 @pytest.mark.parametrize("viewed", ROLES)
 def test_it_answers_a_developer_viewing_as_any_role(client, dev, viewed):
     """A GET, so view as allows it; the account behind it is still the developer."""
