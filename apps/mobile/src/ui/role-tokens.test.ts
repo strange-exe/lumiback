@@ -111,3 +111,18 @@ describe("the status bar", () => {
     for (const bar of bars) expect(bar).toContain('style={scheme === "dark" ? "light" : "dark"}');
   });
 });
+
+describe("the root layout's start-up", () => {
+  const root = (): string => sources.find((s) => s.path === "app/_layout.tsx")!.text;
+
+  it("never waits on fonts that failed to load: it reports the error and opens anyway", () => {
+    // A font error must not leave the splash up for good (font-load-error-stuck-splash).
+    expect(root()).toMatch(/const \[fontsLoaded, fontError\] = useFonts\(/);
+    expect(root()).toMatch(/const ready = \(fontsLoaded \|\| fontError !== null\) && prefsLoaded;/);
+    expect(root()).toMatch(/if \(fontError\) reportCaughtError\(fontError\);/);
+  });
+
+  it("paints the window behind every screen in the theme's page colour (native-07, JS half)", () => {
+    expect(root()).toMatch(/SystemUI\.setBackgroundColorAsync\(colors\.page\)/);
+  });
+});

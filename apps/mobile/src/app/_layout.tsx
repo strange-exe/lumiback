@@ -6,13 +6,14 @@ import { useFonts } from "expo-font";
 import { Stack, usePathname } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
+import * as SystemUI from "expo-system-ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { useAppIconFollowsTheme } from "@/lib/app-icon";
 import { AuthProvider, useAuth } from "@/lib/auth";
-import { installErrorReporting, setErrorRoute } from "@/lib/error-handler";
+import { installErrorReporting, reportCaughtError, setErrorRoute } from "@/lib/error-handler";
 import { applyStoredAppearance } from "@/lib/prefs";
 import { useWakeOnForeground } from "@/lib/wake-server";
 // The background tasks (location, update announcements) are defined in index.ts, not here: a
@@ -39,11 +40,16 @@ function Navigator(): ReactNode {
   useEffect(() => setErrorRoute(pathname), [pathname]);
   const colors = useColors();
   const scheme = useColorScheme();
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     InstrumentSans_400Regular,
     InstrumentSans_500Medium,
     InstrumentSans_600SemiBold,
   });
+  // A font that fails to load must not keep the splash up for good: the app opens in the
+  // system font instead (Help and the offline trip view included), and the error is reported.
+  useEffect(() => {
+    if (fontError) reportCaughtError(fontError);
+  }, [fontError]);
   // Appearance, the colour theme and "seen onboarding" are read before the first frame: no
   // flash of the wrong theme or of the onboarding screen. Light or dark is applied again on each
   // mount, as an Activity relaunch (font or display size change) resets it natively.
@@ -51,11 +57,18 @@ function Navigator(): ReactNode {
   useEffect(() => {
     void applyStoredAppearance().finally(() => setPrefsLoaded(true));
   }, []);
+  // The window behind every screen follows the theme's page colour (natively it is the light
+  // page colour in both modes). Set again on each mount and theme change: an Activity relaunch
+  // resets it. The first frame of a cold start stays light until a new build sets it natively.
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    void SystemUI.setBackgroundColorAsync(colors.page).catch(() => undefined);
+  }, [prefsLoaded, colors.page]);
   // The launcher icon follows the theme and mode, once signed in and onboarded (src/lib/app-icon).
   useAppIconFollowsTheme(prefsLoaded, status === "signedIn");
   // The splash covers only what is local (fonts, preferences); the server check that can take
   // up to a minute (a sleeping server waking) gets the app's own starting screen instead.
-  const ready = fontsLoaded && prefsLoaded;
+  const ready = (fontsLoaded || fontError !== null) && prefsLoaded;
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
