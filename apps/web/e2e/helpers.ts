@@ -29,8 +29,18 @@ export const API = "http://127.0.0.1:8100";
 /** How long the first share of a run may take to go live (the dev server compiles its routes then). */
 export const FIRST_SHARE_TIMEOUT = 20_000;
 
+/**
+ * Sign in through the form, once React has hydrated it. Needs scripts: a test that runs with
+ * JavaScript disabled fills the form itself (flow.spec.ts).
+ *
+ * Sign-ins are limited to 20 per 15 minutes per address and the whole run comes from one. This
+ * has 16 call sites: 6 in auth.setup.ts and 10 in specs, 2 of which run only with E2E_DEMO=1.
+ * Call sites, not sign-ins: a test retried on CI signs in again. Before adding one, see whether
+ * a saved session (playwright.config.ts) will do.
+ */
 export async function signIn(page: Page, who = STUDENT): Promise<void> {
   await page.goto("/sign-in");
+  await waitForHydration(page);
   await page.getByLabel("University email").fill(who.email);
   await page.getByLabel("Password", { exact: true }).fill(who.password);
   await page.getByRole("button", { name: "Sign in" }).click();

@@ -20,7 +20,11 @@ export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  // One retry on CI only, so a single timing flake does not cost a whole run. The github reporter
+  // marks a test that passed on its retry as flaky: each one is a bug to fix, not noise. Keep it
+  // at one: a retried test signs in or checks out again, and both are rate limited per run
+  // (see signIn in e2e/helpers.ts).
+  retries: process.env.CI ? 1 : 0,
   // On CI the github reporter also files each failure's error as a check annotation,
   // readable from the run page (and the API) without downloading the artifact.
   reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
