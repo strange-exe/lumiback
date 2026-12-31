@@ -1,51 +1,51 @@
 {
   "preview": {
-    "build": 7,
+    "build": 8,
     "min_build": 1,
     "url": "https://lumiback.abhinesh.codes/download",
-    "notes": "The new Lumiback icon matches your colour theme, and Sign in and Today have a new look.",
-    "size": 137548105,
-    "md5": "a050e9de42da0c2dbc1cfbc0039cb79b",
+    "notes": "Scanning a gate code with your phone's camera opens Lumiback, and the app icon changes sooner.",
+    "size": 137569305,
+    "md5": "78cdf59b899b78f0b01d6a3823a54673",
     "apks": {
       "arm64-v8a": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback-arm64-v8a.apk",
-        "size": 60534011,
-        "md5": "3a1a952f80f4511b9bcfb858ce1ff9da"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-8/lumiback-arm64-v8a.apk",
+        "size": 60555211,
+        "md5": "11c9d57c7986a7a9c2e30d1fa683b40a"
       },
       "armeabi-v7a": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback-armeabi-v7a.apk",
-        "size": 52078887,
-        "md5": "bb264bd823464acdc312328249d7d004"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-8/lumiback-armeabi-v7a.apk",
+        "size": 52100087,
+        "md5": "6c0ee5205600d842366e36a3ed809db7"
       },
       "universal": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback.apk",
-        "size": 137548105,
-        "md5": "a050e9de42da0c2dbc1cfbc0039cb79b"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-8/lumiback.apk",
+        "size": 137569305,
+        "md5": "78cdf59b899b78f0b01d6a3823a54673"
       }
     }
   },
   "production": {
-    "build": 7,
+    "build": 8,
     "min_build": 1,
     "url": "https://lumiback.abhinesh.codes/download",
-    "notes": "The new Lumiback icon matches your colour theme, and Sign in and Today have a new look.",
-    "size": 137548105,
-    "md5": "a050e9de42da0c2dbc1cfbc0039cb79b",
+    "notes": "Scanning a gate code with your phone's camera opens Lumiback, and the app icon changes sooner.",
+    "size": 137569305,
+    "md5": "78cdf59b899b78f0b01d6a3823a54673",
     "apks": {
       "arm64-v8a": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback-arm64-v8a.apk",
-        "size": 60534011,
-        "md5": "3a1a952f80f4511b9bcfb858ce1ff9da"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-8/lumiback-arm64-v8a.apk",
+        "size": 60555211,
+        "md5": "11c9d57c7986a7a9c2e30d1fa683b40a"
       },
       "armeabi-v7a": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback-armeabi-v7a.apk",
-        "size": 52078887,
-        "md5": "bb264bd823464acdc312328249d7d004"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-8/lumiback-armeabi-v7a.apk",
+        "size": 52100087,
+        "md5": "6c0ee5205600d842366e36a3ed809db7"
       },
       "universal": {
-        "url": "https://github.com/strange-exe/lumiback/releases/download/build-7/lumiback.apk",
-        "size": 137548105,
-        "md5": "a050e9de42da0c2dbc1cfbc0039cb79b"
+        "url": "https://github.com/strange-exe/lumiback/releases/download/build-8/lumiback.apk",
+        "size": 137569305,
+        "md5": "78cdf59b899b78f0b01d6a3823a54673"
       }
     }
   }
