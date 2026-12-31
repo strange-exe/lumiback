@@ -7,8 +7,23 @@ an unknown email would answer measurably faster or slower than a wrong password.
 """
 
 import argon2
+import pytest
 
 from app.security import passwords
+
+# The rest of the suite swaps in cheap Argon2 parameters (conftest.cheap_argon2); these tests
+# are about the real ones.
+pytestmark = pytest.mark.real_argon2
+
+
+def test_the_app_hashes_with_the_rfc_9106_parameters():
+    params = argon2.extract_parameters(passwords._hasher.hash("harbour-lantern-quietly-71"))
+    assert (params.type, params.time_cost, params.memory_cost, params.parallelism) == (
+        argon2.Type.ID,
+        3,
+        65536,
+        4,
+    )
 
 
 def test_the_dummy_hash_uses_exactly_the_hashers_parameters():
