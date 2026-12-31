@@ -37,6 +37,7 @@ jest.mock("expo-notifications", () => ({
 }));
 jest.mock("@/lib/api", () => ({ api: jest.fn(async () => undefined) }));
 jest.mock("@/lib/session", () => ({ sessionGeneration: () => 0 }));
+jest.mock("@/lib/use-refresh-on-return", () => ({ notificationOpened: jest.fn() }));
 jest.mock("@/lib/prefs", () => ({
   loadPrefs: jest.fn(async () => ({
     followRequests: true,
@@ -135,6 +136,27 @@ it("on Android 7 to 11 a button never answers by itself: it opens Today to answe
       expect(router.navigate).toHaveBeenCalledWith("/today");
     }
   }
+});
+
+it("tells the open screen to reload on a tap while the app runs, never on the launching press", () => {
+  // A tap for the screen already on top changes neither focus nor AppState (today-stale-after-resume).
+  const { notificationOpened } = jest.requireMock<{ notificationOpened: jest.Mock }>(
+    "@/lib/use-refresh-on-return",
+  );
+  const told = (action: string, live: boolean, version = 34): number => {
+    jest.spyOn(Platform, "Version", "get").mockReturnValue(version);
+    notificationOpened.mockClear();
+    openResponse(response(action), live);
+    return notificationOpened.mock.calls.length;
+  };
+  expect(told(DEFAULT_TAP, true)).toBe(1);
+  // The press that launched the app: every screen loads for the first time anyway.
+  expect(told(DEFAULT_TAP, false)).toBe(0);
+  // A late answer sent in place tells Today itself (useLateCheckAnswered).
+  expect(told("on_my_way", true)).toBe(0);
+  // On Android 7 to 11 the press only opens Today, which must then reload.
+  expect(told("on_my_way", true, 30)).toBe(1);
+  expect(told("on_my_way", false, 30)).toBe(0);
 });
 
 it("a plain tap on the late check opens Today and answers nothing", () => {
