@@ -13,9 +13,11 @@ import { formatTime } from "@/features/outings/time";
 import { InviteCode } from "@/features/share/components/InviteCode";
 import { ViewerList } from "@/features/share/components/ViewerList";
 import { WhoLooked } from "@/features/share/components/WhoLooked";
+import { isSending, senderState } from "@/features/share/sender-status";
 import { useShare } from "@/features/share/ShareProvider";
 import { ago } from "@/lib/ago";
 import { useNow } from "@/lib/use-now";
+import { useOnline } from "@/lib/use-online";
 
 const DURATIONS = [
   { minutes: 60, label: "1 h" },
@@ -192,9 +194,20 @@ function StartShare({ contacts }: { contacts: Pickable[] | null }): ReactNode {
 }
 
 function LiveShare(): ReactNode {
-  const { session, fix, sentAt, problem, screenAwake, sendingHere, sendFromHere, stop, retry } =
-    useShare();
+  const {
+    session,
+    fix,
+    sentAt,
+    sendFailed,
+    problem,
+    screenAwake,
+    sendingHere,
+    sendFromHere,
+    stop,
+    retry,
+  } = useShare();
   const now = useNow(5_000);
+  const online = useOnline();
   const [stopping, startStop] = useTransition();
   const [error, setError] = useState<string | null>(null);
   if (!session) return null;
@@ -203,15 +216,24 @@ function LiveShare(): ReactNode {
   // The line is two spans. `state` is the live region: its text changes only when the state
   // does, so a screen reader speaks it once. `detail` carries the clock, which ticks every few
   // seconds and is never announced.
-  const live = sendingHere && !problem && Boolean(sentAt && now);
-  const state = !sendingHere
-    ? "Not sending from this browser"
-    : problem
-      ? "Paused: we can't get your location"
-      : live
-        ? "Live"
-        : "Live · finding you…";
-  const detail = live && sentAt ? ` · updated ${ago(sentAt, now)}` : "";
+  const sender = senderState({ sendingHere, problem, sentAt, sendFailed, now });
+  const sending = isSending(sender);
+  const state = {
+    elsewhere: "Not sending from this browser",
+    "no-location": "Paused: we can't get your location",
+    // navigator.onLine only picks the wording: it can be true on a network with no internet.
+    stalled: online ? "Paused: your location isn't getting through" : "Paused: you're offline",
+    finding: "Live · finding you…",
+    live: "Live",
+  }[sender];
+  const detail =
+    sentAt === null || !now
+      ? ""
+      : sender === "live"
+        ? ` · updated ${ago(sentAt, now)}`
+        : sender === "stalled"
+          ? ` · last sent ${ago(sentAt, now)}`
+          : "";
 
   return (
     <section aria-labelledby="live-heading" className="flex flex-col gap-6">
@@ -219,7 +241,7 @@ function LiveShare(): ReactNode {
         <p className="flex items-center gap-2 text-small font-bold text-accent">
           <span
             aria-hidden="true"
-            className={`size-2 rounded-full ${problem || !sendingHere ? "bg-muted" : "bg-accent"}`}
+            className={`size-2 rounded-full ${sending ? "bg-accent" : "bg-muted"}`}
           />
           <span>
             <span aria-live="polite">{state}</span>
@@ -278,9 +300,21 @@ function LiveShare(): ReactNode {
         </div>
       )}
 
+      {/* No role="alert": the status line's live region already says "Paused", and a flaky
+          connection would make an alert fire again and again. No "Try again" either: that
+          restarts location finding, which is not what failed. */}
+      {sender === "stalled" && (
+        <div className="rounded-control bg-danger-soft p-4">
+          <p className="text-body text-ink">
+            Your location isn&apos;t reaching Lumiback, so the people following you see this share
+            as paused. Check your connection. We keep trying while this tab is open.
+          </p>
+        </div>
+      )}
+
       <LiveMap
         point={fix}
-        paused={Boolean(problem) || !sendingHere}
+        paused={!sending}
         label={
           fix
             ? `Map of the location you're sharing, accurate to about ${Math.round(fix.accuracy_m)} metres.`

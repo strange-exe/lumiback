@@ -7,6 +7,7 @@ import { Lantern } from "@/components/illustrations/Lantern";
 import { LiveMap } from "@/components/map/LiveMap";
 import { dueLine } from "@/features/outings/running-late";
 import { formatTime } from "@/features/outings/time";
+import { STALE_MS } from "@/features/share/sender-status";
 import type { ClaimResult } from "@/features/watch/access";
 import { claimWatchKey } from "@/features/watch/actions";
 import { TERMINAL, type WatchEvent } from "@/features/watch/events";
@@ -17,7 +18,6 @@ import { useNow } from "@/lib/use-now";
 
 type Phase = "connecting" | "pending" | "live" | "ended" | "gone" | "offline";
 
-const STALE_MS = 60_000; // matches the backend: no update for a minute reads as paused
 const MAX_SILENT_RETRIES = 5;
 
 function endedText(reason: string, name: string): string {
