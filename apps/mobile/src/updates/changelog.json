@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.29.0",
+    "date": "2026-12-31",
+    "kind": "feature",
+    "title": "Gate codes open in Lumiback",
+    "summary": "Install build 8: scanning a gate code with your phone's camera opens Lumiback, and the app icon changes sooner.",
+    "points": [
+      "Scan the gate screen with your phone's camera and Lumiback opens on the check in or out step. You still confirm with a tap.",
+      "The app icon follows a theme change sooner after you leave Lumiback, and tries again by itself if it could not change the first time.",
+      "Lumiback no longer holds the permissions to draw over other apps or to read shared storage. It never used them.",
+      "Lumiback's data is left out of Android's backups.",
+      "Android's settings now show the same version number as What's new.",
+      "In dark mode, no light background shows behind the screens while the app opens or the keyboard moves."
+    ]
+  },
+  {
     "version": "1.28.3",
     "date": "2026-12-31",
     "kind": "fix",

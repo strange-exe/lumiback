@@ -49,6 +49,9 @@ export const NATIVE_BUILDS: Readonly<Record<string, number>> = {
   // Build 7 (1.28.0): the Seam app icon in six launcher aliases that follow the colour theme
   // (modules/launcher-icon), the Seam notification icon and splash.
   "8653db9ec0cd961a2520738a3a0d05ae11ebc085": 7,
+  // Build 8 (1.29.0): gate links open in the app (App Links), a launcher icon switch that retries,
+  // unused permissions blocked, Auto Backup off, the real version name, a dark window background.
+  ad928b7b21f722ff325845066c71856b2a28435a: 8,
 };
 
 /**
