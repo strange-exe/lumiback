@@ -2,6 +2,7 @@ import asyncio
 import os
 import re
 import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -38,6 +39,44 @@ CHEAP_HASHER = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
 def cheap_argon2(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     if request.node.get_closest_marker("real_argon2") is None:
         monkeypatch.setattr(passwords, "_hasher", CHEAP_HASHER)
+
+
+def parse_shard(value: str) -> tuple[int, int]:
+    """PYTEST_SHARD="k/n" (1-based, as CI's matrix writes it) -> (k - 1, n)."""
+    match = re.fullmatch(r"([0-9]+)/([0-9]+)", value)
+    if not match:
+        raise ValueError(f"PYTEST_SHARD must look like 1/2, not {value!r}")
+    k, n = int(match[1]), int(match[2])
+    if not 1 <= k <= n:
+        raise ValueError(f"PYTEST_SHARD {value!r} names no shard")
+    return k - 1, n
+
+
+def shard_files(counts: dict[str, int], n: int) -> list[set[str]]:
+    """Splits test files into n shards with about the same number of tests each: the biggest
+    file first, each into the shard with the fewest tests so far. The result depends only on the
+    files and their counts, so every xdist worker of a job picks the same files."""
+    shards: list[set[str]] = [set() for _ in range(n)]
+    sizes = [0] * n
+    for name in sorted(counts, key=lambda f: (-counts[f], f)):
+        smallest = min(range(n), key=lambda i: (sizes[i], i))
+        shards[smallest].add(name)
+        sizes[smallest] += counts[name]
+    return shards
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """With PYTEST_SHARD="k/n" (CI's backend matrix), keep only shard k's test files."""
+    value = os.environ.get("PYTEST_SHARD")
+    if not value:
+        return
+    index, n = parse_shard(value)
+    files = [item.nodeid.split("::", 1)[0] for item in items]
+    keep = shard_files(Counter(files), n)[index]
+    kept = [item for item, file in zip(items, files, strict=True) if file in keep]
+    dropped = [item for item, file in zip(items, files, strict=True) if file not in keep]
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = kept
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:

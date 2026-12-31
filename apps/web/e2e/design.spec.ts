@@ -25,7 +25,10 @@ const VIEWPORTS = [
 const SCHEMES = ["light", "dark"] as const;
 const SHOTS = `e2e/shots/${process.env.SHOTS ?? "after"}`;
 
-test.describe.configure({ timeout: 60_000 });
+// "parallel" lets CI's shards split this file's tests between them (it is the longest file,
+// about 4.5 of the suite's 15 minutes). One worker still runs them one at a time, and every test
+// prepares its own state.
+test.describe.configure({ mode: "parallel", timeout: 60_000 });
 
 interface Screen {
   name: string;

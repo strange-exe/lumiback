@@ -22,10 +22,16 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # One worker per core with cheap test hashing: the pytest step took 6-9 minutes on a hosted
-    # runner (six runs, 2026-12-31). 15 minutes leaves room for a slow runner and still stops a
-    # hung run early.
+    # One worker per core with cheap test hashing: the whole suite's pytest step took 6-9 minutes
+    # on a hosted runner (six runs, 2026-12-31). The four workers keep a runner's 4 CPUs busy, so
+    # the suite now runs as two jobs, each with half the test files (tests/conftest.py,
+    # PYTEST_SHARD). 15 minutes leaves room for a slow runner and still stops a hung run early.
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    name: test (${{ matrix.shard }})
     defaults:
       run:
         working-directory: backend
@@ -53,19 +59,14 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-      - name: Skip disk syncs on the throwaway test database
-        # Every test empties the tables, and each commit waits for a disk flush. This database
-        # dies with the job, so it doesn't need crash safety. All three settings apply on reload.
-        run: >-
-          docker exec ${{ job.services.postgres.id }} psql -U outing_test -d outing_test
-          -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off"
-          -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()"
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       # One worker per core, each on a database of its own beside TEST_DATABASE_URL
       # (tests/conftest.py worker_db_url), so every test keeps its empty tables.
       - run: uv run pytest -n auto
+        env:
+          PYTEST_SHARD: ${{ matrix.shard }}
 
   audit:
     runs-on: ubuntu-latest

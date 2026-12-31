@@ -31,6 +31,9 @@ import {
  * src/lib/theme-css.test.ts.
  */
 test.skip(({ browserName }) => browserName !== "chromium", "CDP media emulation");
+// Lets CI's shards split this file's tests between them (it is the second-longest file). One
+// worker still runs them one at a time.
+test.describe.configure({ mode: "parallel" });
 
 const ORIGIN = "http://localhost:3000";
 const SIGNED_OUT = { cookies: [], origins: [] };

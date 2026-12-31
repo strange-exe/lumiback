@@ -37,9 +37,10 @@ export default defineConfig({
   // at one: a retried test signs in or checks out again, and both are rate limited per run
   // (see signIn in e2e/helpers.ts).
   retries: process.env.CI ? 1 : 0,
-  // On CI the github reporter also files each failure's error as a check annotation,
-  // readable from the run page (and the API) without downloading the artifact.
-  reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
+  // On CI each finished test prints the run's progress ("[ 37/159  23%] ok ...",
+  // e2e/progress-reporter.ts), and the github reporter files each failure's error as a check
+  // annotation, readable from the run page (and the API) without downloading the artifact.
+  reporter: process.env.CI ? [["./e2e/progress-reporter.ts"], ["github"]] : [["list"]],
   use: {
     baseURL: "http://localhost:3000",
     trace: "retain-on-failure",

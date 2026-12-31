@@ -72,14 +72,16 @@ jobs:
     # below needs no apt (on 2026-11-11 apt could not resolve the Ubuntu mirrors on 26.04 or 24.04).
     runs-on: ubuntu-24.04
     # On one job the suite took 13-19 minutes (477 tests on one worker, runs from 2026-12-18 to
-    # 12-31). It now runs as four shards, each a whole job with its own API, database and sign-ins
-    # (the setup project runs in every shard), plus the demo specs as a fifth job.
-    # Playwright shards by file, so the shards are uneven. The limit leaves room for the slowest.
+    # 12-31). It now runs as six shards, each a whole job with its own API, database and sign-ins
+    # (the setup project runs in every shard), plus the demo specs as a seventh job. Playwright
+    # shards by file, except design.spec.ts and glass.spec.ts (the two longest files), which
+    # split by test. Measured test time per shard came to 2.3-3.5 minutes, plus about 2.5 minutes
+    # of setup. The limit leaves room for a slow runner.
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: ["1/4", "2/4", "3/4", "4/4", demo]
+        part: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6", demo]
     name: e2e (${{ matrix.part }})
     services:
       postgres:
