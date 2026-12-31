@@ -52,7 +52,9 @@ class Hub:
 
     async def publish(self, event: Event) -> None:
         # Copy: subscribers may unsubscribe themselves while handling the event. Run them
-        # concurrently so one slow connection cannot delay everyone else's cut-off.
+        # concurrently so one slow connection cannot delay everyone else's cut-off. This
+        # still waits for the slowest: each subscriber bounds its own work (a WebSocket
+        # viewer by DELIVER_TIMEOUT, api/ws.py), as only it can drop what stalled.
         subscribers = list(self._subscribers.get(event.session_id, ()))
         results = await asyncio.gather(*(s(event) for s in subscribers), return_exceptions=True)
         for result in results:

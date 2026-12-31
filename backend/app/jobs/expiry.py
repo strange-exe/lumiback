@@ -351,9 +351,9 @@ async def sweep(
         closed_tabs += left_tabs  # one count of closed tabs, however they ended
         # Now, not at the end: a later failure must not leave viewers of an ended share
         # untold (the next sweep only tells of the shares it ends itself). After the commit:
-        # subscribers see committed state.
-        for session_id in expired + closed_tabs:
-            await hub.publish(AccessChanged(session_id))
+        # subscribers see committed state. Together, so stalled viewers cost the alerts
+        # below one delivery timeout in all (api/ws.py), not one per share.
+        await asyncio.gather(*(hub.publish(AccessChanged(s)) for s in expired + closed_tabs))
 
         # Stage 2. Alerts go into the outbox with the change that causes them and are sent
         # after the commit, so a failed send or a crash can't lose one (services/outbox.py).

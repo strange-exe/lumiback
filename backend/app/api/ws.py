@@ -13,6 +13,10 @@ Authorization is re-checked against the database for EVERY event before anything
 so a revoked, expired, or stopped viewer never receives another location; nor does a device
 signed out, or an account turned off, since connecting ("reauth_required", then 4401). Close codes:
 4400 protocol error, 4401 not authenticated / token expired, 4403 access ended, 4404 unknown.
+
+A viewer who can't be written to within DELIVER_TIMEOUT (a stalled connection) is dropped and
+closed with 1013 (try again later), so whoever published the event (the sharer's location
+update, the sweep) never waits longer than that for one slow viewer. They can connect again.
 """
 
 import asyncio
@@ -38,11 +42,14 @@ logger = logging.getLogger(__name__)
 AUTH_TIMEOUT = 5.0
 MAX_SUBSCRIPTIONS = 10
 MAX_MESSAGE_BYTES = 4096
+# One event's check and send to one viewer; past it the viewer is dropped (see _drop).
+DELIVER_TIMEOUT = 5.0
 
 CLOSE_PROTOCOL = 4400
 CLOSE_UNAUTHENTICATED = 4401
 CLOSE_ACCESS_ENDED = 4403
 CLOSE_NOT_FOUND = 4404
+CLOSE_TRY_AGAIN = 1013  # RFC 6455's "try again later": dropped as too slow, not refused
 
 
 def _ended_reason(access: Access) -> str:
@@ -74,6 +81,7 @@ class Connection:
         self.pending: set[uuid.UUID] = set()
         self._send_lock = asyncio.Lock()
         self.closed = False
+        self._closing: set[asyncio.Task[None]] = set()  # held so a close in progress isn't lost
 
     # ---------- plumbing ----------
 
@@ -90,6 +98,27 @@ class Connection:
         async with self._send_lock:
             if self.ws.application_state == WebSocketState.CONNECTED:
                 await self.ws.close(code=code, reason=reason)
+
+    def _drop(self) -> None:
+        """Cuts off a viewer an event couldn't be delivered to in time. Never waits for the
+        stalled socket: nothing more is sent to it from now (`closed`), it gets no more
+        events, and the close itself runs on its own, bounded by the same timeout."""
+        if self.closed:
+            return
+        self.closed = True
+        self.unsubscribe_all()
+        logger.warning("dropped a live viewer: an event took over %.0f s", DELIVER_TIMEOUT)
+        task = asyncio.create_task(self._close_stalled())
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
+
+    async def _close_stalled(self) -> None:
+        try:
+            async with asyncio.timeout(DELIVER_TIMEOUT):
+                if self.ws.application_state == WebSocketState.CONNECTED:
+                    await self.ws.close(code=CLOSE_TRY_AGAIN, reason="too slow")
+        except Exception as e:  # already gone, or still stalled: the server's ping ends it
+            logger.info("closing a dropped viewer failed (%s)", type(e).__name__)
 
     def token_expired(self) -> bool:
         return self.token_expires_at is not None and datetime.now(UTC) >= self.token_expires_at
@@ -163,7 +192,13 @@ class Connection:
 
     def _attach(self, session_id: uuid.UUID) -> None:
         async def on_event(event: Event) -> None:
-            await self.deliver(session_id, event)
+            # Bounded here, where the connection is known: the hub waits for every
+            # subscriber, so one stalled viewer would otherwise hold whoever published.
+            try:
+                async with asyncio.timeout(DELIVER_TIMEOUT):
+                    await self.deliver(session_id, event)
+            except TimeoutError:
+                self._drop()
 
         self.subscriptions[session_id] = on_event
         self.hub.subscribe(session_id, on_event)

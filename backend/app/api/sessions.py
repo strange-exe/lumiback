@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from sqlalchemy import or_, select
 
 from app.api.deps import (
@@ -305,6 +305,7 @@ async def put_location(
     hub: HubDep,
     limiter: LimiterDep,
     sender: OutboxDep,
+    tasks: BackgroundTasks,
 ) -> Response:
     """Sharer's device reports its latest position. Only the latest real and the latest
     mock-location fix are kept. The first one tells the share's picked contacts it started."""
@@ -320,6 +321,9 @@ async def put_location(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail="recorded_at is in the future"
         ) from None
+    # After the answer: the sharer's phone never waits for the viewers to be written to.
+    # Queued before the notice below, so the viewers don't wait for its delivery either.
+    tasks.add_task(hub.publish, LocationUpdated(share_id))
     if first:
         # Best effort: the fix is already committed, so a failed notice must not turn its answer
         # into a 500. Not tried again: later fixes are not the first.
@@ -331,7 +335,6 @@ async def put_location(
             logger.exception("sharing started notice failed for share %s", share_id)
         else:
             sender.send_now(ids)
-    await hub.publish(LocationUpdated(share_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

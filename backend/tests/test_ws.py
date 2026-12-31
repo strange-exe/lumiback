@@ -1,5 +1,6 @@
 """WebSocket: auth in first message, Origin check, per-message authorization (A3, A4, A11)."""
 
+import asyncio
 import time
 import uuid
 from contextlib import ExitStack, suppress
@@ -260,6 +261,40 @@ def test_closing_a_socket_unsubscribes_it(connect, client, shared):
     ws.close()
     time.sleep(0.2)
     assert hub.subscriber_count(uuid.UUID(shared["id"])) == 0
+
+
+def test_a_stalled_viewer_is_dropped_and_does_not_hold_the_others(
+    connect, client, shared, monkeypatch
+):
+    """A viewer whose connection stopped taking data must not hold whoever published (the
+    sharer's location update, the sweep) or the other viewers."""
+    stalled_id = uuid.UUID(client.get("/auth/me", headers=shared["arjun"]).json()["id"])
+    stalled = connect(bearer(shared["arjun"]))
+    healthy = connect(bearer(shared["riya"]))
+    assert subscribe(stalled, shared["id"])["type"] == "subscribed"
+    assert subscribe(healthy, shared["id"])["type"] == "subscribed"
+    real_send = ws_module.Connection.send
+
+    async def send(self, message: dict) -> None:
+        if self.principal.user_id == stalled_id:
+            await asyncio.sleep(30)  # a write that never finishes
+        await real_send(self, message)
+
+    monkeypatch.setattr(ws_module.Connection, "send", send)
+    monkeypatch.setattr(ws_module, "DELIVER_TIMEOUT", 0.2)
+    hub = client.app.state.hub
+    started = time.monotonic()
+    client.portal.call(hub.publish, LocationUpdated(uuid.UUID(shared["id"])))
+    assert time.monotonic() - started < 2  # one timeout, not the stalled write
+
+    assert healthy.receive_json()["type"] == "location"
+    assert closed_with(stalled) == 1013  # told to try again, without being waited for
+    assert hub.subscriber_count(uuid.UUID(shared["id"])) == 1  # it gets no more events
+    # The sharer's next fix is answered at once and still reaches the healthy viewer.
+    started = time.monotonic()
+    r = client.put(f"/sessions/{shared['id']}/location", json=fix(lat=30.9), headers=shared["riya"])
+    assert r.status_code == 204 and time.monotonic() - started < 2
+    assert healthy.receive_json()["location"]["lat"] == 30.9
 
 
 @pytest.mark.parametrize("how", ["signed_out", "turned_off"])
