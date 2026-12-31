@@ -1,5 +1,6 @@
 /** When the update prompt asks the server, and when it shows. Plain functions, so they're tested
  * without expo-updates. */
+import { offlineView, type TodayCache } from "@/lib/today-cache";
 
 /** Foreground checks at most this often (Expo advises against polling in a loop). */
 export const CHECK_EVERY_MS = 5 * 60_000;
@@ -31,6 +32,18 @@ export function promptAllowed({
 }): boolean {
   if (pathname === "/scan") return false;
   return signedIn || required;
+}
+
+/**
+ * The hostel office number the required-build sheet offers, from the trip Today kept for
+ * offline use; null: none to show (no copy, on campus, no phone, or too old). That sheet can't
+ * be closed and the server no longer accepts this build, so a student who is out would
+ * otherwise lose the in-app way to the number. offlineView applies Today's own age rule (a home
+ * leave is kept longer). Its `userId` is null: the copy is cleared on every sign-in and sign-out,
+ * and the sheet can show while signed out.
+ */
+export function requiredSheetPhone(cache: TodayCache | null, now: number): string | null {
+  return offlineView(cache, null, now)?.outing?.office?.phone ?? null;
 }
 
 /**
