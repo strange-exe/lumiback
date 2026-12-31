@@ -77,6 +77,16 @@ async function me(token: string): Promise<Found | null> {
   return lookUp(token, await viewingAs());
 }
 
+/**
+ * Start the /auth/me lookup without waiting for it, so it runs alongside other work in the same
+ * render (the root layout's share read). requireUser() and currentUser() then pick up the same
+ * request through lookUp's memo. A failure is left for them to see and handle: a page that
+ * never asks who is signed in renders as before.
+ */
+export function preloadUser(token: string): void {
+  void me(token).catch(() => undefined);
+}
+
 /** The signed-in student, or null. Never throws for auth failures. */
 export async function currentUser(): Promise<User | null> {
   const token = await accessToken();

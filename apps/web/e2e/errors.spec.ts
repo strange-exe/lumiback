@@ -90,6 +90,20 @@ test.describe("in the student app", () => {
     ).toBeVisible();
     await expect(errorHeading(page)).toHaveCount(0);
   });
+
+  test("a public page still renders when the early who-is-signed-in read fails", async ({
+    page,
+  }) => {
+    // The root layout starts /auth/me for the layouts under it (preloadUser). Privacy never asks
+    // who is signed in, so a failure there must not reach it.
+    const stop = await failApiCalls(page, ["/auth/me"]);
+    const response = await page.goto("/privacy");
+
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(errorHeading(page)).toHaveCount(0);
+    await stop();
+  });
 });
 
 test.describe("not found", () => {

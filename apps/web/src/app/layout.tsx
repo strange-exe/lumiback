@@ -7,7 +7,7 @@ import { LiveBar } from "@/features/share/components/LiveBar";
 import { ShareProvider } from "@/features/share/ShareProvider";
 import { SITE_URL } from "@/lib/config";
 import { fontVariables } from "@/lib/fonts";
-import { accessToken } from "@/lib/session";
+import { accessToken, preloadUser } from "@/lib/session";
 import { OPEN_GRAPH_BASE } from "@/lib/site";
 import { themeColor } from "@/lib/theme";
 import { currentSolid, currentTheme } from "@/lib/theme-server";
@@ -50,6 +50,9 @@ export default async function RootLayout({
   children: ReactNode;
 }): Promise<ReactNode> {
   const [token, theme, solid] = await Promise.all([accessToken(), currentTheme(), currentSolid()]);
+  // Asked now so it overlaps the share read below instead of following it: the layout under
+  // this one (requireUser) cannot start until this one returns.
+  if (token) preloadUser(token);
   const liveShare = token ? await shareApi.activeTabShare(token).catch(() => null) : null;
   return (
     // data-solid: Solid surfaces is on (Account), so glass layers are opaque (globals.css).
