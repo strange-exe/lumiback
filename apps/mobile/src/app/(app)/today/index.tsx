@@ -54,6 +54,7 @@ import {
 import { loadTodayCache, saveTodayCache } from "@/lib/today-cache-store";
 import { useData } from "@/lib/use-data";
 import { useNow } from "@/lib/use-now";
+import { useRefreshOnReturn } from "@/lib/use-refresh-on-return";
 import { sentence } from "@/lib/words";
 import { syncLeaveChannels } from "@/notify/channels";
 import {
@@ -152,6 +153,11 @@ function StaffToday(): ReactNode {
     [poster],
   );
   const board = useData(loadBoard);
+  // Back in the app, or a notification tapped: the interval below doesn't fire at that moment.
+  useRefreshOnReturn(() => {
+    void refetch();
+    void board.refetch();
+  });
   const [noticing, setNoticing] = useState(false);
   // Keep the counts current while Today is on screen, like the website's register.
   useFocusEffect(
@@ -322,6 +328,9 @@ function StudentToday(): ReactNode {
   const { data, error, loading, refreshing, reload, refetch } = useData(load);
   // Answered "Are you OK?" from the notification shade while Today is open: show it here too.
   useLateCheckAnswered(() => void refetch());
+  // Back in the app (left open overnight, an approval decided meanwhile) or a notification
+  // tapped while Today is on top: neither changes focus, so useData alone wouldn't reload.
+  useRefreshOnReturn(() => void refetch());
   const offline = data?.offline ?? null;
   // Offline: try again every so often while Today is on screen (pull down works too).
   useFocusEffect(

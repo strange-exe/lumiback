@@ -6,6 +6,7 @@ import { Platform } from "react-native";
 import { boardTapParams, staleBoardNotifications } from "@/lib/board";
 import { loadPrefs } from "@/lib/prefs";
 import type { BoardPost, Viewer } from "@/lib/types";
+import { notificationOpened } from "@/lib/use-refresh-on-return";
 import { loadViewAs } from "@/lib/view-as";
 import { CHANNELS, ensureCategories, ensureChannels } from "@/notify/channels";
 import { answerLateCheck } from "@/notify/late-check";
@@ -242,9 +243,15 @@ export function openResponse(response: Notifications.NotificationResponse, live:
   if (answer) {
     const inPlace = pressAnswers(Platform.OS, Platform.Version);
     if (inPlace) void answerLateCheck(answer);
+    // In place, answerLateCheck tells Today itself (useLateCheckAnswered).
+    else if (live) notificationOpened();
     if (!live || !inPlace) router.navigate("/today");
     return;
   }
+  // Before routing: the screen on top now reloads (a tap for it changes no focus); one that
+  // gains focus from the navigation loads through useData as usual. Not for the press that
+  // launched the app: every screen is loading for the first time then.
+  if (live) notificationOpened();
   const target = tapTarget(content.data, response.actionIdentifier);
   if (target.to === "update") openAnnouncedUpdate();
   else if (target.to === "whats-new") router.navigate(WHATS_NEW);

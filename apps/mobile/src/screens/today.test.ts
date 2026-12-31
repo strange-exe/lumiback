@@ -280,6 +280,23 @@ describe("the student's Today", () => {
     expect(fillOf(text(tree, "Share live location"))).toBe(c.surface);
   });
 
+  it("reloads when the app comes back to the front", async () => {
+    const handlers: ((state: RN.AppStateStatus) => void)[] = [];
+    jest.spyOn(RN.AppState, "addEventListener").mockImplementation((_type, listener) => {
+      handlers.push(listener as (state: RN.AppStateStatus) => void);
+      return { remove: jest.fn() } as unknown as ReturnType<typeof RN.AppState.addEventListener>;
+    });
+    await render();
+    const loads = (): number => call.mock.calls.filter(([p]) => p === "/outings/current").length;
+    const before = loads();
+    expect(before).toBeGreaterThan(0);
+    await act(async () => {
+      handlers.forEach((h) => h("active"));
+      await Promise.resolve();
+    });
+    expect(loads()).toBe(before + 1);
+  });
+
   // Spec section 6 test 1 checks the tokens in all 6 palettes; the walk does too.
   for (const key of Object.keys(palettes) as (keyof typeof palettes)[]) {
     it(`keeps the out-of-office and notifications cards' words on a pane (${key})`, async () => {
