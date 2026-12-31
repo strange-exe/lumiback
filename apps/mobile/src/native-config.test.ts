@@ -19,6 +19,7 @@ const root = join(__dirname, "..");
 type Plugin = string | [string, Record<string, unknown>];
 const expo = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo as {
   version: string;
+  scheme: string;
   backgroundColor: string;
   icon: string;
   android: {
@@ -90,6 +91,27 @@ describe("release manifest", () => {
     // expo-updates' state. None of that belongs in a cloud copy or on another phone. The session
     // was never restored (SecureStore is excluded), so a new phone signs in again either way.
     expect(expo.android.allowBackup).toBe(false);
+  });
+
+  it("opens for lumiback:// links only, not the dev client's exp+lumiback://", () => {
+    // expo-dev-client is applied automatically and adds its own scheme to every build, release
+    // builds included. Listing it with addGeneratedScheme off (withDevClient.ts) stops that; a
+    // plugin runs once, so the automatic pass is then skipped. The option is the same for every
+    // profile: a per-profile config would give development and release builds different
+    // runtimes. Development builds are opened with --scheme lumiback instead (package.json).
+    expect(options("expo-dev-client")).toEqual({ addGeneratedScheme: false });
+    expect(expo.scheme).toBe("lumiback");
+    const scripts = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts as Record<
+      string,
+      string
+    >;
+    expect(scripts.start).toBe(`expo start --dev-client --scheme ${expo.scheme}`);
+    // The option still exists in the installed plugin.
+    const devClient = readFileSync(
+      join(root, "node_modules/expo-dev-client/plugin/build/withDevClient.js"),
+      "utf8",
+    );
+    expect(devClient).toContain("if (mySchemeProps.addGeneratedScheme) {");
   });
 
   it("names the version of a build's own release", () => {

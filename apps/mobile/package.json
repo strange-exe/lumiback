@@ -52,7 +52,7 @@
     "node-forge": "^1.4.3"
   },
   "scripts": {
-    "start": "expo start --dev-client",
+    "start": "expo start --dev-client --scheme lumiback",
     "android": "expo run:android",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

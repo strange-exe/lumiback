@@ -75,6 +75,12 @@
           "recordAudioAndroid": false
         }
       ],
+      [
+        "expo-dev-client",
+        {
+          "addGeneratedScheme": false
+        }
+      ],
       "./plugins/with-abi-splits",
       "./plugins/with-config-changes",
       [
