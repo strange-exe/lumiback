@@ -21,7 +21,8 @@ export const DEVELOPER_STATE = "e2e/.auth/developer.json";
  * E2E_PROD=1 (`npm run test:e2e:prod`) serves the built app with `next start` instead of the dev
  * server, to load in a browser what a deploy serves: the production CSP and Secure cookies. A
  * production build has no fault injection (src/lib/test-faults.ts), so this run is only the
- * specs that never ask for a fault. Build first, with BACKEND_URL set.
+ * specs that never ask for a fault. Build first, with BACKEND_URL set. The script sets the
+ * variable through playwright.prod.config.ts, not the shell, so it also runs on Windows.
  */
 const PROD = process.env.E2E_PROD === "1";
 // Anchored at the path separator: a bare "pages" would also match people-pages.spec.ts.

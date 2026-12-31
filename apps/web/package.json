@@ -12,7 +12,7 @@
     "format:check": "prettier --check .",
     "test:unit": "node --test \"src/**/*.test.ts\"",
     "test:e2e": "playwright test",
-    "test:e2e:prod": "next build && E2E_PROD=1 playwright test"
+    "test:e2e:prod": "next build && playwright test -c playwright.prod.config.ts"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
