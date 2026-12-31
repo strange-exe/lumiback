@@ -22,11 +22,16 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # The suite took about 17-24 minutes on a hosted runner on one worker (1,900+ tests on one
-    # Postgres, runs from 2026-12-18 to 12-29); 25 minutes cancelled a passing run that had
-    # reached 100%. It now runs on one worker per core (pytest -n auto), which has not been timed
-    # on a hosted runner: lower this from the first measured runs.
-    timeout-minutes: 35
+    # One worker per core with cheap test hashing: the whole suite's pytest step took 6-9 minutes
+    # on a hosted runner (six runs, 2026-12-31). The four workers keep a runner's 4 CPUs busy, so
+    # the suite now runs as two jobs, each with half the test files (tests/conftest.py,
+    # PYTEST_SHARD). 15 minutes leaves room for a slow runner and still stops a hung run early.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    name: test (${{ matrix.shard }})
     defaults:
       run:
         working-directory: backend
@@ -60,6 +65,8 @@ jobs:
       # One worker per core, each on a database of its own beside TEST_DATABASE_URL
       # (tests/conftest.py worker_db_url), so every test keeps its empty tables.
       - run: uv run pytest -n auto
+        env:
+          PYTEST_SHARD: ${{ matrix.shard }}
 
   audit:
     runs-on: ubuntu-latest
