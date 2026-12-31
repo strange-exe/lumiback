@@ -269,9 +269,11 @@ def test_the_contains_searches_can_use_their_trigram_indexes(migrated_engine, ma
 
 
 def test_outing_rules_are_seeded_from_hostel_practice(migrated_engine, test_db_url):
-    # The per-test reset replaces the seeds, so rebuild the schema to read them fresh.
+    # The per-test reset replaces the seeds, so rebuild the schema to read them fresh. Back past
+    # 0010, which makes the campus_settings row 0014 points at the default rules: the reset
+    # empties that table too, so from 0013 the seed had a row only after some other tests.
     cfg = alembic_config(test_db_url)
-    command.downgrade(cfg, "0013")
+    command.downgrade(cfg, "0009")
     command.upgrade(cfg, "head")
     with migrated_engine.connect() as conn:
         rows = conn.execute(
