@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.jobs import expiry
-from app.jobs.expiry import SweepHealth
+from app.jobs.expiry import SweepHealth, SweepResult
 from app.main import create_app
 
 
@@ -52,6 +52,7 @@ def test_run_forever_marks_only_successful_sweeps(monkeypatch):
         ran.append(outcome is None)
         if outcome is not None:
             raise outcome
+        return SweepResult([], [], 0, 0, 0)  # as the real one: run_forever reads its result
 
     class Recorder(SweepHealth):
         def mark_ok(self) -> None:
@@ -72,6 +73,45 @@ def test_run_forever_marks_only_successful_sweeps(monkeypatch):
     # A failed sweep doesn't stop the loop, and only successful ones count as fresh.
     assert len(ran) >= len(planned)
     assert len(marks) == ran.count(True)
+
+
+@pytest.mark.parametrize(
+    ("failed_steps", "fresh"),
+    [
+        ((), True),
+        # The sweep went through, but what it is for didn't: /health must still go stale.
+        (("late alerts",), False),
+        (("escalations",), False),
+        (("gate scans", "escalation follow-ups"), False),
+        # Housekeeping is reported on the Errors page; it doesn't make the sweep stale.
+        (("gate scans", "access log", "home leave"), True),
+    ],
+)
+def test_a_sweep_whose_alert_steps_failed_does_not_count_as_fresh(monkeypatch, failed_steps, fresh):
+    ran = []
+    marks = []
+
+    async def fake_sweep(*_args, **_kwargs):
+        ran.append(True)
+        return SweepResult([], [], 0, 0, 0, failed_steps=failed_steps)
+
+    class Recorder(SweepHealth):
+        def mark_ok(self) -> None:
+            marks.append(True)
+
+    async def run() -> None:
+        task = asyncio.create_task(
+            expiry.run_forever(None, None, interval=0, health=Recorder())  # type: ignore[arg-type]
+        )
+        while len(ran) < 3:
+            await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    monkeypatch.setattr(expiry, "sweep", fake_sweep)
+    asyncio.run(asyncio.wait_for(run(), timeout=5))
+    assert bool(marks) is fresh
 
 
 def test_health_says_off_when_this_process_runs_no_sweep(client):
