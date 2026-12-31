@@ -45,13 +45,32 @@ const OFFLINE_RETRY_MS = 15_000;
  */
 export const SIGN_OUT_SERVER_MS = 8_000;
 
-/** Revoke the sign-in on the server too; a failure must not keep the student signed in here. */
-function logout(token: string): Promise<void> {
-  return api<void>("/auth/logout", {
+/** The most share ids /auth/logout/app-shares takes in one call (a phone sends one or two). */
+const MAX_SHARES_ENDED = 10;
+
+/**
+ * Revoke the sign-in on the server too; a failure must not keep the student signed in here.
+ * Each request keeps the usual deadline (long enough for a sleeping server to wake, about a
+ * minute): sign-out waits for them at most SIGN_OUT_SERVER_MS, and after that nothing waits,
+ * so a shorter one would only give up on a server that is waking (audit run-26).
+ *
+ * `unstopped`: shares this phone was sending that sign-out did not stop on the server. No
+ * access token is left once it stops waiting, so the refresh token speaks for them: the server
+ * ends only the owner's shares started in the app (a safe-return share keeps running). Before
+ * logout, which revokes that token.
+ */
+async function revoke(token: string, unstopped: readonly string[]): Promise<void> {
+  if (unstopped.length > 0) {
+    await api<void>("/auth/logout/app-shares", {
+      method: "POST",
+      auth: false,
+      body: { refresh_token: token, session_ids: unstopped.slice(0, MAX_SHARES_ENDED) },
+    }).catch(() => undefined);
+  }
+  await api<void>("/auth/logout", {
     method: "POST",
     auth: false,
     body: { refresh_token: token },
-    timeoutMs: SIGN_OUT_SERVER_MS,
   }).catch(() => undefined);
 }
 
@@ -383,10 +402,13 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
     // must not run under a later sign-in: each call names this session (api() refuses it once
     // another is current), and nothing new starts once the wait is over.
     const session = sessionGeneration();
-    const call = { session, timeoutMs: SIGN_OUT_SERVER_MS } as const;
+    const call = { session } as const;
     let waited = false;
     const mine = (): boolean => !waited && sessionGeneration() === session;
     let logoutSent = false;
+    // Shares not yet ended on the server: an app share not stopped, or one whose source could
+    // not be read (the server decides then). revoke() ends what is left with the refresh token.
+    const unstopped = new Set(sending);
     const onServer = async (): Promise<void> => {
       // End a share started from this app on the server too, or viewers keep seeing the last
       // position. After the service stops, so the loop never reports it as "ended elsewhere".
@@ -395,10 +417,17 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
       for (const id of sending) {
         if (!mine()) return;
         const share = await api<ShareSession>(`/sessions/${id}`, call).catch(() => null);
+        if (share !== null && share.source !== "app") unstopped.delete(id);
         if (share?.source === "app" && mine()) {
-          await api(`/sessions/${id}/stop`, { ...call, method: "POST", body: {} }).catch(
-            () => undefined,
+          const stopped = await api(`/sessions/${id}/stop`, {
+            ...call,
+            method: "POST",
+            body: {},
+          }).then(
+            () => true,
+            () => false,
           );
+          if (stopped) unstopped.delete(id);
         }
       }
       if (!mine()) return;
@@ -407,16 +436,21 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
       const token = await storedRefreshToken();
       if (!mine()) return;
       logoutSent = true;
-      if (token) await logout(token);
+      if (token) await revoke(token, [...unstopped]);
     };
     await withDeadline(SIGN_OUT_SERVER_MS, onServer).catch(() => undefined);
     waited = true;
 
+    // Another sign-in since (a refusal ended this one during the wait, then someone signed
+    // in): the stored token is theirs. Leave it, and their session, alone.
+    if (sessionGeneration() !== session) return;
     // Read after the wait, not before: a token refresh during it rotates the stored token.
     const left = logoutSent ? null : await storedRefreshToken().catch(() => null);
-    await clearTokens("user");
+    if (sessionGeneration() !== session) return;
     // The deadline passed before logout was sent: still revoke on the server, without waiting.
-    if (left) void logout(left);
+    // Sent before clearing, so a failure to clear the stored token can't skip it.
+    if (left) void revoke(left, [...unstopped]);
+    await clearTokens("user");
   }, []);
 
   const deleteAccount = useCallback(
