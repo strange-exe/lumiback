@@ -19,6 +19,8 @@ VALID_ENV = {
     "SMTP_USERNAME": "mailer",
     "SMTP_PASSWORD": "fake-smtp-password",
     "EMAIL_FROM": "Lumiback <no-reply@example.com>",
+    # And real push notifications.
+    "PUSH_BACKEND": "expo",
 }
 OPTIONAL = ["APP_ENV", "ALLOWED_EMAIL_DOMAINS", "SMTP_PORT", "BREACH_CHECK", "WEB_URL"]
 
@@ -128,6 +130,21 @@ def test_console_email_is_refused_in_production(env):
     assert "EMAIL_BACKEND=console" in str(exc.value)
     env.setenv("APP_ENV", "development")
     assert load().email_backend == "console"
+
+
+@pytest.mark.parametrize("unset", [False, True])
+def test_log_only_push_is_refused_in_production(env, unset):
+    """ "log" sends nothing, and it is the default: a production server that lost the setting
+    would otherwise drop every notice without an error."""
+    if unset:
+        env.delenv("PUSH_BACKEND")
+    else:
+        env.setenv("PUSH_BACKEND", "log")
+    with pytest.raises(ConfigError) as exc:
+        load()
+    assert "PUSH_BACKEND=log" in str(exc.value)
+    env.setenv("APP_ENV", "development")
+    assert load().push_backend == "log"
 
 
 def test_switching_the_breached_password_check_off_is_refused_in_production(env):
