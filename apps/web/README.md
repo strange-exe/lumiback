@@ -37,6 +37,7 @@ npm run test:unit            # node --test on src/**/*.test.ts
 npm run format:check         # Prettier
 npm run build
 npm run test:e2e             # Playwright: flows + design matrix (desktop/mobile × light/dark, axe)
+npm run test:e2e:prod        # builds, then runs a few specs against `next start` (needs BACKEND_URL)
 ```
 
 `test:e2e` starts the API on :8100 against the **local test database** (`TEST_DATABASE_URL`,

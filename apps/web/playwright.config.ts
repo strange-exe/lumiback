@@ -16,11 +16,26 @@ export const DEVELOPER_STATE = "e2e/.auth/developer.json";
  * The student and the admin each sign in once (setup project); tests reuse that session, as a real browser would,
  * instead of logging in dozens of times (which the backend would rightly rate-limit).
  */
+
+/**
+ * E2E_PROD=1 (`npm run test:e2e:prod`) serves the built app with `next start` instead of the dev
+ * server, to load in a browser what a deploy serves: the production CSP and Secure cookies. A
+ * production build has no fault injection (src/lib/test-faults.ts), so this run is only the
+ * specs that never ask for a fault. Build first, with BACKEND_URL set.
+ */
+const PROD = process.env.E2E_PROD === "1";
+// Anchored at the path separator: a bare "pages" would also match people-pages.spec.ts.
+const PROD_SPECS = /[\\/](pages|flow|share)\.spec\.ts$/;
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  // One retry on CI only, so a single timing flake does not cost a whole run. The github reporter
+  // marks a test that passed on its retry as flaky: each one is a bug to fix, not noise. Keep it
+  // at one: a retried test signs in or checks out again, and both are rate limited per run
+  // (see signIn in e2e/helpers.ts).
+  retries: process.env.CI ? 1 : 0,
   // On CI the github reporter also files each failure's error as a check annotation,
   // readable from the run page (and the API) without downloading the artifact.
   reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
@@ -34,6 +49,7 @@ export default defineConfig({
       name: "e2e",
       dependencies: ["setup"],
       testIgnore: /auth\.setup\.ts/,
+      ...(PROD ? { testMatch: PROD_SPECS } : {}),
       timeout: 60_000,
       use: { storageState: STUDENT_STATE },
     },
@@ -51,7 +67,7 @@ export default defineConfig({
       stdout: process.env.CI ? "pipe" : "ignore",
     },
     {
-      command: "npm run dev -- --port 3000",
+      command: PROD ? "npm run start -- --port 3000" : "npm run dev -- --port 3000",
       url: "http://localhost:3000",
       // A server already on :3000 is usually `npm run dev` pointed at the dev API and its
       // database, without E2E_FAULTS: reusing it would run the suite against the wrong data.
@@ -60,7 +76,10 @@ export default defineConfig({
       reuseExistingServer: process.env.E2E_REUSE_WEB === "1",
       timeout: 120_000,
       // E2E_FAULTS=1: tests may make the server's own API calls fail (src/lib/test-faults.ts).
-      env: { BACKEND_URL: "http://127.0.0.1:8100", E2E_FAULTS: "1" },
+      // The built app would ignore it, so the production run does not set it.
+      env: PROD
+        ? { BACKEND_URL: "http://127.0.0.1:8100" }
+        : { BACKEND_URL: "http://127.0.0.1:8100", E2E_FAULTS: "1" },
     },
   ],
 });

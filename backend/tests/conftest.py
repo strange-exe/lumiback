@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -10,7 +11,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, make_url, text
 from sqlalchemy.pool import NullPool
 
 from app.config import Settings, TestDbSettings
@@ -43,14 +44,47 @@ def alembic_config(url: str) -> Config:
     return cfg
 
 
+def worker_db_url(url: str, worker_id: str) -> str:
+    """The database one pytest-xdist worker has to itself: `outing_test` becomes
+    `outing_gw0_test` for worker gw0. Still ends in `_test`, as TestDbSettings requires. A run
+    without `-n` has the single worker "master" and uses the URL as it is."""
+    if worker_id == "master":
+        return url
+    parsed = make_url(url)
+    name = f"{(parsed.database or '').removesuffix('_test')}_{worker_id}_test"
+    return parsed.set(database=name).render_as_string(hide_password=False)
+
+
+def create_database_if_missing(base_url: str, url: str) -> None:
+    """Creates `url`'s database from a connection to `base_url`'s (CREATE DATABASE runs outside a
+    transaction, hence AUTOCOMMIT). The role needs CREATEDB; CI's is the superuser."""
+    name = make_url(url).database or ""
+    if not re.fullmatch(r"\w+_test", name):
+        pytest.fail(f"Not creating a database named {name!r}.", pytrace=False)
+    admin = create_engine(base_url, poolclass=NullPool, isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as conn:
+            found = conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name})
+            if found.first() is None:
+                conn.execute(text(f'CREATE DATABASE "{name}"'))
+    finally:
+        admin.dispose()
+
+
 @pytest.fixture(scope="session")
-def test_db_url() -> str:
+def test_db_url(worker_id: str) -> str:
+    """TEST_DATABASE_URL, or under `pytest -n` this worker's own database beside it: each worker
+    drops and rebuilds its schema and truncates its tables, so they cannot share one."""
     try:
         settings = TestDbSettings(_env_file=BACKEND / ".env")  # type: ignore[call-arg]
     except ValidationError as e:
         reasons = "; ".join(err["msg"] for err in e.errors(include_input=False))
         pytest.fail(f"TEST_DATABASE_URL missing or unsafe: {reasons}", pytrace=False)
-    return settings.test_database_url.get_secret_value()
+    base_url = settings.test_database_url.get_secret_value()
+    url = worker_db_url(base_url, worker_id)
+    if url != base_url:
+        create_database_if_missing(base_url, url)
+    return url
 
 
 @pytest.fixture(scope="session")

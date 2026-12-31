@@ -98,6 +98,8 @@ test.describe("signed out", () => {
     for (const cookie of auth) {
       expect(cookie.httpOnly).toBe(true);
       expect(cookie.sameSite).toBe("Lax");
+      // Secure in the built app; the dev server leaves it off for plain http (src/lib/cookies.ts).
+      expect(cookie.secure).toBe(process.env.E2E_PROD === "1");
     }
     const visibleToScripts = await page.evaluate(() => document.cookie);
     expect(visibleToScripts).not.toContain("outing_");

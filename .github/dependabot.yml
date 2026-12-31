@@ -1,0 +1,43 @@
+# Proposes updates for what this repo pins by hand: actions (by commit), npm and Python packages.
+# Options: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+#
+# Not covered: versions written inside a workflow's run line (expo-doctor in mobile.yml, pip-audit
+# in backend.yml) stay manual.
+
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # The website, and the EAS CLI the android release workflow runs. One pull request per folder for
+  # minor and patch releases; a major release gets a pull request of its own.
+  - package-ecosystem: "npm"
+    directories: ["/apps/web", "/.github/tools/eas-cli"]
+    schedule:
+      interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "uv"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # The app: a version bump can move the runtime fingerprint, which only a new build may do, so
+  # version updates are off (limit 0). Security updates have their own limit and still open pull
+  # requests when they are turned on in the repository's settings; the mobile workflow's
+  # fingerprint job says whether each one can ship over the air.
+  - package-ecosystem: "npm"
+    directory: "/apps/mobile"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0

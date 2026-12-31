@@ -79,13 +79,66 @@ To release a new build:
    It can also be run by hand from the Actions tab. EAS deletes these builds' files after about
    two weeks, so the release happens in the same run as the build.
 
-The workflow needs two repository secrets: `EXPO_TOKEN` (an Expo robot token) and
-`GOOGLE_SERVICES_JSON_BASE64` (`apps/mobile/google-services.json`, base64-encoded, unchanged byte for
-byte, because it is part of the runtime fingerprint). With a third, `RELEASE_TOKEN` (a fine-grained
-token with Contents and Workflows read and write on this repository), releases and feed commits are
-made under that token's owner instead of `github-actions`. An optional repository variable (not a
-secret), `EAS_ROBOT_ID`, holds the Expo robot's account id: when it is set, the workflow publishes
-only builds that robot started, and refuses a build anyone else started.
+The workflow needs two secrets of the `release` environment, which every one of its jobs names:
+`EXPO_TOKEN` (an Expo robot token) and `GOOGLE_SERVICES_JSON_BASE64`
+(`apps/mobile/google-services.json`, base64-encoded, unchanged byte for byte, because it is part of
+the runtime fingerprint). With a third, `RELEASE_TOKEN` (a fine-grained token with Contents and
+Workflows read and write on this repository), releases and feed commits are made under that token's
+owner instead of `github-actions`. An optional repository variable (not a secret), `EAS_ROBOT_ID`,
+holds the Expo robot's account id: when it is set, the workflow publishes only builds that robot
+started, and refuses a build anyone else started.
+
+On pull requests, the mobile checks compare the runtime fingerprint with the base branch. A pull
+request that moves it without adding a runtime to `NATIVE_BUILDS` fails, because installed apps
+could not receive an update made from it. That comparison runs without `google-services.json`, so
+the hashes it prints are not the runtime of a real build.
+
+## Develop
+
+The website's steps are in `apps/web/README.md`. To report a security problem, see `SECURITY.md`.
+
+**API** (in `backend`; needs [uv](https://docs.astral.sh/uv/) and a local PostgreSQL):
+
+```bash
+cp .env.example .env                 # fill in what it lists; it explains each value
+uv sync --locked
+uv run alembic upgrade head          # migrates DATABASE_URL
+uv run uvicorn app.main:create_app --factory --reload --port 8000
+```
+
+Checks, as CI runs them:
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest -n auto
+```
+
+The tests drop and recreate the schema of `TEST_DATABASE_URL`, so they refuse anything but a local
+database whose name ends in `_test`. `-n auto` runs one worker per core, each on a database of its
+own that it creates beside that one (`outing_gw0_test` and so on, so the role needs `CREATEDB`);
+plain `uv run pytest` runs on one worker and creates nothing.
+
+**Android app** (in `apps/mobile`):
+
+```bash
+cp .env.example .env                 # EXPO_PUBLIC_API_URL: the API this build talks to
+npm ci
+npm start                            # expo start --dev-client
+```
+
+`npm start` serves a development build of the app, not Expo Go. Without
+`apps/mobile/google-services.json` the app uses local notifications only.
+
+Checks, as CI runs them:
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+python3 -m unittest discover -s scripts/release
+npm run format:check
+```
 
 ## Hosting
 

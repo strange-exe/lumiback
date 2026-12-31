@@ -1,0 +1,65 @@
+name: mobile native
+
+# The Android project is generated (expo prebuild), so the app's own native code is otherwise
+# first built on EAS, after the merge: the config plugins in apps/mobile/plugins and the Kotlin
+# modules in apps/mobile/modules. This prebuilds and compiles them on a pull request that touches
+# what they are made from. It is a workflow of its own because only a workflow's triggers take
+# path filters, and so that the mobile workflow, whose result on main starts the android release,
+# is not affected by it.
+#
+# No secrets: without google-services.json the prebuild takes app.config.ts's "local
+# notifications only" path, so the Firebase part of the native config is not exercised. It does
+# not replace the EAS build either: signing, ABI splits and the release variant still run there.
+
+on:
+  pull_request:
+    paths:
+      - "apps/mobile/modules/**"
+      - "apps/mobile/plugins/**"
+      - "apps/mobile/app.json"
+      - "apps/mobile/app.config.ts"
+      - "apps/mobile/package.json"
+      - "apps/mobile/package-lock.json"
+      - ".github/workflows/mobile-native.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per pull request: a new push cancels the run it replaces.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/mobile
+
+jobs:
+  native:
+    # Pinned to an image whose README lists what the compile step needs: the Android SDK at
+    # $ANDROID_HOME and JDK 17 at $JAVA_HOME_17_X64.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci --ignore-scripts
+      # Runs the config plugins (plugins/*.js) and writes android/: a plugin or manifest error
+      # fails here.
+      - run: npx expo prebuild --platform android --no-install
+      # The two local modules are the Gradle projects :launcher-icon and :touch-guard (the names
+      # `npx expo-modules-autolinking resolve --platform android` gives them). Compiling them
+      # also compiles what they depend on, expo-modules-core included. This step had not run
+      # anywhere when it was written: if Gradle does not know a task, `./gradlew tasks --all`
+      # in apps/mobile/android lists the names.
+      - name: Compile the local Kotlin modules
+        working-directory: apps/mobile/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ./gradlew --no-daemon :launcher-icon:compileDebugKotlin :touch-guard:compileDebugKotlin

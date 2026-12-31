@@ -21,6 +21,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # One run per pull request: a new push cancels the run it replaces. Every other run (a push to
+  # main, the Monday audit) gets a group of its own, so it is never cancelled and never waits.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 defaults:
   run:
     working-directory: apps/web
@@ -66,8 +72,10 @@ jobs:
     # below needs no apt (on 2026-11-11 apt could not resolve the Ubuntu mirrors on 26.04 or 24.04).
     runs-on: ubuntu-24.04
     # The suite takes about 13-19 minutes (477 tests on one worker, runs from 2026-12-18 to
-    # 12-29); 20 minutes cancelled a run on its last test.
-    timeout-minutes: 30
+    # 12-29); 20 minutes cancelled a run on its last test. The demo specs' second run (69 tests,
+    # 2.4 minutes on a development machine) has not been timed on a hosted runner: set this from
+    # the first measured run.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
@@ -110,9 +118,73 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx playwright install chromium
       - run: npm run test:e2e
+      # The specs that need the demo hostel (e2e_server.py --demo): the office pages and home
+      # leave. A second run, not a flag on the first: other specs expect the plain seed
+      # (view-as.spec.ts), and the config starts fresh servers and resets the database each
+      # time, so the demo data never reaches the main run.
+      - run: npx playwright test e2e/office.spec.ts e2e/home-leave.spec.ts
+        env:
+          E2E_DEMO: "1"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-results
+          path: apps/web/test-results
+          retention-days: 7
+
+  # The built app (next build, next start) in a browser: the production CSP and Secure cookies,
+  # which the dev server the e2e job drives never serves. Only the specs that need no fault
+  # injection, since a production build has none (PROD_SPECS in playwright.config.ts).
+  e2e-prod:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04 # as the e2e job: the browser install needs no apt on this image
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: outing_test
+          POSTGRES_PASSWORD: outing_test
+          POSTGRES_DB: outing_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U outing_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://outing_test:outing_test@localhost:5432/outing_test
+      CORS_ORIGINS: http://localhost:3000
+      BACKEND_URL: http://127.0.0.1:8100 # required at build time; the run starts the API there
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Generate throwaway API secrets for this run
+        # Masked before they reach $GITHUB_ENV, or every later step's env block prints them.
+        run: |
+          for name in JWT_SECRET CODE_PEPPER; do
+            value="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - name: Prepare the API and test database
+        working-directory: backend
+        run: |
+          uv sync --locked
+          uv run alembic -x db=test upgrade head
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install chromium
+      - run: npm run test:e2e:prod
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-results-prod
           path: apps/web/test-results
           retention-days: 7

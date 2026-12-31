@@ -12,12 +12,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # One run per pull request: a new push cancels the run it replaces. Every other run (a push to
+  # main, the Monday audit) gets a group of its own, so it is never cancelled and never waits.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # The suite takes about 17-24 minutes on a hosted runner (1,900+ tests on one Postgres, runs
-    # from 2026-12-18 to 12-29); 25 minutes cancelled a passing run that had reached 100%.
+    # The suite took about 17-24 minutes on a hosted runner on one worker (1,900+ tests on one
+    # Postgres, runs from 2026-12-18 to 12-29); 25 minutes cancelled a passing run that had
+    # reached 100%. It now runs on one worker per core (pytest -n auto), which has not been timed
+    # on a hosted runner: lower this from the first measured runs.
     timeout-minutes: 35
     defaults:
       run:
@@ -49,7 +57,9 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest
+      # One worker per core, each on a database of its own beside TEST_DATABASE_URL
+      # (tests/conftest.py worker_db_url), so every test keeps its empty tables.
+      - run: uv run pytest -n auto
 
   audit:
     runs-on: ubuntu-latest
