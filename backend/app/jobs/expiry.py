@@ -207,7 +207,8 @@ async def sweep(
     push: PushSender | None = None,
     mailer: Mailer | None = None,
     web_url: str = "",
-    pepper: str | None = None,  # the code pepper: safe-return watch links (none without it)
+    # The code pepper: safe-return watch links. Without it the contacts' queued emails wait.
+    pepper: str | None = None,
     *,
     digest_to: str | None = None,  # ERROR_DIGEST_EMAIL: the daily error digest (none without)
     leave_grace: timedelta = TAB_LEAVE_GRACE,
@@ -297,15 +298,9 @@ async def sweep(
         await account_links.delete_expired(session, now)  # unused set-password links
         await gates.delete_expired_pairings(session, now)  # unused tablet pairing codes
         # Alerts go into the outbox in this transaction and are sent after the commit, so a
-        # failed send or a crash can't lose one (services/outbox.py).
+        # failed send or a crash can't lose one (services/outbox.py). The safe-return
+        # contacts of late students are queued with them (the row holds no link or address).
         late = await alerts.late_alerts(session, now, web_url)
-        # The contacts following these students (safe return), told at the same moment. Not
-        # queued: the email carries the watch link, which is never stored.
-        contacts_told = (
-            await safe_return.overdue_emails(session, now, web_url, pepper)
-            if late and pepper is not None
-            else []
-        )
         opened = await escalations.open_escalations(session, now)
         await alerts.escalation_opened(session, opened, web_url)
         timings = await alerts.timings(session)
@@ -387,11 +382,11 @@ async def sweep(
     closed_tabs += left_tabs  # one count of closed tabs, however they ended
     for session_id in expired + closed_tabs:  # after commit: subscribers see committed state
         await hub.publish(AccessChanged(session_id))
-    if mailer is not None:
-        for email in contacts_told:
-            await safe_return.send(mailer, email)
+    contact_mail = safe_return.ContactMail(web_url, pepper) if pepper is not None else None
     try:  # this sweep's alerts, and earlier ones waiting for a retry
-        delivered = await outbox.deliver(sessionmaker, push, mailer, notices=notices)
+        delivered = await outbox.deliver(
+            sessionmaker, push, mailer, notices=notices, contact_mail=contact_mail
+        )
     except Exception as e:
         logger.exception("alert delivery failed")  # the rows stay for the next sweep
         await error_reports.record_server(sessionmaker, e, "sweep: alert delivery")

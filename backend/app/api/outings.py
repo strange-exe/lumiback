@@ -7,12 +7,14 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     CurrentUser,
     HubDep,
     LimiterDep,
     MailerDep,
+    Outbox,
     OutboxDep,
     PushDep,
     SessionDep,
@@ -114,27 +116,21 @@ async def release_unused(
         await safe_return.release(limiter, slot.reservation)
 
 
-async def safe_return_started(
-    outing: Outing,
-    me: User,
-    *,
-    mailer: Mailer,
-    settings: Settings,
-    tasks: BackgroundTasks,
-) -> None:
-    """Emails the contact after the response (safe_return_slot already counted the start)."""
-    if outing.safe_return_session_id is None or outing.safe_return_email is None:
+async def safe_return_started(outing: Outing, *, session: AsyncSession, sender: Outbox) -> None:
+    """Sends the contact's link email after the response (safe_return_slot already counted
+    the start). It was queued with the check-out, so if this try fails, or the row isn't
+    found here, the sweep sends it."""
+    if outing.safe_return_session_id is None:
         return
-    email = safe_return.start_email(
-        outing, me, settings.web_url, settings.code_pepper.get_secret_value()
-    )
-    tasks.add_task(safe_return.send, mailer, email)
+    queued = await safe_return.queued_start(session, outing.id)
+    sender.send_now([queued] if queued is not None else [])
 
 
 async def safe_return_ended(
     back: safe_return.Back | None, *, hub: Hub, mailer: Mailer, tasks: BackgroundTasks
 ) -> None:
-    """After a return's commit: cut the contact off now, and tell them the student is back."""
+    """After a return's commit: cut the contact off now, and tell them the student is back
+    (one try: their address is already forgotten, so it can't be queued to try again)."""
     if back is None:
         return
     await hub.publish(AccessChanged(back.session_id))
@@ -148,8 +144,7 @@ async def check_out(
     session: SessionDep,
     settings: SettingsDep,
     limiter: LimiterDep,
-    mailer: MailerDep,
-    tasks: BackgroundTasks,
+    sender: OutboxDep,
 ) -> OutingOut:
     await enforce(limiter, "check-out:user", str(me.id), CHECK_OUTS)
     slot = await safe_return_slot(body.safe_return, me, limiter, settings)
@@ -172,7 +167,7 @@ async def check_out(
         await release_unused(limiter, slot, None)
         raise
     await release_unused(limiter, slot, outing)
-    await safe_return_started(outing, me, mailer=mailer, settings=settings, tasks=tasks)
+    await safe_return_started(outing, session=session, sender=sender)
     return svc.to_out(outing, datetime.now(UTC))
 
 

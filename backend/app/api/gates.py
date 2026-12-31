@@ -170,7 +170,7 @@ async def scan(
     # Ended first: going out again can close an earlier day's outing (and its share).
     await safe_return_ended(outcome.back, hub=hub, mailer=mailer, tasks=tasks)
     if outcome.direction is ScanDirection.OUT:
-        await safe_return_started(outcome.outing, me, mailer=mailer, settings=settings, tasks=tasks)
+        await safe_return_started(outcome.outing, session=session, sender=sender)
     return GateScanOut(
         direction=outcome.direction.value,
         gate=outcome.gate.name,
