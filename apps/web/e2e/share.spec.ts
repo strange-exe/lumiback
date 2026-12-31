@@ -255,6 +255,9 @@ test.describe("live sharing", () => {
   test("the sharer's screen says paused while their location isn't reaching the server", async ({
     page,
   }) => {
+    // The production build ignores the fault header by design (src/lib/test-faults.ts), so the
+    // upload would succeed there. The dev-server run covers this.
+    test.skip(process.env.E2E_PROD === "1", "needs fault injection, which only the dev server has");
     await stopSharing(page);
     // Fail the server's own call for the location upload only (src/lib/test-faults.ts): the
     // share starts, but no position lands.
