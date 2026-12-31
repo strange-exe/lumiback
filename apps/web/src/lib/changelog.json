@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.28.3",
+    "date": "2026-12-31",
+    "kind": "fix",
+    "title": "Signing out ends everything, even on a slow start",
+    "summary": "Signing out still ends your sign-in, your notifications and your live share when Lumiback's server is slow to wake up.",
+    "points": [
+      "When Lumiback's server is waking up, signing out still ends your sign-in on the server, so this account's notifications stop reaching the phone.",
+      "A live share you started in the app ends when you sign out, even if the server answers late; a safe-return share keeps running.",
+      "Signing out never ends someone else's sign-in on the same phone."
+    ]
+  },
+  {
     "version": "1.28.2",
     "date": "2026-12-31",
     "kind": "fix",
