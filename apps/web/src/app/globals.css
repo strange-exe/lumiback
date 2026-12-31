@@ -488,6 +488,11 @@ h1[tabindex="-1"]:focus {
   outline: none;
 }
 
+/* Nor is the page content, focused by the skip link (components/ui/SkipLink.tsx). */
+main[tabindex="-1"]:focus {
+  outline: none;
+}
+
 /* Presses: down fast (ease-out), back with a spring that overshoots slightly. */
 @utility press {
   transition:

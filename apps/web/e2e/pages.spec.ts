@@ -1,3 +1,7 @@
+import type { Page } from "@playwright/test";
+
+import { ADMIN_STATE } from "../playwright.config";
+
 import { expect, test } from "./fixtures";
 
 import { watchForErrors } from "./helpers";
@@ -51,8 +55,65 @@ test("every script on a page carries the response's nonce", async ({ request }) 
   expect(response.headers()["permissions-policy"]).toContain("geolocation=(self)");
 });
 
+/** The first Tab lands on the skip link, it shows, and following it moves focus into <main>. */
+async function expectSkipLink(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await page.keyboard.press("Tab");
+  const skip = page.getByRole("link", { name: "Skip to content" });
+  await expect(skip, path).toBeFocused();
+  await expect(skip, path).toBeVisible();
+  // Out of sight until focused, then a 48 px pill fixed at the top left, over the header.
+  const box = (await skip.boundingBox())!;
+  expect(await skip.evaluate((a) => getComputedStyle(a).position), path).toBe("fixed");
+  expect(box.x, JSON.stringify(box)).toBeGreaterThanOrEqual(0);
+  expect(box.y, JSON.stringify(box)).toBeGreaterThanOrEqual(0);
+  expect(box.width, JSON.stringify(box)).toBeGreaterThan(48);
+  expect(box.height, JSON.stringify(box)).toBeGreaterThanOrEqual(48);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main#content"), path).toBeFocused();
+  // Focus has left the link, so it is out of the way again.
+  expect(await skip.evaluate((a) => getComputedStyle(a).position), path).toBe("absolute");
+}
+
+test("the first Tab stop skips to the page content", async ({ page }) => {
+  await expectSkipLink(page, "/home");
+});
+
+test("every page has exactly one skip target", async ({ page }) => {
+  // The axe rule for duplicate ids is deprecated and outside the tags the suite runs, so this
+  // count is the guard against a page shipping two targets, or none.
+  for (const path of ["/home", "/share", "/watch/00000000-0000-4000-8000-000000000000"]) {
+    await page.goto(path);
+    await expect(page.locator("#content"), path).toHaveCount(1);
+    await expect(page.locator("main#content"), path).toHaveCount(1);
+  }
+});
+
+test.describe("office", () => {
+  test.use({ storageState: ADMIN_STATE });
+
+  test("the first Tab stop skips past the office header and its section tabs", async ({ page }) => {
+    await expectSkipLink(page, "/admin");
+    await expect(page.locator("#content")).toHaveCount(1);
+    // The next Tab continues inside the content, not back at the wordmark.
+    await page.keyboard.press("Tab");
+    expect(
+      await page.evaluate(() => document.activeElement?.closest("main#content") !== null),
+    ).toBe(true);
+  });
+});
+
 test.describe("signed out", () => {
   test.use({ storageState: SIGNED_OUT });
+
+  test("signed-out pages have the skip link and exactly one target", async ({ page }) => {
+    for (const path of ["/", "/sign-in", "/privacy", "/join"]) {
+      await page.goto(path);
+      await expect(page.locator("main#content"), path).toHaveCount(1);
+      await expect(page.locator("#content"), path).toHaveCount(1);
+    }
+    await expectSkipLink(page, "/sign-in");
+  });
 
   test("public pages run under the CSP without violations", async ({ page }) => {
     const errors = watchForErrors(page);

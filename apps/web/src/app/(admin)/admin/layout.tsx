@@ -89,7 +89,7 @@ export default async function AdminLayout({
         {/* One refresh a minute on the live queues only (isLiveQueue), the tabs' counts with it. */}
         <AutoRefresh />
         <LiveSignals urgent={urgentCount(counts)} help={counts ? counts.help : null} />
-        <main className="flex-1 py-6 sm:py-8">
+        <main id="content" tabIndex={-1} className="flex-1 py-6 sm:py-8">
           <PrintStamp name={user.name} />
           {children}
         </main>

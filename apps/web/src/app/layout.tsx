@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
+import { SkipLink } from "@/components/ui/SkipLink";
 import { shareApi } from "@/features/share/api";
 import { LiveBar } from "@/features/share/components/LiveBar";
 import { ShareProvider } from "@/features/share/ShareProvider";
@@ -59,6 +60,8 @@ export default async function RootLayout({
       className={fontVariables}
     >
       <body className="min-h-dvh">
+        {/* First in the page, so it is the first Tab stop, ahead of the sharing strip. */}
+        <SkipLink />
         <ShareProvider initial={liveShare}>
           <LiveBar />
           {children}
