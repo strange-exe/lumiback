@@ -74,6 +74,29 @@ describe("a gate link opened from the phone's camera (Android App Links, build 8
     }
   });
 
+  it("treats the same host with a port or userinfo as the gate link Android says it is", () => {
+    // The intent filter names no port and ignores userinfo, so these open the app too. Left
+    // alone, Expo Router would look for a /g/ screen and show its Unmatched Route page.
+    const code = `${GATE}.89570238.MMTP1QMYEA`;
+    for (const link of [
+      `https://lumiback.abhinesh.codes:443/g/${code}`,
+      `https://lumiback.abhinesh.codes:8443/g/${code}`,
+      `https://lumiback.abhinesh.codes:/g/${code}`,
+      `https://x@lumiback.abhinesh.codes/g/${code}`,
+      `https://x:y@lumiback.abhinesh.codes:443/g/${code}?a=b`,
+      `https://example.com@lumiback.abhinesh.codes/g/${code}`,
+    ]) {
+      const path = safeIncomingPath(link);
+      expect(qrOf(path)).toBe(link);
+      expect(new URL(link).hostname).toBe("lumiback.abhinesh.codes");
+      expect(startPhase(qrOf(path), AT_THE_GATE)).toEqual({ kind: "confirm", qr: link });
+    }
+    // Not a gate code: the scan screen says so, as for the plain host.
+    expect(
+      startPhase(qrOf(safeIncomingPath("https://lumiback.abhinesh.codes:443/g/hello")), 0),
+    ).toMatchObject({ kind: "refused", message: "That link isn't a Lumiback gate code." });
+  });
+
   it("offers Scan again for a code that ran out long ago, with no confirm step", () => {
     const phase = startPhase(qrOf(safeIncomingPath(GATE_LINK)), AT_THE_GATE + 3600_000);
     expect(phase).toMatchObject({ kind: "refused", retry: true });
@@ -101,6 +124,16 @@ describe("a gate link opened from the phone's camera (Android App Links, build 8
       `https://lumibackXabhinesh.codes/g/${GATE}.89570238.MMTP1QMYEA`,
       `http://lumiback.abhinesh.codes/g/${GATE}.89570238.MMTP1QMYEA`,
       `lumiback://g/${GATE}.89570238.MMTP1QMYEA`,
+      // The site's name as userinfo, a port-shaped label or a path on someone else's host.
+      `https://lumiback.abhinesh.codes@example.com/g/${GATE}.89570238.MMTP1QMYEA`,
+      `https://lumiback.abhinesh.codes:443@example.com/g/${GATE}.89570238.MMTP1QMYEA`,
+      `https://example.com\\@lumiback.abhinesh.codes/g/${GATE}.89570238.MMTP1QMYEA`,
+      `https://example.com/@lumiback.abhinesh.codes/g/${GATE}.89570238.MMTP1QMYEA`,
+      `https://example.com?@lumiback.abhinesh.codes/g/${GATE}.89570238.MMTP1QMYEA`,
+      `https://example.com#@lumiback.abhinesh.codes/g/${GATE}.89570238.MMTP1QMYEA`,
+      `https://lumiback.abhinesh.codes:443x/g/${GATE}.89570238.MMTP1QMYEA`,
+      `https://lumiback.abhinesh.codes:443/get/${GATE}.89570238.MMTP1QMYEA`,
+      `http://lumiback.abhinesh.codes:443/g/${GATE}.89570238.MMTP1QMYEA`,
     ]) {
       expect(safeIncomingPath(link)).toBe(link);
     }

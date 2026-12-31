@@ -14,8 +14,15 @@ export const MAX_LINK_LENGTH = 2048;
  * the app from build 8 on (the verified intent filter in app.json covers exactly this host and
  * the /g/ prefix), or the bare /g/<code> path. Everything under /g/ counts, a real code or not:
  * the app has no /g/ screen, and the scan screen says so calmly when it isn't one.
+ *
+ * Android's filter names no port and never looks at userinfo, so it also hands the app
+ * https://lumiback.abhinesh.codes:443/g/... and https://x@lumiback.abhinesh.codes/g/...; the
+ * authority is therefore read part by part (optional userinfo, the host, optional port) instead
+ * of as a fixed prefix. Written as a pattern, not with `new URL`, so the answer is the same on
+ * Hermes (React Native ships its own URL class) and in the tests.
  */
-const GATE_LINK = new RegExp(`^(?:${WEB_URL.replace(/[.]/g, "\\.")})?/g/`, "i");
+const SITE = /^https:\/\/([^/?#]+)$/i.exec(WEB_URL)![1]!.replace(/[.]/g, "\\.");
+const GATE_LINK = new RegExp(`^(?:https://(?:[^/?#\\\\]*@)?${SITE}(?::\\d*)?)?/g/`, "i");
 
 /**
  * Where an incoming link goes. An oversized one goes to the home screen unparsed. A gate link
