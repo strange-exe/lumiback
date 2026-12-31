@@ -5,6 +5,7 @@ import { api, ApiError } from "@/lib/api";
 import { lengthOptions } from "@/lib/rules";
 import type { OutingRequest, Profile, TodayRules } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
+import { allowNotifications } from "@/notify/notify";
 import { haptic } from "@/ui/haptics";
 import { Button, Chips, Field, FormError, T } from "@/ui/kit";
 import { Sheet } from "@/ui/sheet";
@@ -90,6 +91,8 @@ export function RequestSheet({
       haptic.success();
       setPurpose("");
       onClose();
+      // For the "approved" or "declined" notification. Refused or blocked: Today says so.
+      await allowNotifications().catch(() => false);
       await onSent();
     } catch (e) {
       haptic.warning();

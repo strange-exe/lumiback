@@ -404,6 +404,11 @@ function StudentToday(): ReactNode {
       {data?.rules ? (
         <RulesCard rules={data.rules} request={data.request} onChange={reload} />
       ) : null}
+      {/* Waiting for the office's answer: say so if its notification can't arrive. Out, the
+          Out view already shows this card. */}
+      {data?.request?.status === "pending" && !data.outing ? (
+        <NotificationProblemCard offBody="You won't hear when the hostel office decides. Open Lumiback to check: this page shows the answer." />
+      ) : null}
       {/* Home leave: only while bookings are open, or for a leave the student already has. */}
       {data?.leave && showLeaveCard(data.leaveBooking, data.leave.open) ? (
         <LeaveCard
