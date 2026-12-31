@@ -119,6 +119,10 @@ test.describe("office", () => {
   test("the first Tab stop skips past the office header and its section tabs", async ({ page }) => {
     await expectSkipLink(page, "/admin");
     await expect(page.locator("#content")).toHaveCount(1);
+    // The Register streams in after the header; until then <main> holds only the loading
+    // placeholder, with nothing in it to Tab to.
+    await expect(page.getByRole("heading", { name: "Register", level: 1 })).toBeVisible();
+    await expect(page.locator("main#content")).toBeFocused();
     // The next Tab continues inside the content, not back at the wordmark.
     await page.keyboard.press("Tab");
     expect(
