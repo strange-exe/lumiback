@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 
-import { hasPushToken, registerPush } from "@/notify/push";
+import { hasPushToken, registerPush, unregisterPush } from "@/notify/push";
 
 /**
  * A registration still on its way when the student signs out must not leave the token stored
@@ -140,4 +140,35 @@ it("stores nothing when the student signed out while it was registering", async 
   mockSignOutDuringRequest = true;
   await registerPush();
   expect(await hasPushToken()).toBe(false);
+});
+
+/**
+ * Sign-out removes the token under its own deadline. Once that has passed the phone is signed
+ * out, and whatever is left of the removal must not touch a later sign-in's token.
+ */
+describe("unregisterPush", () => {
+  const TOKEN_KEY = "lumiback.push-token";
+
+  it("skips when the session has changed", async () => {
+    mockStore.set(TOKEN_KEY, "ExponentPushToken[next]");
+    api.mockClear();
+    const ended = mockGeneration;
+    mockGeneration += 1; // signed out, and someone else signed in
+    await unregisterPush({ session: ended, timeoutMs: 8_000 });
+    expect(api).not.toHaveBeenCalled();
+    expect(await hasPushToken()).toBe(true);
+  });
+
+  it("passes the timeout on", async () => {
+    mockStore.set(TOKEN_KEY, "ExponentPushToken[test]");
+    api.mockClear();
+    await unregisterPush({ session: mockGeneration, timeoutMs: 8_000 });
+    expect(api).toHaveBeenCalledWith("/devices/push-token/remove", {
+      method: "POST",
+      body: { token: "ExponentPushToken[test]", platform: "android" },
+      session: mockGeneration,
+      timeoutMs: 8_000,
+    });
+    expect(await hasPushToken()).toBe(false);
+  });
 });

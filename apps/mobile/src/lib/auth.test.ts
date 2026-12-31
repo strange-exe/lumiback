@@ -2,7 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { armSafeReturn, clearSafeReturn, safeReturnFor } from "@/gate/intent";
-import { AuthProvider, SignUpPasswordNeeded, useAuth } from "@/lib/auth";
+import { AuthProvider, SIGN_OUT_SERVER_MS, SignUpPasswordNeeded, useAuth } from "@/lib/auth";
 import { refusalWasChosen } from "@/lib/chosen-ending";
 
 // Every step of signing out records itself here, so the tests can check the order.
@@ -55,15 +55,24 @@ function bodyOf(path: string): Record<string, unknown> | undefined {
 }
 // The refresh token the launch check finds: none by default (signed out at launch).
 let mockStoredToken: string | null = null;
+// Which sign-in is current: bumped by a sign-in and by clearing the tokens, as in session.ts.
+let mockGeneration = 0;
 jest.mock("@/lib/session", () => ({
-  clearTokens: jest.fn(async () => void mockCalls.push("clearTokens")),
+  clearTokens: jest.fn(async () => {
+    mockGeneration += 1;
+    mockCalls.push("clearTokens");
+  }),
   onSignedOut: (listener: (reason: "user" | "refused") => void) => {
     mockSignedOutListener = listener;
     return () => undefined;
   },
+  sessionGeneration: () => mockGeneration,
   signedOutByServer: jest.fn(async () => mockSignedOutByServer),
   storedRefreshToken: jest.fn(async () => mockStoredToken),
-  storeTokens: jest.fn(async () => void mockCalls.push("storeTokens")),
+  storeTokens: jest.fn(async () => {
+    mockGeneration += 1;
+    mockCalls.push("storeTokens");
+  }),
 }));
 jest.mock("@/lib/office-filters", () => ({
   clearOfficeFilters: jest.fn(async () => void mockCalls.push("clearOfficeFilters")),
@@ -404,6 +413,86 @@ describe("signing out ends the share on the server", () => {
     expect(mockCalls).toContain("stopSending");
     expect(mockCalls.at(-1)).toBe("clearTokens");
     act(() => tree.unmount());
+  });
+
+  // Audit: on a stalled connection sign-out waited for every server call (20 to 75 s each)
+  // with the tokens still stored, so closing the app left the student signed in.
+  describe("when the server does not answer", () => {
+    /** GET /sessions/s1 stalls until the test answers it; every other call answers at once. */
+    function shareAnswersLater(): () => void {
+      let answer!: () => void;
+      mockApi.mockImplementation(async (path: string, options?: { body?: unknown }) => {
+        if (path !== "/sessions/s1") return mockRecord(path, options);
+        mockCalls.push(`api ${path}`);
+        return new Promise((resolve) => {
+          answer = () => resolve({ id: "s1", source: "app" });
+        });
+      });
+      return () => answer();
+    }
+
+    afterEach(() => jest.useRealTimers());
+
+    it("signs out on the phone when the server never answers", async () => {
+      mockSendingShareIds.mockResolvedValue(["s1"]);
+      shareAnswersLater(); // never answered
+      const { auth, tree } = await mountQuietly();
+      jest.useFakeTimers();
+      const done = auth.signOut();
+      await jest.advanceTimersByTimeAsync(SIGN_OUT_SERVER_MS - 1);
+      expect(mockCalls).not.toContain("clearTokens");
+      await jest.advanceTimersByTimeAsync(1);
+      expect(mockCalls).toContain("clearTokens");
+      await expect(done).resolves.toBeUndefined();
+      act(() => tree.unmount());
+    });
+
+    it("still revokes the refresh token after the deadline", async () => {
+      mockSendingShareIds.mockResolvedValue(["s1"]);
+      shareAnswersLater();
+      const { auth, tree } = await mountQuietly();
+      jest.useFakeTimers();
+      const done = auth.signOut();
+      await jest.advanceTimersByTimeAsync(SIGN_OUT_SERVER_MS);
+      await done;
+      const cleared = mockCalls.indexOf("clearTokens");
+      expect(cleared).toBeGreaterThanOrEqual(0);
+      expect(mockCalls.indexOf("api /auth/logout")).toBeGreaterThan(cleared);
+      // The token stored when the wait ended, sent once, with its own short deadline.
+      expect(mockCalls.filter((c) => c === "api /auth/logout")).toHaveLength(1);
+      expect(mockApi).toHaveBeenLastCalledWith("/auth/logout", {
+        method: "POST",
+        auth: false,
+        body: { refresh_token: "r1" },
+        timeoutMs: SIGN_OUT_SERVER_MS,
+      });
+      act(() => tree.unmount());
+    });
+
+    it("does not unregister the next session's push token", async () => {
+      mockSendingShareIds.mockResolvedValue(["s1"]);
+      const answer = shareAnswersLater();
+      const { auth, tree } = await mountQuietly();
+      const signedOut = mockGeneration;
+      jest.useFakeTimers();
+      const done = auth.signOut();
+      await jest.advanceTimersByTimeAsync(SIGN_OUT_SERVER_MS);
+      await done;
+      mockGeneration += 1; // someone signs in on the phone
+      const logouts = mockCalls.filter((c) => c === "api /auth/logout").length;
+      answer(); // the stalled share call finally comes back
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockCalls).not.toContain("unregisterPush");
+      expect(mockCalls).not.toContain("api /sessions/s1/stop");
+      expect(mockCalls.filter((c) => c === "api /auth/logout")).toHaveLength(logouts);
+      // Its server calls name the session they belong to, so api() refuses any still under way
+      // once another one is current, and each has the sign-out's deadline.
+      expect(mockApi).toHaveBeenCalledWith("/sessions/s1", {
+        session: signedOut,
+        timeoutMs: SIGN_OUT_SERVER_MS,
+      });
+      act(() => tree.unmount());
+    });
   });
 });
 

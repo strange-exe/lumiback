@@ -13,11 +13,13 @@ import { AppState, Platform } from "react-native";
 import { clearSafeReturn } from "@/gate/intent";
 import { api, ApiError } from "@/lib/api";
 import { endingByChoice, refusalWasChosen } from "@/lib/chosen-ending";
+import { withDeadline } from "@/lib/deadline";
 import { deviceLabel } from "@/lib/devices";
 import { clearOfficeFilters } from "@/lib/office-filters";
 import {
   clearTokens,
   onSignedOut,
+  sessionGeneration,
   signedOutByServer,
   storedRefreshToken,
   storeTokens,
@@ -35,6 +37,23 @@ type Status = "loading" | "signedOut" | "signedIn" | "offline";
 
 /** While offline at launch, how often to try again on its own (also on returning to the app). */
 const OFFLINE_RETRY_MS = 15_000;
+
+/**
+ * How long sign-out waits for the server (ending a share, removing the push token, revoking the
+ * sign-in) before it signs out on this phone anyway. A proposal, not a measured value: long
+ * enough for an awake server to answer, short enough that nobody walks away mid sign-out.
+ */
+export const SIGN_OUT_SERVER_MS = 8_000;
+
+/** Revoke the sign-in on the server too; a failure must not keep the student signed in here. */
+function logout(token: string): Promise<void> {
+  return api<void>("/auth/logout", {
+    method: "POST",
+    auth: false,
+    body: { refresh_token: token },
+    timeoutMs: SIGN_OUT_SERVER_MS,
+  }).catch(() => undefined);
+}
 
 // Android's Platform.Version is the API level (34); Release is the "14" people know.
 const release: unknown = (Platform.constants as { Release?: unknown } | undefined)?.Release;
@@ -358,27 +377,46 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
     const sending = await sendingShareIds().catch((): string[] => []);
     await stopSending().catch(() => undefined);
     await syncReturnReminders(null).catch(() => undefined); // no "you're due back" for them
-    // End a share started from this app on the server too (while still signed in), or viewers
-    // keep seeing the last position. After the service stops, so the loop never reports it as
-    // "ended elsewhere". A safe-return share stays: ending it would also cancel the contact's
-    // overdue email while the student is still out (the website leaves it running as well).
-    for (const id of sending) {
-      const share = await api<ShareSession>(`/sessions/${id}`).catch(() => null);
-      if (share?.source === "app") {
-        await api(`/sessions/${id}/stop`, { method: "POST", body: {} }).catch(() => undefined);
+
+    // The server part runs while still signed in, under one deadline (SIGN_OUT_SERVER_MS): on a
+    // stalled connection the phone signs out anyway when it passes. What is left of it then
+    // must not run under a later sign-in: each call names this session (api() refuses it once
+    // another is current), and nothing new starts once the wait is over.
+    const session = sessionGeneration();
+    const call = { session, timeoutMs: SIGN_OUT_SERVER_MS } as const;
+    let waited = false;
+    const mine = (): boolean => !waited && sessionGeneration() === session;
+    let logoutSent = false;
+    const onServer = async (): Promise<void> => {
+      // End a share started from this app on the server too, or viewers keep seeing the last
+      // position. After the service stops, so the loop never reports it as "ended elsewhere".
+      // A safe-return share stays: ending it would also cancel the contact's overdue email
+      // while the student is still out (the website leaves it running as well).
+      for (const id of sending) {
+        if (!mine()) return;
+        const share = await api<ShareSession>(`/sessions/${id}`, call).catch(() => null);
+        if (share?.source === "app" && mine()) {
+          await api(`/sessions/${id}/stop`, { ...call, method: "POST", body: {} }).catch(
+            () => undefined,
+          );
+        }
       }
-    }
-    await unregisterPush(); // while still signed in: the server checks who owns the token
-    const token = await storedRefreshToken();
-    if (token) {
-      // Revoke on the server too; a failure must not keep the student signed in here.
-      await api("/auth/logout", {
-        method: "POST",
-        auth: false,
-        body: { refresh_token: token },
-      }).catch(() => undefined);
-    }
+      if (!mine()) return;
+      await unregisterPush(call); // while still signed in: the server checks who owns the token
+      if (!mine()) return;
+      const token = await storedRefreshToken();
+      if (!mine()) return;
+      logoutSent = true;
+      if (token) await logout(token);
+    };
+    await withDeadline(SIGN_OUT_SERVER_MS, onServer).catch(() => undefined);
+    waited = true;
+
+    // Read after the wait, not before: a token refresh during it rotates the stored token.
+    const left = logoutSent ? null : await storedRefreshToken().catch(() => null);
     await clearTokens("user");
+    // The deadline passed before logout was sent: still revoke on the server, without waiting.
+    if (left) void logout(left);
   }, []);
 
   const deleteAccount = useCallback(

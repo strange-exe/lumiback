@@ -97,15 +97,26 @@ export async function forgetPushToken(): Promise<void> {
   await SecureStore.deleteItemAsync(KEY).catch(() => undefined);
 }
 
-/** Before signing out: stop pushes to this phone for this account. */
-export async function unregisterPush(): Promise<void> {
+/**
+ * Before signing out: stop pushes to this phone for this account. `session` is the sign-in
+ * being ended: once another one is current (sign-out gave up waiting and someone signed in),
+ * the stored token is theirs and is left alone. `timeoutMs` bounds the server call.
+ */
+export async function unregisterPush(
+  options: { session?: number; timeoutMs?: number } = {},
+): Promise<void> {
+  const { session, timeoutMs } = options;
+  const moved = (): boolean => session !== undefined && sessionGeneration() !== session;
   try {
+    if (moved()) return;
     const token = await SecureStore.getItemAsync(KEY);
-    if (!token) return;
+    if (!token || moved()) return;
     await SecureStore.deleteItemAsync(KEY);
     await api("/devices/push-token/remove", {
       method: "POST",
       body: { token, platform: "android" },
+      session,
+      timeoutMs,
     });
   } catch {
     // Signing out must never fail because of this; the server also moves a token to whoever
