@@ -8,7 +8,7 @@
  * contentSecurityPolicy() and sets it on both the request (Next.js reads the nonce from there and
  * puts it on its own scripts) and the response. Every page already renders per request (the root
  * layout reads the session cookie), which nonces require.
- * Guide: node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md
+ * Guide: node_modules/next/dist/docs/app/guides/content-security-policy.md
  */
 export const SECURITY_HEADERS: { key: string; value: string }[] = [
   // Nothing frames the site (no iframe in the web app; the mobile app's map WebView loads its

@@ -9,7 +9,7 @@ import ts from "typescript";
  * in view was prefetched on each page load and again after each auto-refresh, and each of those
  * requests ran the office layout's sign-in check: 5 of the 11 API calls an office page made
  * (.claude/verify/calls/calls-per-page.md). prefetch={false} stops it both on entering the
- * viewport and on hover (next/dist/docs/01-app/03-api-reference/02-components/link.md).
+ * viewport and on hover (next/dist/docs/app/api-reference/components/link.md).
  *
  * Next prefetches only in a production build, and the e2e suite runs `next dev`, so no browser
  * test there can see this. The guard reads the component's own source instead: every next/link
