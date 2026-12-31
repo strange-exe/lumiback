@@ -41,7 +41,7 @@ Consent is enforced by the backend, not promised in copy:
   and started only by the student. There is no covert mode.
 - Viewers are the sharer's accepted contacts, or code holders the sharer approves.
 - Only the latest location is stored, and it is deleted when the share ends.
-- Every viewer read is logged and visible only to the sharer.
+- Every viewer's visit is logged and visible only to the sharer.
 - Gate scans store the distance to the gate, not raw coordinates.
 - The Android app shares through a foreground service with a visible notification, using
   while-in-use location only, never background location.

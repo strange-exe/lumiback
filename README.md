@@ -17,7 +17,7 @@ and enabled only by the student. There is no covert mode.
 | One-tap stop | Ends the session, deletes the location, and closes viewer streams immediately |
 | Time-limited | Every session has `ends_at`; access is checked against it on every read and send |
 | Data minimization | Only the latest location is stored, and it is deleted when the session ends |
-| Transparency | Every viewer read is recorded in an access log visible only to the sharer |
+| Transparency | Every viewer's visit is recorded in an access log visible only to the sharer |
 | Codes | Single-use, ~10 minutes, ~50 bits, stored as HMAC, attempts rate-limited |
 | Real students | Only verified `@geu.ac.in` addresses can register or be added as contacts |
 
