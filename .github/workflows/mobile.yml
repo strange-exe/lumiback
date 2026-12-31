@@ -127,8 +127,16 @@ jobs:
       # are fixed only by expo-router 58, which needs the next native build). npm audit exits
       # non-zero whenever it finds anything, so the script decides; an audit that failed leaves no
       # report, and the script fails on that too.
-      - run: |
+      #
+      # On a push to main only a critical advisory fails, as before the allowlist: the android
+      # release workflow builds only from a mobile run that succeeded, so a high advisory published
+      # since the last push would otherwise stop a release with no message on the release side.
+      # There it is a warning on this run; pull requests and the Monday run fail on it.
+      - env:
+          FAIL_ON: ${{ github.event_name == 'push' && 'critical' || 'high' }}
+        run: |
           npm audit --omit=dev --json > "$RUNNER_TEMP/audit.json" || true
           python3 "$GITHUB_WORKSPACE/.github/tools/ci/audit_gate.py" \
             --audit "$RUNNER_TEMP/audit.json" \
-            --allow "$GITHUB_WORKSPACE/.github/tools/ci/mobile-audit-allow.json"
+            --allow "$GITHUB_WORKSPACE/.github/tools/ci/mobile-audit-allow.json" \
+            --fail-on "$FAIL_ON"

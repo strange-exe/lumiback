@@ -9,6 +9,11 @@ The allowlist is a JSON object, package name -> reason. An entry lets every advi
 package through, so remove it as soon as its fix ships. An entry that no longer matches a high or
 critical advisory is reported as a warning.
 
+`--fail-on critical` fails on critical advisories only and reports the high ones as warnings. The
+run on a push to main uses it: the Android release starts only from a run that succeeded, and a
+high advisory published since the last push is found by the pull request and Monday runs, not by
+holding back a release.
+
 Standard library only: the audit job installs nothing.
 """
 
@@ -69,6 +74,12 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--audit", type=Path, required=True, help="npm audit --json output")
     parser.add_argument("--allow", type=Path, required=True, help="JSON: package name -> reason")
+    parser.add_argument(
+        "--fail-on",
+        choices=BLOCKING,
+        default="high",
+        help="lowest severity that fails: high (and critical), or critical alone",
+    )
     args = parser.parse_args(argv)
     try:
         report = _load(args.audit, "The audit report")
@@ -85,11 +96,19 @@ def main(argv: list[str]) -> int:
             f"::warning::{name} has no high or critical advisory any more: "
             f"remove it from {args.allow.name}."
         )
+    failing = [name for name in refused if args.fail_on == "high" or rated[name] == "critical"]
     for name in refused:
-        print(f"::error::{name} has a {rated[name]} advisory. See npm audit --omit=dev.")
-    if refused:
+        level = "error" if name in failing else "warning"
+        print(f"::{level}::{name} has a {rated[name]} advisory. See npm audit --omit=dev.")
+    if failing:
         return 1
-    print(f"No high or critical advisory outside the allowlist ({len(allowed)} allowed).")
+    if refused:
+        print(
+            f"{len(refused)} high outside the allowlist, reported above and not failing this "
+            f"run (--fail-on critical); {len(allowed)} allowed."
+        )
+    else:
+        print(f"No high or critical advisory outside the allowlist ({len(allowed)} allowed).")
     return 0
 
 

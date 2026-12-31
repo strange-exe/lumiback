@@ -25,14 +25,14 @@ def report(**severities: str) -> dict:
     }
 
 
-def run(audit: object, allow: object) -> tuple[int, str, str]:
+def run(audit: object, allow: object, *more: str) -> tuple[int, str, str]:
     with tempfile.TemporaryDirectory() as tmp:
         audit_path, allow_path = Path(tmp) / "audit.json", Path(tmp) / "allow.json"
         audit_path.write_text(audit if isinstance(audit, str) else json.dumps(audit))
         allow_path.write_text(json.dumps(allow))
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = gate.main(["--audit", str(audit_path), "--allow", str(allow_path)])
+            code = gate.main(["--audit", str(audit_path), "--allow", str(allow_path), *more])
     return code, out.getvalue(), err.getvalue()
 
 
@@ -84,6 +84,30 @@ class Command(unittest.TestCase):
         self.assertIn("::error::ws has a high advisory.", out)
         self.assertIn(f"Allowed for now: expo-router (high). {WAITING}", out)
         self.assertNotIn("::error::expo-router", out)
+
+    def test_fail_on_critical_warns_about_a_high_and_exits_0(self):
+        allow = {"expo-router": WAITING}
+        code, out, _ = run(report(ws="high", expo_router="high"), allow, "--fail-on", "critical")
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::ws has a high advisory.", out)
+        self.assertNotIn("::error::", out)
+        self.assertIn("1 high outside the allowlist", out)
+        self.assertNotIn("No high or critical advisory", out)
+
+    def test_fail_on_critical_still_refuses_a_critical(self):
+        code, out, _ = run(report(ws="high", tar="critical"), {}, "--fail-on", "critical")
+        self.assertEqual(code, 1)
+        self.assertIn("::error::tar has a critical advisory.", out)
+        self.assertIn("::warning::ws has a high advisory.", out)
+
+    def test_fail_on_critical_lets_an_allowed_critical_through(self):
+        code, out, _ = run(report(tar="critical"), {"tar": WAITING}, "--fail-on", "critical")
+        self.assertEqual(code, 0)
+        self.assertIn("No high or critical advisory outside the allowlist (1 allowed).", out)
+
+    def test_fail_on_takes_no_other_level(self):
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            gate.main(["--audit", "a.json", "--allow", "b.json", "--fail-on", "moderate"])
 
     def test_a_stale_entry_warns_and_still_exits_0(self):
         code, out, _ = run(report(), {"ws": WAITING})
