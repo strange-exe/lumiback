@@ -55,6 +55,30 @@ test("every script on a page carries the response's nonce", async ({ request }) 
   expect(response.headers()["permissions-policy"]).toContain("geolocation=(self)");
 });
 
+test("a missing image path is still an HTML page under the CSP", async ({ request }) => {
+  const response = await request.get("/no-such-file.png");
+  expect(response.status()).toBe(404);
+  expect(response.headers()["content-type"]).toContain("text/html");
+  const csp = response.headers()["content-security-policy"] ?? "";
+  expect(csp).toContain("script-src 'self' 'nonce-");
+  expect(csp).toContain("object-src 'none'");
+});
+
+test("real static files still load, and never carry a session cookie", async ({ request }) => {
+  for (const [path, type] of [
+    ["/og.png", "image/png"],
+    ["/icon.svg", "image/svg+xml"],
+    ["/apple-icon.png", "image/png"],
+    ["/icons/lantern-192.png", "image/png"],
+    ["/manifest.webmanifest", "application/manifest+json"],
+  ] as const) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()["content-type"], path).toContain(type);
+    expect(response.headers()["set-cookie"], path).toBeUndefined();
+  }
+});
+
 /** The first Tab lands on the skip link, it shows, and following it moves focus into <main>. */
 async function expectSkipLink(page: Page, path: string): Promise<void> {
   await page.goto(path);

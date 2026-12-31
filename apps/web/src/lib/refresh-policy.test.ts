@@ -1,7 +1,34 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { whenRefreshUnavailable } from "./refresh-policy.ts";
+import { isAssetPath, whenRefreshUnavailable } from "./refresh-policy.ts";
+
+test("icons, the share image and the manifest never start a session refresh", () => {
+  for (const path of [
+    "/og.png",
+    "/icons/x.png",
+    "/favicon.ico",
+    "/manifest.webmanifest",
+    "/anything.svg",
+    "/app/banners/gate.png",
+  ]) {
+    assert.equal(isAssetPath(path), true, path);
+  }
+});
+
+test("pages, API routes and the update feed are not asset paths", () => {
+  for (const path of [
+    "/",
+    "/home",
+    "/api/share/abc/location",
+    "/app/android.json",
+    "/watch/some-id",
+    "/a.png/b", // only the last segment's ending counts
+    "/png",
+  ]) {
+    assert.equal(isAssetPath(path), false, path);
+  }
+});
 
 test("the sharer's own API calls wait for the backend instead of going on signed out", () => {
   assert.equal(whenRefreshUnavailable("/api/share/abc"), "retry-later");
