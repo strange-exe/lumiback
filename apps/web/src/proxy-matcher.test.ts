@@ -26,6 +26,16 @@ test("the proxy skips the update feed, so a session refresh never rides on its c
   assert.equal(runsOn("/app/android.json?v=12"), false);
 });
 
+test("the proxy skips .well-known, so Android's App Links check gets the file and nothing else", () => {
+  // Android wants assetlinks.json as plain JSON with no redirect; the proxy would add a session
+  // refresh (cookies, a wait on the API) and a page's CSP to it.
+  assert.equal(runsOn("/.well-known/assetlinks.json"), false);
+  // Only that folder: a gate link's own page and look-alike paths still go through the proxy.
+  for (const url of ["/g/abc.123.XYZ", "/well-known/assetlinks.json", "/home/.well-known"]) {
+    assert.equal(runsOn(url), true, url);
+  }
+});
+
 test("the proxy still runs on pages, actions and API paths that need the session and the CSP nonce", () => {
   for (const url of [
     "/",

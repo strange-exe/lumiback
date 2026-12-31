@@ -8,6 +8,9 @@
 // seconds and reloads once the site is up. The original request keeps running in the
 // background, so the site keeps waking. Nothing is cached or stored; the only thing read from a
 // visitor is the page's own two-minute "lb_woke" flag cookie (see WOKE_COOKIE).
+//
+// One path is answered here and never reaches the site: /.well-known/assetlinks.json, which
+// Android reads to let the app open gate links (see ASSET_LINKS).
 
 /** How long a page request may take before the visitor gets the starting page instead. */
 export const WAIT_MS = 8_000;
@@ -22,6 +25,39 @@ export const WOKE_WAIT_MS = 90_000;
 
 /** A static file the site serves without calling the API: answers as soon as the site is up. */
 export const UP_CHECK_PATH = "/app/android.json";
+
+/**
+ * Android's App Links check: the statement that the Lumiback app may open this site's gate
+ * links (https://developer.android.com/training/app-links/configure-assetlinks). Android up to
+ * 14 fetches it once, when the app is installed or updated, and does not try again, so it is
+ * answered here instead of by a site that may be asleep. The same statements as the website's
+ * own copy, apps/web/public/.well-known/assetlinks.json (worker.test.mjs compares them). The
+ * fingerprint is the release signing certificate's SHA-256, which is public.
+ */
+export const ASSET_LINKS_PATH = "/.well-known/assetlinks.json";
+export const ASSET_LINKS = JSON.stringify([
+  {
+    relation: ["delegate_permission/common.handle_all_urls"],
+    target: {
+      namespace: "android_app",
+      package_name: "codes.abhinesh.lumiback",
+      sha256_cert_fingerprints: [
+        "22:3E:CC:88:91:33:1B:52:4B:DC:31:6F:A8:EE:71:D8:7B:AC:29:5E:43:A7:54:8B:A0:BA:CB:E2:AD:B1:92:5A",
+      ],
+    },
+  },
+]);
+
+/** The App Links statements: plain JSON, no redirect, the same for everyone. */
+export function assetLinks(request) {
+  return new Response(request.method === "HEAD" ? null : ASSET_LINKS, {
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "public, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
 
 /** How often the starting page checks whether the site is up (ms); slower after SLOW_AFTER_S. */
 export const CHECK_EVERY_MS = 5_000;
@@ -251,6 +287,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(() => resolve("slow"),
 
 export default {
   async fetch(request, env, ctx, wait = WAIT_MS) {
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      new URL(request.url).pathname === ASSET_LINKS_PATH
+    ) {
+      return assetLinks(request);
+    }
     if (!wantsPage(request)) return fetch(request);
     const woke = (request.headers.get("Cookie") ?? "").split(/;\s*/).includes(WOKE_COOKIE);
     if (woke) wait = Math.max(wait, WOKE_WAIT_MS);

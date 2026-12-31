@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "codes.abhinesh.lumiback",
+      "sha256_cert_fingerprints": [
+        "22:3E:CC:88:91:33:1B:52:4B:DC:31:6F:A8:EE:71:D8:7B:AC:29:5E:43:A7:54:8B:A0:BA:CB:E2:AD:B1:92:5A"
+      ]
+    }
+  }
+]

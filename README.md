@@ -159,6 +159,13 @@ only talks to the website, which talks to the API server-side.
   answer within 8 seconds or a server error, it shows Lumiback's own "Starting Lumiback" page,
   which reloads once the site is up, instead of Render's loading page or Cloudflare's error 524.
   It stores nothing and has no secrets. Deploy it with `npx wrangler deploy` from its folder.
+- **Gate links open the app.** Android opens `https://lumiback.abhinesh.codes/g/...` in the app
+  only after it has read `/.well-known/assetlinks.json` from the site and found the app's signing
+  certificate in it. Android 14 and older read it once, when the app is installed or updated, so
+  the waking Worker answers that path itself and a sleeping site can't fail the check. The
+  website carries the same file (`apps/web/public/.well-known/assetlinks.json`); tests keep the
+  two copies equal. A build signed with a new certificate needs its SHA-256 fingerprint in both,
+  deployed, before anyone installs it.
 - **Keep-awake.** A Cloudflare Worker cron (`infra/support-email`) pings each service every 10
   minutes inside its own IST window. The API's ping runs `SELECT 1`, which also keeps Supabase
   active. Both services share Render's 750 free hours a month, and running out suspends both, so

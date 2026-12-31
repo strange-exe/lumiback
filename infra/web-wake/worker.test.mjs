@@ -1,8 +1,11 @@
 // node --test infra/web-wake/worker.test.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import worker, {
+  ASSET_LINKS,
+  ASSET_LINKS_PATH,
   HANDOFF,
   LINES,
   WORD,
@@ -139,6 +142,55 @@ test("the page checks a static file (not the slow page) and sets the flag before
   assert.ok(html.includes(`fetch("${UP_CHECK_PATH}"`));
   assert.ok(html.includes(`document.cookie = "${WOKE_COOKIE}; max-age=120`));
   assert.match(html, /location\.reload\(\)/);
+});
+
+test("Android's App Links check is answered here, so a sleeping site can't fail it", async () => {
+  const origin = async () => new Response("", { status: 502 });
+  const url = `https://lumiback.abhinesh.codes${ASSET_LINKS_PATH}`;
+  // Android's verifier sends no Accept: text/html; a browser does. Both get the same answer.
+  for (const request of [new Request(url), page(url), new Request(`${url}?x=1`)]) {
+    const { response, seen, waited } = await run(request, origin);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Content-Type"), "application/json");
+    assert.equal(response.headers.get("Location"), null, "Android refuses a redirect");
+    assert.equal(response.headers.get("Set-Cookie"), null);
+    assert.equal(seen.length, 0, "the site is not asked");
+    assert.equal(waited.length, 0);
+    assert.equal(await response.text(), ASSET_LINKS);
+  }
+  const head = await run(new Request(url, { method: "HEAD" }), origin);
+  assert.equal(head.response.status, 200);
+  assert.equal(await head.response.text(), "");
+  assert.equal(head.seen.length, 0);
+});
+
+test("the App Links statements are the website's own file, word for word", () => {
+  // Two copies: this Worker's (answers while the site sleeps) and the site's (answers if the
+  // Worker is ever off the route). A new signing certificate must go into both.
+  const site = JSON.parse(
+    readFileSync(
+      new URL("../../apps/web/public/.well-known/assetlinks.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(JSON.parse(ASSET_LINKS), site);
+  for (const print of site[0].target.sha256_cert_fingerprints) {
+    assert.match(print, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+  }
+});
+
+test("only that exact path, and only reads, are answered here", async () => {
+  const ok = new Response("site", { status: 200 });
+  for (const request of [
+    new Request("https://lumiback.abhinesh.codes/.well-known/other.json"),
+    new Request(`https://lumiback.abhinesh.codes${ASSET_LINKS_PATH}/x`),
+    new Request(`https://lumiback.abhinesh.codes${ASSET_LINKS_PATH}`, { method: "POST" }),
+    new Request("https://lumiback.abhinesh.codes/g/abc.123.XYZ"),
+  ]) {
+    const { response, seen } = await run(request, async () => ok);
+    assert.equal(response, ok, request.url);
+    assert.equal(seen.length, 1);
+  }
 });
 
 test("the wait messages get more honest as the wait goes on", () => {

@@ -146,6 +146,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 // Paths that look like an image or the manifest are not excluded: when no such file exists the
 // answer is the HTML not-found page, which needs the CSP like any other page. The proxy gives
 // them the header and never refreshes a session on them (isAssetPath), for the reason above.
+//
+// .well-known/ holds assetlinks.json, which Android fetches to verify the app's gate links: it
+// must answer as plain JSON with no redirect, no cookie, and no wait on a sleeping API.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|app/android\\.json$).*)"],
+  matcher: ["/((?!_next/static|_next/image|app/android\\.json$|\\.well-known/).*)"],
 };
