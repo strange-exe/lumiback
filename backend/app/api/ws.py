@@ -149,6 +149,8 @@ class Connection:
         await self.close(CLOSE_UNAUTHENTICATED, "signed out")
 
     async def _log(self, session_id: uuid.UUID, access: Access) -> None:
+        """The viewer's visit, for the sharer's "Who looked" (one row per visit, not one per
+        subscribe: locations.log_access)."""
         if access.role is Role.VIEWER and access.viewer is not None:
             async with self.app.state.sessionmaker() as db:
                 await loc_svc.log_access(db, session_id, access.viewer.id, AccessChannel.WS)

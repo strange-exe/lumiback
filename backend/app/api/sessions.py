@@ -342,7 +342,8 @@ async def put_location(
 async def get_location(
     session_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> SessionLocationOut:
-    """Viewers read the latest position through can_view; every read is logged for the sharer.
+    """Viewers read the latest position through can_view; each visit is logged for the sharer
+    (one row for a run of reads, see locations.log_access).
     A developer viewing as someone never sees a live position: nobody shared it with them."""
     access = await resolve_access(session, session_id, principal)
     match access.role:

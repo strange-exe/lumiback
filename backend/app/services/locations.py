@@ -7,7 +7,7 @@ fix. Both are deleted when the session ends.
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -25,6 +25,8 @@ from app.schemas import AccessLogEntry, LocationIn, LocationOut, SessionLocation
 
 STALE_AFTER = timedelta(seconds=60)
 MAX_CLOCK_SKEW = timedelta(minutes=2)
+VISIT_GAP = timedelta(minutes=10)  # a viewer's reads closer together than this are one visit
+TOUCH_EVERY = timedelta(minutes=1)  # how often a running visit's time is moved forward
 
 
 class FutureTimestamp(Exception):
@@ -110,7 +112,31 @@ async def latest(session: AsyncSession, share_id: uuid.UUID) -> SessionLocationO
 async def log_access(
     session: AsyncSession, share_id: uuid.UUID, viewer_id: uuid.UUID, channel: AccessChannel
 ) -> None:
-    session.add(AccessLog(session_id=share_id, viewer_id=viewer_id, channel=channel))
+    """One row per visit, not per read: a follower's screen reads every few seconds, and a row
+    each time would push everyone else out of the sharer's "Who looked" list. `viewed_at` is the
+    visit's latest read, moved forward at most once per TOUCH_EVERY. Ages use the database
+    clock, the one `viewed_at` is written with. Two first reads at the same moment can both
+    add a row; that is one extra line, not worth a lock."""
+    newest = (
+        await session.execute(
+            select(AccessLog.id, func.now() - AccessLog.viewed_at)
+            .where(
+                AccessLog.session_id == share_id,
+                AccessLog.viewer_id == viewer_id,
+                AccessLog.channel == channel,
+            )
+            .order_by(AccessLog.viewed_at.desc(), AccessLog.id.desc())
+            .limit(1)
+        )
+    ).first()
+    if newest is None or newest[1] > VISIT_GAP:
+        session.add(AccessLog(session_id=share_id, viewer_id=viewer_id, channel=channel))
+    elif newest[1] >= TOUCH_EVERY:
+        await session.execute(
+            update(AccessLog).where(AccessLog.id == newest[0]).values(viewed_at=func.now())
+        )
+    else:
+        return  # this visit's time is fresh enough: nothing to write
     await session.commit()
 
 
