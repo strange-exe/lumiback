@@ -1,5 +1,6 @@
 """WebSocket: auth in first message, Origin check, per-message authorization (A3, A4, A11)."""
 
+import asyncio
 import time
 import uuid
 from contextlib import ExitStack, suppress
@@ -252,6 +253,71 @@ def test_malformed_messages_close_the_connection(connect, shared):
     assert closed_with(ws) == 4400
 
 
+def test_an_oversize_message_closes_the_connection(connect, client, shared):
+    """The application's own check; the server's frame limit (--ws-max-size) sits in front of
+    it in production and cannot be reached through the test client."""
+    ws = connect(bearer(shared["arjun"]))
+    ws.send_json({"type": "subscribe", "session_id": shared["id"], "pad": "x" * 5000})
+    assert closed_with(ws) == 4400
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "auth", "token": bearer(shared["arjun"]), "pad": "x" * 5000})
+        assert closed_with(ws) == 4401
+
+
+def test_a_message_flood_closes_the_connection(connect, shared, monkeypatch):
+    monkeypatch.setattr(ws_module, "MAX_MESSAGES", 3)
+    ws = connect(bearer(shared["arjun"]))
+    for _ in range(3):
+        ws.send_json({"type": "unsubscribe", "session_id": shared["id"]})
+        assert ws.receive_json()["type"] == "unsubscribed"
+    ws.send_json({"type": "unsubscribe", "session_id": shared["id"]})
+    assert closed_with(ws) == 4400
+
+
+def test_an_unknown_guest_token_is_rejected(client, shared):
+    """A made-up guest token is not kept open as a "guest" waiting for its first subscribe."""
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "auth", "guest_token": "x" * 40})
+        assert closed_with(ws) == 4401  # and never "ready"
+
+
+def test_one_credential_gets_a_few_sockets_only(connect, client, shared, monkeypatch):
+    monkeypatch.setattr(ws_module, "MAX_CONNECTIONS_PER_PRINCIPAL", 2)
+    token = bearer(shared["arjun"])
+    first, second = connect(token), connect(token)
+    with client.websocket_connect("/ws") as third:
+        third.send_json({"type": "auth", "token": token})
+        assert closed_with(third) == 1013
+    other = connect(bearer(shared["riya"]))  # someone else is not counted with them
+    assert subscribe(second, shared["id"])["type"] == "subscribed"  # the kept ones still work
+
+    first.close()
+    for _ in range(50):  # the server notices the close on its own task
+        if client.app.state.sockets.total == 2:
+            break
+        time.sleep(0.02)
+    again = connect(token)
+    assert subscribe(again, shared["id"])["type"] == "subscribed"
+    other.close()
+
+
+def test_open_sockets_are_capped_in_total(connect, client, shared, monkeypatch):
+    monkeypatch.setattr(ws_module, "MAX_CONNECTIONS", 2)
+    first = connect(bearer(shared["arjun"]))
+    with client.websocket_connect("/ws"):  # counted before it authenticates
+        with pytest.raises(WebSocketDisconnect) as exc:
+            with client.websocket_connect("/ws"):
+                pass
+        assert exc.value.code == 1013  # refused at the handshake
+    for _ in range(50):
+        if client.app.state.sockets.total == 1:
+            break
+        time.sleep(0.02)
+    assert client.app.state.sockets.total == 1  # a refused or closed socket frees its place
+    connect(bearer(shared["riya"]))
+    first.close()
+
+
 def test_closing_a_socket_unsubscribes_it(connect, client, shared):
     ws = connect(bearer(shared["arjun"]))
     subscribe(ws, shared["id"])
@@ -260,6 +326,40 @@ def test_closing_a_socket_unsubscribes_it(connect, client, shared):
     ws.close()
     time.sleep(0.2)
     assert hub.subscriber_count(uuid.UUID(shared["id"])) == 0
+
+
+def test_a_stalled_viewer_is_dropped_and_does_not_hold_the_others(
+    connect, client, shared, monkeypatch
+):
+    """A viewer whose connection stopped taking data must not hold whoever published (the
+    sharer's location update, the sweep) or the other viewers."""
+    stalled_id = uuid.UUID(client.get("/auth/me", headers=shared["arjun"]).json()["id"])
+    stalled = connect(bearer(shared["arjun"]))
+    healthy = connect(bearer(shared["riya"]))
+    assert subscribe(stalled, shared["id"])["type"] == "subscribed"
+    assert subscribe(healthy, shared["id"])["type"] == "subscribed"
+    real_send = ws_module.Connection.send
+
+    async def send(self, message: dict) -> None:
+        if self.principal.user_id == stalled_id:
+            await asyncio.sleep(30)  # a write that never finishes
+        await real_send(self, message)
+
+    monkeypatch.setattr(ws_module.Connection, "send", send)
+    monkeypatch.setattr(ws_module, "DELIVER_TIMEOUT", 0.2)
+    hub = client.app.state.hub
+    started = time.monotonic()
+    client.portal.call(hub.publish, LocationUpdated(uuid.UUID(shared["id"])))
+    assert time.monotonic() - started < 2  # one timeout, not the stalled write
+
+    assert healthy.receive_json()["type"] == "location"
+    assert closed_with(stalled) == 1013  # told to try again, without being waited for
+    assert hub.subscriber_count(uuid.UUID(shared["id"])) == 1  # it gets no more events
+    # The sharer's next fix is answered at once and still reaches the healthy viewer.
+    started = time.monotonic()
+    r = client.put(f"/sessions/{shared['id']}/location", json=fix(lat=30.9), headers=shared["riya"])
+    assert r.status_code == 204 and time.monotonic() - started < 2
+    assert healthy.receive_json()["location"]["lat"] == 30.9
 
 
 @pytest.mark.parametrize("how", ["signed_out", "turned_off"])

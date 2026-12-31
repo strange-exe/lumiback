@@ -22,7 +22,7 @@ from app.security.breached import BreachChecker
 from app.security.codes import hash_guest_token
 from app.security.rate_limit import Limit, RateLimited, RateLimiter
 from app.security.tokens import InvalidToken, decode_access_token
-from app.services import leaving, outbox, refresh_tokens
+from app.services import leaving, outbox, refresh_tokens, safe_return
 from app.services.authz import Principal
 from app.services.staff import Staff, staff_of
 
@@ -108,7 +108,12 @@ class Outbox:
             request.app.state, "notice_budget", None
         )
         self._tasks = tasks
-        self.web_url: str = request.app.state.settings.web_url
+        settings: Settings = request.app.state.settings
+        self.web_url: str = settings.web_url
+        # Builds a safe-return contact's email (its watch link) when it is sent.
+        self._contact_mail = safe_return.ContactMail(
+            settings.web_url, settings.code_pepper.get_secret_value()
+        )
 
     def send_now(self, ids: list[int]) -> None:
         if ids:
@@ -119,6 +124,7 @@ class Outbox:
                 self._mailer,
                 ids,
                 notices=self._notices,
+                contact_mail=self._contact_mail,
             )
 
 

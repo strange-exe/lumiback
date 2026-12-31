@@ -99,7 +99,8 @@ async def _send_code(mailer: Mailer, email: str, name: str, code: str) -> None:
             )
         )
     except Exception as e:
-        logger.exception("could not send verification email")
+        # The type only: the error's text (or its traceback) can quote the address.
+        logger.error("could not send verification email (%s)", type(e).__name__)
         raise EmailNotSent from e
 
 

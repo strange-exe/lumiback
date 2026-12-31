@@ -175,10 +175,12 @@ async def check_out(
         await safe_return.start(session, outing, student, safe_return_pepper)
     session.add(outing)
     try:
+        await session.flush()  # the outing's id, and the one-open-outing check
+        if outing.safe_return_session_id is not None:
+            # The contact's link email, saved with the outing and sent after the commit.
+            await safe_return.queue(session, safe_return.START, outing.id)
         if commit:
             await session.commit()
-        else:
-            await session.flush()
     except IntegrityError:
         await session.rollback()
         raise AlreadyOut from None

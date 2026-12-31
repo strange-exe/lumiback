@@ -10,7 +10,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from app.email import Email, ResendMailer, build_message
+from app.email import Email, EmailRefused, ResendMailer, build_message
 from app.email_templates import (
     HTML_NOTICES,
     Fix,
@@ -167,6 +167,20 @@ def test_resend_mailer_raises_when_resend_refuses():
 
     with pytest.raises(RuntimeError, match="403"):
         asyncio.run(_resend_mailer(refuse).send(make()))
+
+
+def test_a_refusal_carries_the_status_and_never_resends_answer():
+    """Resend's answer can quote the recipient, and an error's text is logged."""
+    email = make()
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, json={"message": f"{email.to} is not allowed"})
+
+    with pytest.raises(EmailRefused) as raised:
+        asyncio.run(_resend_mailer(refuse).send(email))
+    assert raised.value.status == 422
+    assert str(raised.value) == "Resend answered 422"
+    assert email.to not in repr(raised.value)
 
 
 # ---------- logo ----------

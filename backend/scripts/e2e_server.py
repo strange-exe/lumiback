@@ -337,7 +337,14 @@ def main() -> None:
     # A closing share tab's grace (production: 30 s), short enough for e2e/share.spec.ts to wait.
     os.environ["TAB_LEAVE_GRACE_SECONDS"] = "3"
     loop = "asyncio:SelectorEventLoop" if sys.platform == "win32" else "auto"
-    uvicorn.run("app.main:create_app", factory=True, host="127.0.0.1", port=args.port, loop=loop)
+    uvicorn.run(
+        "app.main:create_app",
+        factory=True,
+        host="127.0.0.1",
+        port=args.port,
+        loop=loop,
+        ws_max_size=8192,  # as production starts it (render.yaml)
+    )
 
 
 if __name__ == "__main__":

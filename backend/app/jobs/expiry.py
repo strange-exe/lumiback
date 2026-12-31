@@ -4,17 +4,25 @@ Correctness never depends on this job: can_view() checks `ends_at` on every read
 The sweep makes expiry visible in the database, enforces data minimization (no location is
 kept for an ended session), and closes idle WebSocket viewers whose sharer stopped sending.
 Every statement is idempotent, so running several instances at once is safe.
+
+One sweep commits three times: ended shares and their locations first, then the alerts, then
+the housekeeping deletes. Each alert family and each delete runs in a savepoint of its own
+(_step), so a step that fails is undone and reported alone and tried again next sweep; it can
+never keep an ended share's location stored or stop the late alerts. Every statement picks
+its rows by their state, never by "this sweep", so whatever a failed or interrupted sweep
+left is picked up by the next one.
 """
 
 import asyncio
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, case, delete, func, or_, select, update
+from sqlalchemy import Delete, Update, and_, case, delete, func, or_, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.email import Mailer
@@ -88,6 +96,10 @@ KEEP_HELP_FIX = timedelta(days=1)
 # A hostel board post, counted from when it ended or was withdrawn, whichever came first; its
 # hostels and seen rows go with it (the privacy page states it).
 KEEP_BOARD_POSTS = timedelta(days=180)
+# Sweep steps (_step) whose failure keeps /health from counting the sweep as a good one: the
+# late alert and the escalation are what the sweep is for. Any other failed step is reported
+# on the Errors page and in the digest only.
+SAFETY_STEPS = frozenset({"late alerts", "escalations", "escalation follow-ups"})
 
 
 @dataclass(frozen=True)
@@ -119,6 +131,8 @@ class SweepResult:
     error_digest_queued: bool = False
     deleted_board_posts: int = 0
     deleted_request_keys: int = 0  # Idempotency-Key answers a day old (services/idempotency.py)
+    # Steps that failed and were undone alone (_step); each is tried again next sweep.
+    failed_steps: tuple[str, ...] = ()
 
 
 class SweepHealth:
@@ -145,6 +159,30 @@ class SweepHealth:
 
     def status(self) -> str:
         return "stale" if self._clock() - self._last_ok > self._stale_after else "ok"
+
+
+async def _step[T](
+    sessionmaker: async_sessionmaker[AsyncSession],
+    session: AsyncSession,
+    name: str,
+    work: Callable[[], Awaitable[T]],
+    default: T,
+    failed: list[str],
+) -> T:
+    """One sweep step in a savepoint of its own: a failure is logged, reported and undone
+    alone, and the step is tried again next sweep. Returns `default` then, and adds `name` to
+    `failed`. A lost connection (or a savepoint that couldn't be undone) is not one step's
+    failure: it is raised, and the sweep fails as a whole."""
+    try:
+        async with session.begin_nested():
+            return await work()
+    except Exception as e:
+        if not session.is_active or (isinstance(e, DBAPIError) and e.connection_invalidated):
+            raise
+        logger.exception("sweep step %s failed", name)
+        await error_reports.record_server(sessionmaker, e, f"sweep: {name}")
+        failed.append(name)
+        return default
 
 
 async def _error_upkeep(
@@ -207,14 +245,29 @@ async def sweep(
     push: PushSender | None = None,
     mailer: Mailer | None = None,
     web_url: str = "",
-    pepper: str | None = None,  # the code pepper: safe-return watch links (none without it)
+    # The code pepper: safe-return watch links. Without it the contacts' queued emails wait.
+    pepper: str | None = None,
     *,
     digest_to: str | None = None,  # ERROR_DIGEST_EMAIL: the daily error digest (none without)
     leave_grace: timedelta = TAB_LEAVE_GRACE,
     notices: outbox.NoticeBudget | None = None,  # the app's daily cap on notice email
 ) -> SweepResult:
     now = datetime.now(UTC)
+    failed: list[str] = []
     async with sessionmaker() as session:
+
+        async def step[T](name: str, work: Callable[[], Awaitable[T]], default: T) -> T:
+            return await _step(sessionmaker, session, name, work, default, failed)
+
+        async def deleted(name: str, statement: Delete | Update) -> int:
+            """Runs one housekeeping statement as a step; how many rows it touched."""
+
+            async def run() -> int:
+                return (await session.execute(statement)).rowcount
+
+            return await step(name, run, 0)
+
+        # Stage 1, data minimisation: ended shares and their locations, committed on their own.
         expired = list(
             (
                 await session.execute(
@@ -273,52 +326,95 @@ async def sweep(
             await session.execute(delete(Location).where(Location.session_id.in_(ended)))
             # An expired safe-return share: its contact gets nothing more, so forget them.
             await safe_return.forget_address(session, ended)
-            # Shares that ended on their own while the sharer is still out: their followers
-            # are told "sharing timed out" (queued here, sent after the commit).
-            out = await session.execute(
-                select(ShareSession.id, User)
-                .join(User, User.id == ShareSession.sharer_id)
-                .join(
-                    Outing,
-                    and_(Outing.student_id == ShareSession.sharer_id, Outing.returned_at.is_(None)),
+
+            async def timed_out_notices() -> None:
+                # Shares that ended on their own while the sharer is still out: their
+                # followers are told "sharing timed out" (queued here, sent after the commit).
+                out = await session.execute(
+                    select(ShareSession.id, User)
+                    .join(User, User.id == ShareSession.sharer_id)
+                    .join(
+                        Outing,
+                        and_(
+                            Outing.student_id == ShareSession.sharer_id,
+                            Outing.returned_at.is_(None),
+                        ),
+                    )
+                    .where(ShareSession.id.in_(expired + closed_tabs))
                 )
-                .where(ShareSession.id.in_(expired + closed_tabs))
-            )
-            for share_id, sharer in out.all():
-                await followers.timed_out(session, sharer, share_id, now, web_url)
-        codes = await session.execute(
-            delete(ShareCode).where(ShareCode.expires_at < now - KEEP_SPENT_CODES)
+                for share_id, sharer in out.all():
+                    await followers.timed_out(session, sharer, share_id, now, web_url)
+
+            # A notice that can't be queued never keeps a share live or its location stored.
+            await step("timed-out notices", timed_out_notices, None)
+        await session.commit()  # stage 1: nothing below can undo an expiry
+        closed_tabs += left_tabs  # one count of closed tabs, however they ended
+        # Now, not at the end: a later failure must not leave viewers of an ended share
+        # untold (the next sweep only tells of the shares it ends itself). After the commit:
+        # subscribers see committed state. Together, so stalled viewers cost the alerts
+        # below one delivery timeout in all (api/ws.py), not one per share.
+        await asyncio.gather(*(hub.publish(AccessChanged(s)) for s in expired + closed_tabs))
+
+        # Stage 2. Alerts go into the outbox with the change that causes them and are sent
+        # after the commit, so a failed send or a crash can't lose one (services/outbox.py).
+        # The safe-return contacts of late students are queued with them (the row holds no
+        # link or address). Each family marks and queues in one savepoint: together or not.
+        late = await step("late alerts", lambda: alerts.late_alerts(session, now, web_url), 0)
+
+        async def escalate() -> list[tuple[uuid.UUID, uuid.UUID | None]]:
+            opened = await escalations.open_escalations(session, now)
+            await alerts.escalation_opened(session, opened, web_url)
+            return opened
+
+        opened = await step("escalations", escalate, [])
+        loaded: list[alerts.Timings] = []
+
+        async def timings() -> alerts.Timings:
+            """Read once, by the first step that gets that far."""
+            if not loaded:
+                loaded.append(await alerts.timings(session))
+            return loaded[0]
+
+        async def follow_up() -> int:
+            return await alerts.escalation_follow_ups(session, now, await timings(), web_url)
+
+        async def remind() -> int:
+            return await alerts.request_reminders(session, now, await timings(), web_url)
+
+        async def leave_upkeep() -> int:
+            return await _leave_upkeep(sessionmaker, session, now, await timings(), web_url)
+
+        followed_up = await step("escalation follow-ups", follow_up, 0)
+        reminded = await step("request reminders", remind, 0)
+        leave = await step("home leave", leave_upkeep, 0)
+        await session.commit()  # stage 2: housekeeping below can't undo an alert
+
+        # Stage 3, housekeeping: each delete alone, so one slow table can't block the others.
+        codes = await deleted(
+            "spent codes", delete(ShareCode).where(ShareCode.expires_at < now - KEEP_SPENT_CODES)
         )
-        tokens = await session.execute(
-            delete(RefreshToken).where(RefreshToken.expires_at < now - KEEP_DEAD_REFRESH_TOKENS)
+        tokens = await deleted(
+            "dead refresh tokens",
+            delete(RefreshToken).where(RefreshToken.expires_at < now - KEEP_DEAD_REFRESH_TOKENS),
         )
-        hits = await delete_old_hits(session, now)
-        pending = await verification.delete_expired(session, now)  # unverified sign-ups
-        await account_links.delete_expired(session, now)  # unused set-password links
-        await gates.delete_expired_pairings(session, now)  # unused tablet pairing codes
-        # Alerts go into the outbox in this transaction and are sent after the commit, so a
-        # failed send or a crash can't lose one (services/outbox.py).
-        late = await alerts.late_alerts(session, now, web_url)
-        # The contacts following these students (safe return), told at the same moment. Not
-        # queued: the email carries the watch link, which is never stored.
-        contacts_told = (
-            await safe_return.overdue_emails(session, now, web_url, pepper)
-            if late and pepper is not None
-            else []
+        hits = await step("rate limit hits", lambda: delete_old_hits(session, now), 0)
+        # Unverified sign-ups, unused set-password links, unused tablet pairing codes.
+        pending = await step(
+            "pending sign-ups", lambda: verification.delete_expired(session, now), 0
         )
-        opened = await escalations.open_escalations(session, now)
-        await alerts.escalation_opened(session, opened, web_url)
-        timings = await alerts.timings(session)
-        followed_up = await alerts.escalation_follow_ups(session, now, timings, web_url)
-        reminded = await alerts.request_reminders(session, now, timings, web_url)
-        leave = await _leave_upkeep(sessionmaker, session, now, timings, web_url)
+        await step("account links", lambda: account_links.delete_expired(session, now), None)
+        await step("kiosk pairings", lambda: gates.delete_expired_pairings(session, now), None)
         # One retention period (Admin > Settings) for the campus records: gate scans, who
         # viewed a share, outing requests, home leaves, and handled late escalations. Open
         # escalations stay until an admin resolves them: deleting one would hide a late student.
-        retention = await session.scalar(select(CampusSettings.scan_retention_days))
+        retention = await step(
+            "retention setting",
+            lambda: session.scalar(select(CampusSettings.scan_retention_days)),
+            None,
+        )
         cutoff = now - timedelta(days=retention or DEFAULT_SCAN_RETENTION_DAYS)
-        scans = await session.execute(delete(GateScan).where(GateScan.scanned_at < cutoff))
-        views = await session.execute(delete(AccessLog).where(AccessLog.viewed_at < cutoff))
+        scans = await deleted("gate scans", delete(GateScan).where(GateScan.scanned_at < cutoff))
+        views = await deleted("access log", delete(AccessLog).where(AccessLog.viewed_at < cutoff))
         # A request behind an open escalation keeps the contacts the student gave for that
         # outing, which the admin following up needs.
         escalated = (
@@ -326,72 +422,78 @@ async def sweep(
             .join(Escalation, Escalation.outing_id == Outing.id)
             .where(Outing.request_id == OutingRequest.id, Escalation.resolved_at.is_(None))
         )
-        old_requests = await session.execute(
+        old_requests = await deleted(
+            "outing requests",
             delete(OutingRequest).where(
                 OutingRequest.day < cutoff.astimezone(IST).date(), ~escalated.exists()
-            )
+            ),
         )
-        handled = await session.execute(
+        handled = await deleted(
+            "handled escalations",
             delete(Escalation).where(
                 Escalation.resolved_at.is_not(None), Escalation.created_at < cutoff
-            )
+            ),
         )
         # A deleted account's outings (with their escalations and corrections, and freeing
         # the request each used) stay with the hostel's record for the same period, counted
         # from the deletion rather than from the trip: the office keeps a full period to
         # answer for any recent outing whenever the account was deleted, and a deletion never
         # shortens what it already had. (A live account's outings aren't purged at all.)
-        detached = await session.execute(
-            delete(Outing).where(Outing.student_id.is_(None), Outing.detached_at < cutoff)
+        detached = await deleted(
+            "detached outings",
+            delete(Outing).where(Outing.student_id.is_(None), Outing.detached_at < cutoff),
         )
         # Home leave: one no outing used (declined, cancelled, expired) goes the same period
         # after it closed; one an outing used lives as long as its outing, so a deleted
         # account's goes right after its outing above (a live account's stays).
         used = select(Outing.id).where(Outing.home_leave_id == HomeLeave.id).exists()
-        old_leaves = await session.execute(
+        old_leaves = await deleted(
+            "home leaves",
             delete(HomeLeave).where(
                 ~used, or_(HomeLeave.closed_at < cutoff, HomeLeave.student_id.is_(None))
-            )
+            ),
         )
-        audit = await session.execute(
-            delete(AdminAudit).where(AdminAudit.at < now - KEEP_ADMIN_AUDIT)
+        audit = await deleted(
+            "admin audit", delete(AdminAudit).where(AdminAudit.at < now - KEEP_ADMIN_AUDIT)
         )
-        stale_devices = await session.execute(
-            delete(PushToken).where(PushToken.last_seen_at < now - KEEP_UNSEEN_PUSH_TOKENS)
+        stale_devices = await deleted(
+            "unseen push tokens",
+            delete(PushToken).where(PushToken.last_seen_at < now - KEEP_UNSEEN_PUSH_TOKENS),
         )
         # Help requests: the one location fix is kept a day, the request itself like a
         # handled escalation (open ones stay until someone handles them).
-        await session.execute(
+        await deleted(
+            "help fixes",
             update(HelpRequest)
             .where(HelpRequest.created_at < now - KEEP_HELP_FIX, HelpRequest.lat.is_not(None))
-            .values(lat=None, lng=None, accuracy_m=None)
+            .values(lat=None, lng=None, accuracy_m=None),
         )
-        old_help = await session.execute(
+        old_help = await deleted(
+            "help requests",
             delete(HelpRequest).where(
                 HelpRequest.handled_at.is_not(None), HelpRequest.created_at < cutoff
-            )
+            ),
         )
         # least() skips a NULL withdrawn_at: then it is when the post ended.
-        old_board = await session.execute(
+        old_board = await deleted(
+            "board posts",
             delete(BoardPost).where(
                 func.least(BoardPost.expires_at, BoardPost.withdrawn_at) < now - KEEP_BOARD_POSTS
-            )
+            ),
         )
-        old_keys = await session.execute(
-            delete(IdempotentRequest).where(IdempotentRequest.created_at < now - idempotency.KEEP)
+        old_keys = await deleted(
+            "idempotency keys",
+            delete(IdempotentRequest).where(IdempotentRequest.created_at < now - idempotency.KEEP),
         )
-        old_alerts = await outbox.delete_old(session)
+        old_alerts = await step("sent alerts", lambda: outbox.delete_old(session), 0)
         old_errors, digest = await _error_upkeep(sessionmaker, session, now, digest_to, web_url)
         await session.commit()
 
-    closed_tabs += left_tabs  # one count of closed tabs, however they ended
-    for session_id in expired + closed_tabs:  # after commit: subscribers see committed state
-        await hub.publish(AccessChanged(session_id))
-    if mailer is not None:
-        for email in contacts_told:
-            await safe_return.send(mailer, email)
+    contact_mail = safe_return.ContactMail(web_url, pepper) if pepper is not None else None
     try:  # this sweep's alerts, and earlier ones waiting for a retry
-        delivered = await outbox.deliver(sessionmaker, push, mailer, notices=notices)
+        delivered = await outbox.deliver(
+            sessionmaker, push, mailer, notices=notices, contact_mail=contact_mail
+        )
     except Exception as e:
         logger.exception("alert delivery failed")  # the rows stay for the next sweep
         await error_reports.record_server(sessionmaker, e, "sweep: alert delivery")
@@ -406,8 +508,8 @@ async def sweep(
     return SweepResult(
         expired,
         closed_tabs,
-        codes.rowcount,
-        tokens.rowcount,
+        codes,
+        tokens,
         hits,
         pending,
         overdue_notified=late,
@@ -417,20 +519,21 @@ async def sweep(
         leave_swept=leave,
         alerts=delivered,
         deleted_alerts=old_alerts,
-        deleted_help=old_help.rowcount,
+        deleted_help=old_help,
         deleted_error_reports=old_errors,
         error_digest_queued=digest is not None,
-        deleted_scans=scans.rowcount,
-        deleted_views=views.rowcount,
-        deleted_requests=old_requests.rowcount,
-        deleted_escalations=handled.rowcount,
-        deleted_detached_outings=detached.rowcount,
-        deleted_leaves=old_leaves.rowcount,
-        deleted_audit=audit.rowcount,
-        deleted_push_tokens=stale_devices.rowcount,
+        deleted_scans=scans,
+        deleted_views=views,
+        deleted_requests=old_requests,
+        deleted_escalations=handled,
+        deleted_detached_outings=detached,
+        deleted_leaves=old_leaves,
+        deleted_audit=audit,
+        deleted_push_tokens=stale_devices,
         push_receipts=receipts,
-        deleted_board_posts=old_board.rowcount,
-        deleted_request_keys=old_keys.rowcount,
+        deleted_board_posts=old_board,
+        deleted_request_keys=old_keys,
+        failed_steps=tuple(failed),
     )
 
 
@@ -463,7 +566,9 @@ async def run_forever(
                 leave_grace=leave_grace,
                 notices=notices,
             )
-            if health is not None:
+            # A sweep whose alert steps failed is not a healthy one, even though the rest of
+            # it went through: /health must still go stale, so the owner is told.
+            if health is not None and not SAFETY_STEPS.intersection(result.failed_steps):
                 health.mark_ok()
             if result.expired_sessions or result.closed_tabs:
                 logger.info(

@@ -17,7 +17,17 @@ Emails (plain text, see app/email_templates.py), at most three per outing and ea
 the link at check-out, a note if the student is 30 min late (when the student's own late alert
 fires), and "back safely" on return. Overdue and back emails go only while the share is still
 live and the contact's own viewer row is still granted, so stopping the share or revoking the
-contact also stops the emails. The contact's address (outings.safe_return_email) is forgotten
+contact also stops the emails.
+
+The link and the overdue email go through the alert outbox (services/outbox.py): a row is
+written with its cause (the check-out, the late mark), sent after the commit, and tried again
+for about an hour if the mail provider fails. The row holds the outing's id only. The email,
+with its link and the contact's address, is built from the outing at each try (ContactMail),
+so neither is stored anywhere new, and a contact who stopped following meanwhile gets nothing.
+"Back" is tried once, from memory: the address is forgotten in the return's own transaction,
+so nothing is left to try again with.
+
+The contact's address (outings.safe_return_email) is forgotten
 as soon as the contact stops following: on return, stop, expiry, revocation, or when the
 student changes their emergency email while out. Check-outs with safe return are limited per
 student and per contact address (a student could otherwise use it to send mail to anyone);
@@ -41,7 +51,7 @@ from datetime import UTC, datetime, timedelta
 
 import anyio
 from sqlalchemy import delete, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.email import Email, Mailer
 from app.email_templates import (
@@ -50,8 +60,10 @@ from app.email_templates import (
     safe_return_start_email,
 )
 from app.models import (
+    AlertOutbox,
     EndsWhen,
     Location,
+    OutboxMode,
     Outing,
     SessionStatus,
     ShareSession,
@@ -62,6 +74,7 @@ from app.models import (
 )
 from app.security.codes import hash_guest_token
 from app.security.rate_limit import Limit, RateLimited, RateLimiter
+from app.services import outbox
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +87,9 @@ PER_CONTACT = Limit(max_hits=5, window_seconds=24 * 3600)
 RETURNED = "returned"  # the share's ended_reason when the student is back
 # The code pepper also signs gate codes and hashes share codes: watch tokens get their own key.
 WATCH_KEY_LABEL = b"lumiback/watch-token/v1"
+# The outbox kinds of the two emails that carry the link, named like their templates.
+START = "safe_return_start"
+OVERDUE = "safe_return_overdue"
 
 
 def watch_token(session_id: uuid.UUID, pepper: str) -> str:
@@ -241,16 +257,97 @@ async def start(
     return share
 
 
-def start_email(outing: Outing, student: User, web_url: str, pepper: str) -> Email | None:
-    if outing.safe_return_session_id is None or outing.safe_return_email is None:
-        return None
-    return safe_return_start_email(
-        to=outing.safe_return_email,
-        contact_name=_contact_name(student, outing.safe_return_email),
-        student=student.name,
-        due_at=outing.expected_return_at,
-        link=watch_link(web_url, outing.safe_return_session_id, pepper),
+def _key(kind: str, outing_id: uuid.UUID, due: datetime | None = None) -> str:
+    if kind == START:
+        return f"safe_return:start:{outing_id}"
+    assert kind == OVERDUE and due is not None
+    # Once per due time, like the student's own late alert (services/alerts.late_alerts): a
+    # home leave whose end day the office moved can be late, and tell the contact, again.
+    return f"safe_return:overdue:{outing_id}:{int(due.timestamp())}"
+
+
+async def queue(
+    session: AsyncSession, kind: str, outing_id: uuid.UUID, *, due: datetime | None = None
+) -> int | None:
+    """Queues the link (START) or the overdue email (OVERDUE, with the due time it is late
+    for) in the caller's transaction, so it exists exactly when its cause does. Only the
+    outing's id is stored. Returns the outbox id, or None if it was already queued."""
+    return await outbox.enqueue(
+        session,
+        key=_key(kind, outing_id, due),
+        kind=kind,
+        mode=OutboxMode.EMAIL,
+        contact={"outing_id": str(outing_id)},
     )
+
+
+async def queued_start(session: AsyncSession, outing_id: uuid.UUID) -> int | None:
+    """The outbox id of an outing's link email (None: safe return didn't start)."""
+    return await session.scalar(
+        select(AlertOutbox.id).where(AlertOutbox.key == _key(START, outing_id))
+    )
+
+
+@dataclass(frozen=True)
+class ContactMail:
+    """Builds a queued email when it is sent (outbox.ContactMail). Everything is read again
+    then: the address (forgotten once the contact stops following), the share, the contact's
+    viewer row and the outing. The link is derived, never read from anywhere. None when the
+    contact may no longer have the email: the student is back, the share stopped or expired,
+    the contact was revoked or changed, the account is gone, or the outing is no longer late."""
+
+    web_url: str
+    pepper: str
+
+    async def __call__(
+        self, sessionmaker: async_sessionmaker[AsyncSession], kind: str, spec: dict[str, str]
+    ) -> Email | None:
+        if kind not in (START, OVERDUE):
+            return None
+        async with sessionmaker() as session:
+            outing = await session.get(Outing, uuid.UUID(spec["outing_id"]))
+            if (
+                outing is None
+                or outing.student_id is None
+                or outing.returned_at is not None
+                or outing.safe_return_session_id is None
+                or not outing.safe_return_email
+            ):
+                return None
+            share_id = outing.safe_return_session_id
+            to = outing.safe_return_email
+            now = datetime.now(UTC)
+            # Not late any more: the due time moved (running late, or the office moved a home
+            # leave's end day, which also clears the mark so a later alert tells them again).
+            if kind == OVERDUE and (
+                outing.overdue_notified_at is None or outing.expected_return_at > now
+            ):
+                return None
+            share = await session.get(ShareSession, share_id)
+            if share is None or share.status != SessionStatus.ACTIVE or share.ends_at <= now:
+                return None
+            if not await _still_following(session, share_id, self.pepper):
+                return None
+            student = await session.get(User, outing.student_id)
+            if student is None:
+                return None
+            link = watch_link(self.web_url, share_id, self.pepper)
+            if kind == START:
+                return safe_return_start_email(
+                    to=to,
+                    contact_name=_contact_name(student, to),
+                    student=student.name,
+                    due_at=outing.expected_return_at,
+                    link=link,
+                )
+            return safe_return_overdue_email(
+                to=to,
+                contact_name=_contact_name(student, to),
+                student=student.name,
+                due_at=outing.expected_return_at,
+                phone=student.phone,
+                link=link,
+            )
 
 
 @dataclass(frozen=True)
@@ -296,50 +393,12 @@ async def finish(session: AsyncSession, outing: Outing, pepper: str) -> Back | N
     return Back(share_id, email)
 
 
-async def overdue_emails(
-    session: AsyncSession, alerted_at: datetime, web_url: str, pepper: str
-) -> list[Email]:
-    """For outings whose late alert was marked at `alerted_at` (this sweep): one email to each
-    contact still following. The alert is marked once per outing, so this is sent once."""
-    rows = await session.execute(
-        select(Outing, User, ShareViewer.guest_token_hash)
-        .join(User, User.id == Outing.student_id)
-        .join(ShareSession, ShareSession.id == Outing.safe_return_session_id)
-        # Granted guests of the share; the contact's row is picked out by its token hash below.
-        .join(ShareViewer, ShareViewer.session_id == ShareSession.id)
-        .where(
-            Outing.overdue_notified_at == alerted_at,
-            Outing.returned_at.is_(None),
-            Outing.safe_return_email.is_not(None),
-            ShareSession.status == SessionStatus.ACTIVE,
-            ShareSession.ends_at > alerted_at,
-            ShareViewer.status == ViewerStatus.GRANTED,
-            ShareViewer.guest_token_hash.is_not(None),
-        )
-    )
-    return [
-        safe_return_overdue_email(
-            to=outing.safe_return_email,
-            contact_name=_contact_name(student, outing.safe_return_email),
-            student=student.name,
-            due_at=outing.expected_return_at,
-            phone=student.phone,
-            link=watch_link(web_url, outing.safe_return_session_id, pepper),
-        )
-        for outing, student, token_hash in rows.all()
-        if outing.safe_return_email
-        and outing.safe_return_session_id
-        and hmac.compare_digest(
-            token_hash, contact_token_hash(outing.safe_return_session_id, pepper)
-        )
-    ]
-
-
 async def send(mailer: Mailer, email: Email | None) -> None:
-    """Best effort, after the response: a failed email never undoes a check-out or return."""
+    """The "back" email: one try, after the response. A failed email never undoes a return."""
     if email is None:
         return
     try:
         await mailer.send(email)
-    except Exception:
-        logger.exception("safe return email failed")
+    except Exception as e:
+        # The type only: the error's text (or its traceback) can quote the contact's address.
+        logger.error("safe return email failed (%s)", type(e).__name__)

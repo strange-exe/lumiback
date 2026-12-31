@@ -36,6 +36,10 @@ caused (help, a notice), straight away as a background task:
   answer was lost (timeout) may arrive twice, which beats a lost safety alert.
 - Logs name the alert's id, kind and the error's type only: never an address, and never a
   provider's answer (which can quote the address).
+- Built when sent: a safe-return contact's email (services/safe_return.py) carries a watch
+  link, a bearer secret, so the row holds only the outing's id (`payload["contact"]`), never
+  the email, the link or the contact's address. The sender's `contact_mail` builds it from
+  the outing at each try, and gives the row up once the contact may no longer have it.
 
 Times are the database's clock (now()), the one the rows are written with.
 """
@@ -45,9 +49,9 @@ import logging
 import time
 import uuid
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 
 import anyio
 from sqlalchemy import ColumnElement, and_, case, delete, exists, func, or_, select, update
@@ -94,6 +98,15 @@ def backoff(attempts: int) -> timedelta:
     return min(FIRST_RETRY * 2 ** max(attempts - 1, 0), MAX_RETRY)
 
 
+class ContactMail(Protocol):
+    """Builds a safe-return contact's email when it is sent (services/safe_return.py), from
+    the row's kind and its `payload["contact"]`. None: the contact may no longer have it."""
+
+    async def __call__(
+        self, sessionmaker: async_sessionmaker[AsyncSession], kind: str, spec: dict[str, str]
+    ) -> Email | None: ...
+
+
 async def enqueue(
     session: AsyncSession,
     *,
@@ -107,6 +120,7 @@ async def enqueue(
     hostels: Iterable[uuid.UUID | None] | None = None,
     follows: uuid.UUID | None = None,
     viewer_of: uuid.UUID | None = None,
+    contact: dict[str, str] | None = None,
 ) -> int | None:
     """Adds an alert to the caller's transaction (sent once that commits). Returns its id, or
     None if an alert with this key was already queued. `staff_only`: the office's alert, sent
@@ -116,8 +130,14 @@ async def enqueue(
     with no hostel has every-hostel staff only). Left out, the hostel isn't checked.
     `follows`: a follower's alert, sent only while the recipient still follows this student's
     live share. `viewer_of`: about that share (a share that just ended), sent only while the
-    recipient is still a granted viewer of it."""
+    recipient is still a granted viewer of it. `contact` (email only, no account, instead of
+    `email`): what a ContactMail builds the email from when it is sent; ids only, never an
+    address or a link."""
     payload: dict[str, Any] = {}
+    if contact is not None:
+        if mode is not OutboxMode.EMAIL or user_id is not None or email is not None:
+            raise ValueError("a contact email is email only, built when sent, with no account")
+        payload["contact"] = dict(contact)
     if push is not None:
         payload["push"] = asdict(push)
     if email is not None:
@@ -139,7 +159,7 @@ async def enqueue(
         payload["viewer_of"] = str(viewer_of)
     if mode is not OutboxMode.EMAIL and (user_id is None or push is None):
         raise ValueError("a push alert needs a user and a message")
-    if mode is not OutboxMode.PUSH and email is None:
+    if mode is not OutboxMode.PUSH and email is None and contact is None:
         raise ValueError("an email alert needs an email")
     if (staff_only or follows is not None or viewer_of is not None) and user_id is None:
         raise ValueError("a recipient check needs the recipient")
@@ -382,9 +402,23 @@ async def _send(
     row: _Claimed,
     run: _Pass,
     notices: NoticeBudget | None = None,
+    contact_mail: ContactMail | None = None,
 ) -> None:
     """Delivers one alert; raises _Retry (or any error) when it should be tried again, _GiveUp
     when it must not be sent at all, and _OverBudget when a notice email is past `notices`."""
+    if (spec := row.payload.get("contact")) is not None:  # safety mail: never counted
+        if contact_mail is None:
+            # A sender without the builder (no code pepper) leaves it for one that has it.
+            raise _Retry("no contact mail builder")
+        built = await contact_mail(sessionmaker, row.kind, spec)
+        if built is None:
+            raise _GiveUp
+        # The email is built again at each try and can differ (the student edited their name
+        # or phone): then it is a new message, as Resend refuses a key it saw with another
+        # payload.
+        digest = hashlib.sha256(f"{built.to}\n{built.subject}\n{built.body}".encode()).hexdigest()
+        await mailer.send(replace(built, idempotency_key=f"{row.key}:{digest[:12]}"))
+        return
     to = await _recipient(sessionmaker, row)
     if row.mode is OutboxMode.EMAIL:  # safety mail: never counted
         await mailer.send(_email(row, to.email))
@@ -492,11 +526,14 @@ async def deliver(
     budget: float = BUDGET_SECONDS,
     *,
     notices: NoticeBudget | None = None,
+    contact_mail: ContactMail | None = None,
 ) -> Delivery:
     """Sends due alerts (only `ids`, when given), one claimed row at a time, until none is
     due or the time budget is spent. Safe to run from several places at once. Without a
     sender or a mailer (some tests), nothing is sent: the rows wait. Notice emails count
-    against `notices` (the app's app.state.notice_budget); without it, they are not capped."""
+    against `notices` (the app's app.state.notice_budget); without it, they are not capped.
+    `contact_mail` builds the safe-return contact's emails; without it, those rows are tried
+    again later."""
     if sender is None or mailer is None or ids == []:
         return Delivery()
     counts = {"sent": 0, "retry": 0, "failed": 0, "dropped": 0}
@@ -509,7 +546,7 @@ async def deliver(
         given_up = False
         reason = NO_LONGER_ELIGIBLE
         try:
-            await _send(sessionmaker, sender, mailer, row, run, notices)
+            await _send(sessionmaker, sender, mailer, row, run, notices, contact_mail)
         except _GiveUp:
             given_up = True
         except _OverBudget:

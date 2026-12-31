@@ -13,18 +13,31 @@ Authorization is re-checked against the database for EVERY event before anything
 so a revoked, expired, or stopped viewer never receives another location; nor does a device
 signed out, or an account turned off, since connecting ("reauth_required", then 4401). Close codes:
 4400 protocol error, 4401 not authenticated / token expired, 4403 access ended, 4404 unknown.
+
+A viewer who can't be written to within DELIVER_TIMEOUT (a stalled connection) is dropped and
+closed with 1013 (try again later), so whoever published the event (the sharer's location
+update, the sweep) never waits longer than that for one slow viewer. They can connect again.
+
+Limits. This path is outside the request body limit and the rate limiter, so it carries its own:
+the server refuses an incoming message over its --ws-max-size before reading it (render.yaml;
+MAX_MESSAGE_BYTES is the check on what did arrive), a guest token must belong to a viewer
+before the socket is kept, open sockets are capped in total and per credential (1013 past
+either), and a connection sending more than MAX_MESSAGES in MESSAGE_WINDOW is closed (4400).
 """
 
 import asyncio
 import json
 import logging
+import time
 import uuid
+from collections import Counter, deque
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from sqlalchemy import exists, select
 from starlette.websockets import WebSocketState
 
-from app.models import AccessChannel, SessionStatus, User
+from app.models import AccessChannel, SessionStatus, ShareViewer, User
 from app.realtime import Event, Hub, LocationUpdated
 from app.security.codes import hash_guest_token
 from app.security.tokens import InvalidToken, decode_access_token
@@ -38,11 +51,67 @@ logger = logging.getLogger(__name__)
 AUTH_TIMEOUT = 5.0
 MAX_SUBSCRIPTIONS = 10
 MAX_MESSAGE_BYTES = 4096
+# One event's check and send to one viewer; past it the viewer is dropped (see _drop).
+DELIVER_TIMEOUT = 5.0
 
 CLOSE_PROTOCOL = 4400
 CLOSE_UNAUTHENTICATED = 4401
 CLOSE_ACCESS_ENDED = 4403
 CLOSE_NOT_FOUND = 4404
+CLOSE_TRY_AGAIN = 1013  # RFC 6455's "try again later": too slow or over a cap, not refused
+
+# Open sockets, counted in this process (the service runs one instance, render.yaml). Starting
+# points, not measured: every refusal is logged (at most once a minute), so a cap that real
+# use reaches shows up there.
+MAX_CONNECTIONS = 300
+# One account or guest link. The website holds one socket per open watch page under the
+# viewer's own credential, so this is also how many watch tabs one viewer can keep open.
+MAX_CONNECTIONS_PER_PRINCIPAL = 5
+# A real client sends its auth and a few subscribes. Counted per connection, in memory: the
+# database limiter would add a write per message.
+MAX_MESSAGES = 30
+MESSAGE_WINDOW = 60.0  # seconds
+REFUSAL_LOG_EVERY = 60.0  # seconds
+
+
+class Sockets:
+    """The open sockets, for the two caps. One per app (app.state.sockets)."""
+
+    def __init__(self) -> None:
+        self.total = 0
+        self._by_principal: Counter[uuid.UUID | bytes] = Counter()
+        self._logged_at: dict[str, float] = {}
+
+    def open(self) -> bool:
+        """Counts a new socket; False past the cap on all sockets (nothing was counted)."""
+        if self.total >= MAX_CONNECTIONS:
+            self._refused("all sockets", MAX_CONNECTIONS)
+            return False
+        self.total += 1
+        return True
+
+    def close(self) -> None:
+        self.total -= 1
+
+    def claim(self, key: uuid.UUID | bytes) -> bool:
+        """Counts a socket for its credential; False past the cap for one credential."""
+        if self._by_principal[key] >= MAX_CONNECTIONS_PER_PRINCIPAL:
+            self._refused("one credential", MAX_CONNECTIONS_PER_PRINCIPAL)
+            return False
+        self._by_principal[key] += 1
+        return True
+
+    def release(self, key: uuid.UUID | bytes) -> None:
+        self._by_principal[key] -= 1
+        if self._by_principal[key] <= 0:
+            del self._by_principal[key]
+
+    def _refused(self, what: str, cap: int) -> None:
+        # Never per refusal: a flood would otherwise write a log line for every attempt.
+        now = time.monotonic()
+        if now - self._logged_at.get(what, float("-inf")) >= REFUSAL_LOG_EVERY:
+            self._logged_at[what] = now
+            logger.warning("refused a live socket: the cap for %s (%d) is reached", what, cap)
 
 
 def _ended_reason(access: Access) -> str:
@@ -74,8 +143,19 @@ class Connection:
         self.pending: set[uuid.UUID] = set()
         self._send_lock = asyncio.Lock()
         self.closed = False
+        self._closing: set[asyncio.Task[None]] = set()  # held so a close in progress isn't lost
+        self._recent: deque[float] = deque()  # when this client's latest messages arrived
 
     # ---------- plumbing ----------
+
+    def too_chatty(self) -> bool:
+        """Counts one message from the client; True once it has sent more than MAX_MESSAGES
+        within MESSAGE_WINDOW."""
+        now = time.monotonic()
+        while self._recent and now - self._recent[0] > MESSAGE_WINDOW:
+            self._recent.popleft()
+        self._recent.append(now)
+        return len(self._recent) > MAX_MESSAGES
 
     async def send(self, message: dict) -> None:
         async with self._send_lock:
@@ -90,6 +170,27 @@ class Connection:
         async with self._send_lock:
             if self.ws.application_state == WebSocketState.CONNECTED:
                 await self.ws.close(code=code, reason=reason)
+
+    def _drop(self) -> None:
+        """Cuts off a viewer an event couldn't be delivered to in time. Never waits for the
+        stalled socket: nothing more is sent to it from now (`closed`), it gets no more
+        events, and the close itself runs on its own, bounded by the same timeout."""
+        if self.closed:
+            return
+        self.closed = True
+        self.unsubscribe_all()
+        logger.warning("dropped a live viewer: an event took over %.0f s", DELIVER_TIMEOUT)
+        task = asyncio.create_task(self._close_stalled())
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
+
+    async def _close_stalled(self) -> None:
+        try:
+            async with asyncio.timeout(DELIVER_TIMEOUT):
+                if self.ws.application_state == WebSocketState.CONNECTED:
+                    await self.ws.close(code=CLOSE_TRY_AGAIN, reason="too slow")
+        except Exception as e:  # already gone, or still stalled: the server's ping ends it
+            logger.info("closing a dropped viewer failed (%s)", type(e).__name__)
 
     def token_expired(self) -> bool:
         return self.token_expires_at is not None and datetime.now(UTC) >= self.token_expires_at
@@ -120,6 +221,8 @@ class Connection:
         await self.close(CLOSE_UNAUTHENTICATED, "signed out")
 
     async def _log(self, session_id: uuid.UUID, access: Access) -> None:
+        """The viewer's visit, for the sharer's "Who looked" (one row per visit, not one per
+        subscribe: locations.log_access)."""
         if access.role is Role.VIEWER and access.viewer is not None:
             async with self.app.state.sessionmaker() as db:
                 await loc_svc.log_access(db, session_id, access.viewer.id, AccessChannel.WS)
@@ -163,7 +266,13 @@ class Connection:
 
     def _attach(self, session_id: uuid.UUID) -> None:
         async def on_event(event: Event) -> None:
-            await self.deliver(session_id, event)
+            # Bounded here, where the connection is known: the hub waits for every
+            # subscriber, so one stalled viewer would otherwise hold whoever published.
+            try:
+                async with asyncio.timeout(DELIVER_TIMEOUT):
+                    await self.deliver(session_id, event)
+            except TimeoutError:
+                self._drop()
 
         self.subscriptions[session_id] = on_event
         self.hub.subscribe(session_id, on_event)
@@ -232,7 +341,17 @@ async def _authenticate(websocket: WebSocket, message: dict) -> Connection | Non
             websocket, Principal(user_id=claims.user_id), claims.expires_at, claims.session_id
         )
     if isinstance(guest := message.get("guest_token"), str) and 0 < len(guest) <= 200:
-        return Connection(websocket, Principal(guest_token_hash=hash_guest_token(guest)), None)
+        token_hash = hash_guest_token(guest)
+        # Any string used to be kept as a "guest" until its first subscribe. Only that a viewer
+        # holds this token is checked, whatever their status: a pending guest connects and
+        # waits, and a revoked one still gets "ended" with its reason from subscribe.
+        async with websocket.app.state.sessionmaker() as db:
+            known = await db.scalar(
+                select(exists().where(ShareViewer.guest_token_hash == token_hash))
+            )
+        if not known:
+            return None
+        return Connection(websocket, Principal(guest_token_hash=token_hash), None)
     return None
 
 
@@ -253,11 +372,26 @@ async def live(websocket: WebSocket) -> None:
     if origin is not None and origin.rstrip("/") not in websocket.app.state.settings.cors_origins:
         await websocket.close(code=1008)  # before accept -> handshake rejected
         return
+    sockets: Sockets = websocket.app.state.sockets
+    if not sockets.open():
+        await websocket.close(code=CLOSE_TRY_AGAIN)  # before accept, as above
+        return
+    try:
+        await _serve(websocket, sockets)
+    finally:
+        sockets.close()
+
+
+async def _serve(websocket: WebSocket, sockets: Sockets) -> None:
     await websocket.accept()
 
     try:
         first = await asyncio.wait_for(_receive(websocket), AUTH_TIMEOUT)
-    except (TimeoutError, ValueError, WebSocketDisconnect):
+    except WebSocketDisconnect:
+        # Gone already, or closed by the server for a message over its size limit (1009).
+        # Nothing is left to close: a second close there raises and logs a traceback per try.
+        return
+    except (TimeoutError, ValueError):
         if websocket.application_state == WebSocketState.CONNECTED:
             await websocket.close(code=CLOSE_UNAUTHENTICATED, reason="authenticate first")
         return
@@ -266,9 +400,14 @@ async def live(websocket: WebSocket) -> None:
     if conn is None:
         await websocket.close(code=CLOSE_UNAUTHENTICATED, reason="invalid credentials")
         return
-    await conn.send({"type": "ready"})
+    key = conn.principal.user_id or conn.principal.guest_token_hash
+    assert key is not None  # a principal is exactly one of the two
+    if not sockets.claim(key):
+        await websocket.close(code=CLOSE_TRY_AGAIN, reason="too many connections")
+        return
 
     try:
+        await conn.send({"type": "ready"})
         while not conn.closed:
             try:
                 message = await _receive(websocket)
@@ -276,6 +415,9 @@ async def live(websocket: WebSocket) -> None:
                 session_id = uuid.UUID(str(message.get("session_id")))
             except (ValueError, TypeError):
                 await conn.close(CLOSE_PROTOCOL, "malformed message")
+                break
+            if conn.too_chatty():
+                await conn.close(CLOSE_PROTOCOL, "too many messages")
                 break
             if conn.token_expired():
                 await conn.close(CLOSE_UNAUTHENTICATED, "token expired")
@@ -292,3 +434,4 @@ async def live(websocket: WebSocket) -> None:
     finally:
         conn.unsubscribe_all()
         conn.closed = True
+        sockets.release(key)

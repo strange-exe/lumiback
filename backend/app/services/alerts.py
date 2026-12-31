@@ -57,7 +57,7 @@ from app.models import (
 from app.push import DAY, HOUR, LATE_CHECK, REMINDERS_CHANNEL, SAFETY_CHANNEL, PushMessage
 from app.schemas import OfficeContact
 from app.security.rate_limit import Limit, RateLimited, RateLimiter
-from app.services import escalations, home_leave, outbox, rules
+from app.services import escalations, home_leave, outbox, rules, safe_return
 from app.services import followers as follower_alerts
 from app.services.followers import followers
 from app.services.rules import IST, ist_date
@@ -169,6 +169,11 @@ async def late_alerts(session: AsyncSession, now: datetime, web_url: str) -> int
             continue
         if (trip := trips.get(x.outing_id)) is not None:  # the people they share with, too
             await follower_alerts.late(session, student, trip, now, web_url)
+            if trip.safe_return_session_id is not None and trip.safe_return_email:
+                # Their safe-return contact, at the same moment. Queued with the late mark,
+                # so a failed send is tried again; whether the contact still follows is
+                # checked when it is sent.
+                await safe_return.queue(session, safe_return.OVERDUE, trip.id, due=x.due)
         # The real lateness, in case the sweep ran late (e.g. right after a restart).
         minutes = max(
             int(escalations.ALERT_AFTER.total_seconds() // 60), int((now - x.due) // MINUTE)

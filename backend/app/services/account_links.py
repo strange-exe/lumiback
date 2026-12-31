@@ -113,7 +113,8 @@ async def email_link(
             account_link_email(to=to, name=name, kind=purpose.value, link=url(web_url, token))
         )
     except Exception as e:
-        logger.exception("could not send a set-password link")
+        # The type only: the error's text (or its traceback) can quote the address.
+        logger.error("could not send a set-password link (%s)", type(e).__name__)
         raise EmailNotSent from e
 
 

@@ -832,6 +832,16 @@ def test_a_right_code_for_an_address_taken_meanwhile_fails_cleanly(client, db):
     assert db.execute(text("SELECT name FROM users")).scalars().all() == ["Someone"]
 
 
+def test_a_failed_code_email_logs_no_address_or_provider_answer(client, monkeypatch, caplog):
+    async def refuse(email):
+        raise RuntimeError(f"Resend answered 422: {email.to} is not allowed")
+
+    monkeypatch.setattr(client.app.state.mailer, "send", refuse)
+    assert _register(client).status_code == 503
+    assert "could not send verification email (RuntimeError)" in caplog.text
+    assert EMAIL not in caplog.text and "Resend answered" not in caplog.text
+
+
 def test_verified_at_is_set_when_the_account_is_created(client, db):
     register(client, EMAIL)
     verified_at = db.execute(text("SELECT email_verified_at FROM users")).scalar_one()

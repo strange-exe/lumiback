@@ -15,6 +15,7 @@ import anyio
 import pytest
 from sqlalchemy import text
 
+from app.email import Email, MemoryMailer
 from app.jobs.expiry import sweep
 from app.models import SessionStatus
 from app.push import MemoryPushSender
@@ -297,6 +298,198 @@ def test_overdue_without_safe_return_emails_no_contact(client, db, riya):
     go_out(client, riya)
     late_by(db, 31)
     assert run_sweep(client).overdue_notified == 1
+    assert to_contact(client) == []
+
+
+# ---------- a failed send is tried again (the alert outbox) ----------
+
+
+class Flaky(MemoryMailer):
+    """Records emails; the first `failures` sends to the contact fail, as a provider would."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__()
+        self.failures = failures
+
+    async def send(self, email: Email) -> None:
+        if email.to == CONTACT and self.failures:
+            self.failures -= 1
+            raise RuntimeError(f"Resend answered 422: {email.to} is not allowed")
+        await super().send(email)
+
+
+def flaky(client, failures: int) -> Flaky:
+    client.app.state.mailer = Flaky(failures)
+    return client.app.state.mailer
+
+
+def retry_now(db) -> None:
+    """Moves waiting alerts past their backoff, as time would."""
+    db.execute(
+        text(
+            "UPDATE alert_outbox SET next_attempt_at = now() "
+            "WHERE sent_at IS NULL AND failed_at IS NULL"
+        )
+    )
+    db.commit()
+
+
+def queued(db, kind: str) -> list:
+    return db.execute(
+        text(
+            "SELECT attempts, sent_at IS NOT NULL AS sent, last_error, payload "
+            "FROM alert_outbox WHERE kind = :k ORDER BY id"
+        ),
+        {"k": kind},
+    ).all()
+
+
+def test_a_failed_link_email_is_sent_by_a_later_sweep(client, db, riya):
+    flaky(client, 1)
+    outing = go_out(client, riya, safe_return=True)
+    assert to_contact(client) == []  # the check-out went ahead; the email waits
+    [row] = queued(db, "safe_return_start")
+    assert (row.attempts, row.sent, row.last_error) == (1, False, "RuntimeError")
+
+    run_sweep(client)
+    assert to_contact(client) == []  # not before its backoff
+    retry_now(db)
+    run_sweep(client)
+    [email] = to_contact(client)
+    session_id, token = link_in(email)
+    assert session_id == outing["safe_return_session_id"]
+    assert watch(client, session_id, token).status_code == 200  # the link works
+    [row] = queued(db, "safe_return_start")
+    assert (row.attempts, row.sent, row.payload) == (2, True, {})
+
+    retry_now(db)
+    run_sweep(client)
+    assert len(to_contact(client)) == 1  # once
+
+
+def test_a_failed_overdue_email_is_sent_once_by_a_later_sweep(client, db, riya):
+    go_out(client, riya, safe_return=True)
+    session_id, token = link_in(to_contact(client)[0])
+    mailer = flaky(client, 1)
+
+    late_by(db, 31)
+    result = run_sweep(client)
+    assert (result.overdue_notified, result.alerts.retrying) == (1, 1)
+    assert to_contact(client) == []
+    # The student's own alert went all the same.
+    assert [m.to for m in mailer.outbox] == ["riya@geu.ac.in"]
+
+    retry_now(db)
+    assert run_sweep(client).alerts.sent == 1
+    [overdue] = to_contact(client)
+    assert " was due back at " in overdue.subject
+    assert link_in(overdue) == (session_id, token)
+
+    retry_now(db)
+    late_by(db, 90)
+    run_sweep(client)
+    assert len(to_contact(client)) == 1  # never twice
+
+
+def test_the_outbox_never_stores_the_watch_link_or_the_contacts_address(client, db, riya):
+    go_out(client, riya, safe_return=True)
+    session_id, token = link_in(to_contact(client)[0])
+    flaky(client, 2)
+    late_by(db, 31)
+    run_sweep(client)  # the overdue email failed: its row is still waiting, payload and all
+    [row] = queued(db, "safe_return_overdue")
+    assert not row.sent and list(row.payload) == ["contact"]
+    assert list(row.payload["contact"]) == ["outing_id"]  # an id, nothing else
+
+    stored = "\n".join(
+        db.execute(text("SELECT key || ' ' || payload::text FROM alert_outbox")).scalars()
+    ).lower()
+    assert "safe_return:overdue:" in stored
+    for secret in ("#key=", token.lower(), "/watch/", session_id, CONTACT, "sunita"):
+        assert secret not in stored
+
+
+def test_a_queued_overdue_email_is_dropped_when_the_share_stops_first(client, db, riya):
+    session_id = go_out(client, riya, safe_return=True)["safe_return_session_id"]
+    flaky(client, 1)
+    late_by(db, 31)
+    assert run_sweep(client).alerts.retrying == 1
+
+    assert client.post(f"/sessions/{session_id}/stop", headers=riya).status_code == 200
+    retry_now(db)
+    assert run_sweep(client).alerts.dropped == 1
+    assert to_contact(client) == []
+    [row] = queued(db, "safe_return_overdue")
+    assert (row.sent, row.last_error, row.payload) == (False, "recipient no longer eligible", {})
+
+
+def test_a_queued_link_email_is_dropped_once_the_student_is_back(client, db, riya):
+    flaky(client, 1)
+    go_out(client, riya, safe_return=True)
+    assert client.post("/outings/current/return", headers=riya).status_code == 200
+    retry_now(db)
+    run_sweep(client)
+    [row] = queued(db, "safe_return_start")
+    assert (row.sent, row.last_error) == (False, "recipient no longer eligible")
+    # Only "back": a link that no longer opens anything is never sent.
+    assert [m.subject for m in to_contact(client)] == ["Lumiback: Riya Verma is back"]
+
+
+def test_a_queued_overdue_email_is_dropped_when_the_return_time_moves(client, db, riya):
+    """The office moved a home leave's end day, or the student is no longer late: the email
+    waiting to be tried again would name a return time that hasn't passed."""
+    go_out(client, riya, safe_return=True)
+    flaky(client, 1)
+    late_by(db, 31)
+    assert run_sweep(client).alerts.retrying == 1
+
+    db.execute(
+        text(
+            "UPDATE outings SET expected_return_at = now() + interval '1 day', "
+            "overdue_notified_at = NULL"
+        )
+    )
+    db.commit()
+    retry_now(db)
+    run_sweep(client)
+    assert to_contact(client) == []
+    assert queued(db, "safe_return_overdue")[0].last_error == "recipient no longer eligible"
+
+
+def test_a_sweep_without_the_pepper_leaves_the_contacts_email_waiting(client, db, riya):
+    go_out(client, riya, safe_return=True)
+    late_by(db, 31)
+    state = client.app.state
+    result = client.portal.call(
+        sweep, state.sessionmaker, state.hub, MemoryPushSender(), state.mailer
+    )
+    assert result.overdue_notified == 1 and len(to_contact(client)) == 1  # the link only
+    [row] = queued(db, "safe_return_overdue")
+    assert (row.sent, row.last_error) == (False, "no contact mail builder")
+
+    retry_now(db)
+    run_sweep(client)  # a sender that can build the link sends it
+    assert len(to_contact(client)) == 2
+
+
+def test_a_failed_back_email_is_not_kept_to_try_again(client, db, riya, caplog):
+    """The privacy page: the contact's address is kept only until the student is back. So
+    "back" is one try from memory, and nothing holds the address afterwards."""
+    go_out(client, riya, safe_return=True)
+    flaky(client, 1)
+    assert client.post("/outings/current/return", headers=riya).status_code == 200
+    assert to_contact(client) == []
+    # The log names the error's type: never the address or the provider's answer.
+    assert "safe return email failed (RuntimeError)" in caplog.text
+    assert CONTACT not in caplog.text and "Resend answered" not in caplog.text
+    assert db.execute(text("SELECT safe_return_email FROM outings")).scalar_one() is None
+    kept = "\n".join(
+        db.execute(text("SELECT key || ' ' || payload::text FROM alert_outbox")).scalars()
+    ).lower()
+    assert CONTACT not in kept and "sunita" not in kept
+
+    retry_now(db)
+    run_sweep(client)
     assert to_contact(client) == []
 
 

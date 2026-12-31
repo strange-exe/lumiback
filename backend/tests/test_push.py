@@ -11,9 +11,11 @@ import httpx
 import pytest
 from sqlalchemy import text
 
+from app.api import devices
 from app.jobs.expiry import sweep
 from app.push import ExpoPushSender, MemoryPushSender, PushMessage
-from tests.helpers import signup
+from app.security.rate_limit import Limit
+from tests.helpers import signup, too_many_message
 
 TOKEN = "ExponentPushToken[riyaPhone0001]"
 OTHER = "ExponentPushToken[arjunPhone002]"
@@ -93,6 +95,44 @@ def test_the_same_new_token_registered_at_once_never_fails(client, db):
             codes = list(pool.map(register, [token] * 6))
         assert codes == [204] * 6
     assert len(tokens(db)) == 5
+
+
+def test_registration_is_rate_limited_per_account(client, db, monkeypatch):
+    monkeypatch.setattr(devices, "PUSH_TOKENS_PER_USER", Limit(max_hits=3, window_seconds=3600))
+    _, riya = signup(client, "riya@example.com", "Riya")
+    _, arjun = signup(client, "arjun@example.com", "Arjun")
+    for _ in range(3):
+        register_token(client, riya)
+    body = {"token": TOKEN, "platform": "android", "muted": []}
+    r = client.post("/devices/push-token", json=body, headers=riya)
+    assert r.status_code == 429
+    assert r.json()["detail"] == too_many_message(r)
+    register_token(client, arjun, token=OTHER)  # counted per account, not for everyone
+
+
+def test_an_account_keeps_only_its_newest_tokens(client, db):
+    _, riya = signup(client, "riya@example.com", "Riya")
+    _, arjun = signup(client, "arjun@example.com", "Arjun")
+    register_token(client, arjun, token=OTHER)
+    made = [f"ExponentPushToken[riyaPhone{n:05d}]" for n in range(12)]
+    for token in made:
+        register_token(client, riya, token=token)
+    # Someone else's phone is not counted with hers; her two oldest are gone.
+    hers = [(token, "riya@example.com") for token in made[2:]]
+    assert tokens(db) == [(OTHER, "arjun@example.com"), *hers]
+
+    register_token(client, riya, token=made[2])  # seen again: no longer the oldest
+    register_token(client, riya, token=made[0])
+    kept = [token for token, email in tokens(db) if email == "riya@example.com"]
+    assert kept == sorted([made[0], made[2], *made[4:]])
+
+
+def test_two_phones_both_stay_registered(client, db):
+    _, riya = signup(client, "riya@example.com", "Riya")
+    register_token(client, riya)
+    register_token(client, riya, token=OTHER)
+    register_token(client, riya)
+    assert tokens(db) == [(OTHER, "riya@example.com"), (TOKEN, "riya@example.com")]
 
 
 def test_only_the_owner_can_remove_a_token(client, db):
@@ -661,6 +701,29 @@ def test_a_notice_for_a_phone_whose_sign_in_ended_is_emailed(client, db, push):
     )
     assert push.outbox == []
     assert [m.to for m in mailer.outbox] == ["riya@example.com"]
+
+
+def test_a_failed_notice_email_logs_no_address_or_provider_answer(client, push, caplog):
+    from app.email import Email
+    from app.push import notify_or_email
+
+    class Refusing:
+        async def send(self, email: Email) -> None:
+            raise RuntimeError(f"Resend answered 422: {email.to} is not allowed")
+
+    _, riya = signup(client, "riya@example.com", "Riya")  # no phone: emailed
+    me = client.get("/auth/me", headers=riya).json()["id"]
+    client.portal.call(
+        notify_or_email,
+        client.app.state.sessionmaker,
+        push,
+        Refusing(),
+        uuid.UUID(me),
+        PushMessage(title="Hi", body="There", channel="share-status"),
+        lambda user: Email(user.email, "Hi", "There"),
+    )
+    assert f"notice email to user {me} failed (RuntimeError)" in caplog.text
+    assert "riya@example.com" not in caplog.text and "Resend answered" not in caplog.text
 
 
 @dataclasses.dataclass
