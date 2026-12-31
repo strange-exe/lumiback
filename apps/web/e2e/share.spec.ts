@@ -301,6 +301,12 @@ test.describe("live sharing", () => {
     await expect(bar).toBeVisible();
     // A 48 px target (redesign.md 2.1), opaque accent: it is a status, not glass.
     expect((await bar.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    // The status dot shows while sharing works: it is not drawn in the strip's own colour.
+    const colours = await bar.evaluate((link) => {
+      const dot = link.querySelector('span[aria-hidden="true"]')!;
+      return [getComputedStyle(dot).backgroundColor, getComputedStyle(link).backgroundColor];
+    });
+    expect(colours[0]).not.toBe(colours[1]);
     await bar.click();
     await expect(page).toHaveURL(/\/share$/);
     await stopSharing(page);

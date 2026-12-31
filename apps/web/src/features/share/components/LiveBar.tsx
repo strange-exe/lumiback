@@ -42,9 +42,12 @@ function Bar({ session }: { session: ShareSession }): ReactNode {
     >
       {/* Opaque accent, not glass: it is a status (redesign.md section 3). */}
       <span className="mx-auto flex min-h-12 max-w-xl items-center gap-2 px-4 py-2 text-small">
+        {/* On the accent strip the dot takes the strip's text colour, which every theme defines
+            against the accent. The accent itself (or the LED colour, equal to it in one theme)
+            would be invisible here. */}
         <span
           aria-hidden="true"
-          className={`size-2 shrink-0 rounded-full ${isSending(sender) ? "bg-accent" : "bg-on-accent/50"}`}
+          className={`size-2 shrink-0 rounded-full ${isSending(sender) ? "bg-on-accent" : "bg-on-accent/50"}`}
         />
         <span className="min-w-0 flex-1 truncate">
           <strong>
