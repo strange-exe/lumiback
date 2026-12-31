@@ -72,7 +72,9 @@ beside the deployed commit. It counts the API's changes the way the app's versio
 - Changes to tests, tooling or locked dependencies alone leave it as it is.
 
 Change the number in the commit that changes the API, then run `uv lock` in `backend/` so
-`uv.lock` carries it too.
+`uv.lock` carries it too. A pull request that changes `backend/app` or `backend/migrations` and
+leaves the number as it was fails the backend workflow's `version` job; a push straight to `main`
+is not checked.
 
 The count behind 1.61.19 (31 December 2026): 37 database migrations existed when this
 repository's history starts (27 November 2026), the only record left of the earlier work, and each

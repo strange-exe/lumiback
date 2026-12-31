@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ["backend/**", ".github/workflows/backend.yml"]
   pull_request:
-    paths: ["backend/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", ".github/workflows/backend.yml", ".github/tools/ci/api_version_gate.py"]
   schedule:
     - cron: "30 3 * * 1" # Mondays 09:00 IST: surface new advisories without a push
 
@@ -67,6 +67,29 @@ jobs:
       - run: uv run pytest -n auto
         env:
           PYTEST_SHARD: ${{ matrix.shard }}
+
+  # Fails a pull request that changes the API (backend/app or backend/migrations) without raising
+  # `version` in backend/pyproject.toml, the number the status panel reports (README, API version).
+  # Only pull requests: a direct push to main is not checked.
+  version:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The pull request's merge commit and its parents: the first parent is the base it was
+      # merged into, so the diff against it is exactly what this pull request changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Compare the API version with the base
+        run: |
+          git rev-parse --verify --quiet "HEAD^2" > /dev/null || { echo "::error::Expected the pull request's merge commit, with two parents."; exit 1; }
+          git show HEAD^1:backend/pyproject.toml > "$RUNNER_TEMP/base-pyproject.toml"
+          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          python3 .github/tools/ci/api_version_gate.py \
+            --base "$RUNNER_TEMP/base-pyproject.toml" --head backend/pyproject.toml \
+            --changed "$RUNNER_TEMP/changed.txt" --summary "$GITHUB_STEP_SUMMARY"
 
   audit:
     runs-on: ubuntu-latest
