@@ -111,11 +111,13 @@ Checks, as CI runs them:
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run pytest
+uv run pytest -n auto
 ```
 
 The tests drop and recreate the schema of `TEST_DATABASE_URL`, so they refuse anything but a local
-database whose name ends in `_test`.
+database whose name ends in `_test`. `-n auto` runs one worker per core, each on a database of its
+own that it creates beside that one (`outing_gw0_test` and so on, so the role needs `CREATEDB`);
+plain `uv run pytest` runs on one worker and creates nothing.
 
 **Android app** (in `apps/mobile`):
 
