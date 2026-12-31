@@ -1,6 +1,7 @@
 package expo.modules.launchericon
 
 import android.app.ActivityManager
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -8,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -21,23 +23,37 @@ import java.util.concurrent.Executors
  *
  * Disabling the alias that started our task removes that task from Recents and finishes the
  * activity, so a switch is never made while Lumiback is on screen. setIcon only records the wish;
- * it is applied once the student has left the app (onUserLeaveHint, then still stopped after
- * LEAVE_DELAY_MS), and only while our own activity is on top of our task, none of our
- * foreground services (live location sharing) runs, and none of our notifications is in the
- * tray (a tap on one drawn before the switch would name a disabled alias). Every write uses
- * DONT_KILL_APP, or the system would kill the process on the package-changed broadcast.
+ * it is applied once the student has left the app (Home, Recents or Back on the root screen, then
+ * still stopped after LEAVE_DELAY_MS), and only while our own activity is on top of our task,
+ * none of our foreground services (live location sharing) runs, and the tray holds no
+ * notification whose tap names the old alias (the ones Firebase drew). A switch that one of
+ * those holds back, or that fails, is tried again every RECHECK_MS while the app stays stopped,
+ * MAX_RECHECKS times, and then on the next leave. Every write uses DONT_KILL_APP, or the system
+ * would kill the process on the package-changed broadcast.
  * https://developer.android.com/reference/android/content/pm/PackageManager#DONT_KILL_APP
+ *
+ * Every switch that is not made says why in logcat (adb logcat -s LauncherIcon).
  *
  * Nothing is persisted: the JS side asks again on every launch.
  */
 class LauncherIconModule : Module() {
+  /** How one try ended. BLOCKED and FAILED keep the wish and are tried again. */
+  private enum class Outcome { DONE, CANCELLED, BLOCKED, FAILED }
+
   private val main = Handler(Looper.getMainLooper())
   private val worker = Executors.newSingleThreadExecutor()
 
   @Volatile private var pending: String? = null
 
+  /** Bumped on every return to the foreground: a switch queued before it is void. */
+  @Volatile private var foregroundCount = 0
+
+  /** Set when the module is destroyed: nothing is scheduled after that. */
+  @Volatile private var closed = false
+
   // Main thread only.
   private var userLeft = false
+  private var rechecks = 0
   private val check = Runnable { applyIfLeft() }
 
   override fun definition() = ModuleDefinition {
@@ -57,19 +73,28 @@ class LauncherIconModule : Module() {
     // https://developer.android.com/reference/android/app/Activity#onUserLeaveHint()
     OnUserLeavesActivity { userLeft = true }
 
+    // onPause. Back on the root screen moves the task to the back without the hint above
+    // (MainActivity.invokeDefaultOnBackPressed), so a pause soon after a Back press that left the
+    // screen on is a leave too. A Back press React handled (a screen pop) is followed by no pause.
     OnActivityEntersBackground {
-      if (userLeft) {
+      val backExit = BackSignal.takeWithin(BACK_ARM_WINDOW_MS) && screenIsOn()
+      if (userLeft || backExit) {
+        Log.i(TAG, if (userLeft) "Armed: left by Home or Recents" else "Armed: left by Back")
+        userLeft = true
+        rechecks = 0
         main.removeCallbacks(check)
         main.postDelayed(check, LEAVE_DELAY_MS)
       }
     }
 
     OnActivityEntersForeground {
+      foregroundCount++
       userLeft = false
       main.removeCallbacks(check)
     }
 
     OnDestroy {
+      closed = true
       main.removeCallbacks(check)
       worker.shutdown()
     }
@@ -87,34 +112,69 @@ class LauncherIconModule : Module() {
 
   /** Main thread: the activity has stayed out of sight since the leave, so try the switch. */
   private fun applyIfLeft() {
+    if (closed) return
+    val v = pending
+    if (v == null) {
+      Log.i(TAG, "Skipped: no icon change is waiting")
+      return
+    }
     val act = appContext.currentActivity
     if (act is LifecycleOwner && act.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-      return // still visible, for example under a translucent window
+      Log.i(TAG, "Skipped: still visible") // for example under a translucent window
+      return
     }
-    val v = pending ?: return
-    val task = act?.taskId ?: return
+    val task = act?.taskId
+    if (task == null) {
+      Log.i(TAG, "Skipped: no activity to read the task from")
+      return
+    }
+    val seen = foregroundCount
     try {
-      worker.execute { apply(v, task) }
+      worker.execute {
+        val outcome = apply(v, task, seen)
+        if (outcome == Outcome.BLOCKED || outcome == Outcome.FAILED) {
+          main.post { recheckLater(seen) }
+        }
+      }
     } catch (e: RuntimeException) {
       Log.w(TAG, "Could not queue the icon change", e)
     }
   }
 
+  /** Main thread: try again while the student stays away, MAX_RECHECKS times at most. */
+  private fun recheckLater(seen: Int) {
+    if (closed || foregroundCount != seen || pending == null) return
+    if (rechecks >= MAX_RECHECKS) {
+      Log.i(TAG, "Gave up after $rechecks re-checks; the next leave tries again")
+      return
+    }
+    rechecks++
+    main.removeCallbacks(check)
+    main.postDelayed(check, RECHECK_MS)
+  }
+
   /** Worker thread: PackageManager writes are IPC and persist state. */
-  private fun apply(v: String, task: Int) {
-    val ctx = context() ?: return
+  private fun apply(v: String, task: Int, seen: Int): Outcome {
+    val ctx = context() ?: return Outcome.CANCELLED
     try {
-      val am = ctx.getSystemService(ActivityManager::class.java) ?: return
-      if (ownForegroundServiceRunning(ctx, am)) return // keep pending: live sharing (spec 7.2)
-      if (!ownActivityOnTop(ctx, am, task)) return // keep pending: another app in our task
-      if (trayHasOurNotifications(ctx)) return // keep pending: their taps name the old alias
+      val am = ctx.getSystemService(ActivityManager::class.java) ?: return Outcome.CANCELLED
+      // Each of these keeps the wish pending.
+      if (ownForegroundServiceRunning(ctx, am)) return held("a foreground service is running")
+      if (!ownActivityOnTop(ctx, am, task)) return held("another app is on top of our task")
+      if (trayHasFirebaseDrawn(ctx)) return held("a Firebase-drawn notification is in the tray")
       val pm = ctx.packageManager
       if (currentVariant() == v) {
         clearPending(v)
-        return
+        return Outcome.DONE
       }
       val target = component(ctx, v)
       val others = ALIASES.keys.filter { it != v }.map { component(ctx, it) }
+      // Last look: the student may have come back while the checks above ran. The lifecycle
+      // events arrive on the main thread, so a few binder calls' worth of gap remains.
+      if (foregroundCount != seen) {
+        Log.i(TAG, "Skipped: back in the foreground")
+        return Outcome.CANCELLED
+      }
       if (Build.VERSION.SDK_INT >= 33) {
         // https://developer.android.com/reference/android/content/pm/PackageManager#setComponentEnabledSettings(java.util.List%3Candroid.content.pm.PackageManager.ComponentEnabledSetting%3E)
         val settings = buildList {
@@ -145,6 +205,13 @@ class LauncherIconModule : Module() {
         )
         for (cn in others) {
           if (isOn(pm, cn)) {
+            // Disabling the old alias is the write that removes the task. If the student came
+            // back during the calls above, stop: two entries show until the next leave, when
+            // the still-pending wish finishes the job.
+            if (foregroundCount != seen) {
+              Log.i(TAG, "Skipped: back in the foreground before the old icon was turned off")
+              return Outcome.CANCELLED
+            }
             pm.setComponentEnabledSetting(
               cn,
               PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
@@ -154,15 +221,33 @@ class LauncherIconModule : Module() {
         }
       }
       clearPending(v)
+      Log.i(TAG, "Switched to $v")
+      return Outcome.DONE
     } catch (e: RuntimeException) {
       // SecurityException, IllegalArgumentException: an icon must never crash the app.
+      // pending stays, so the re-checks (MAX_RECHECKS at most) and the next leave try again.
       Log.w(TAG, "Could not change the launcher icon", e)
-      clearPending(v)
+      return Outcome.FAILED
     }
+  }
+
+  private fun held(why: String): Outcome {
+    Log.i(TAG, "Held: $why")
+    return Outcome.BLOCKED
   }
 
   private fun clearPending(v: String) {
     if (pending == v) pending = null
+  }
+
+  /**
+   * False while the screen is going off: the power button stops the activity without a leave
+   * hint, and that must not count as a Back exit.
+   * https://developer.android.com/reference/android/os/PowerManager#isInteractive()
+   */
+  private fun screenIsOn(): Boolean {
+    val pm = context()?.getSystemService(PowerManager::class.java) ?: return false
+    return pm.isInteractive
   }
 
   /** getRunningServices still returns the caller's own services on Android 8+. */
@@ -193,14 +278,26 @@ class LauncherIconModule : Module() {
    * A push that arrives while Lumiback is in the background or closed is drawn by Firebase, which
    * builds its tap intent from getLaunchIntentForPackage() at that moment: an explicit intent for
    * the alias enabled then. Once that alias is disabled the system will not start it, so the tap
-   * does nothing. Wait until the tray holds none of our notifications (any of them, to keep it
-   * simple); the next leave tries again.
+   * does nothing. Wait while the tray holds such a notification.
+   *
+   * The ones expo-notifications drew (local ones, and pushes that arrive while the app is open)
+   * do not count: their tap asks for the launch intent when it happens (ExpoHandlingDelegate).
+   * They are told apart by the extra ExpoNotificationBuilder puts on everything it builds. A
+   * group summary does not count either: neither Firebase nor expo-notifications posts one, so
+   * it is the header Android adds over four or more notifications, and its children are checked
+   * on their own. Live sharing's notification has no Expo extra, but the foreground-service
+   * guard runs first.
    * https://firebase.google.com/docs/cloud-messaging/android/receive-messages
    * https://developer.android.com/reference/android/app/NotificationManager#getActiveNotifications()
    */
-  private fun trayHasOurNotifications(ctx: Context): Boolean {
+  private fun trayHasFirebaseDrawn(ctx: Context): Boolean {
     val nm = ctx.getSystemService(NotificationManager::class.java) ?: return true
-    return nm.activeNotifications.isNotEmpty() // only the calling app's own notifications
+    // Only the calling app's own notifications are returned.
+    return nm.activeNotifications.any {
+      val n = it.notification
+      (n.flags and Notification.FLAG_GROUP_SUMMARY) == 0 &&
+        !n.extras.containsKey(EXPO_REQUEST_EXTRA)
+    }
   }
 
   private fun isOn(pm: PackageManager, cn: ComponentName): Boolean =
@@ -233,6 +330,20 @@ class LauncherIconModule : Module() {
 
     /** After a leave, how long the activity must stay stopped before the switch (spec Q12). */
     private const val LEAVE_DELAY_MS = 6_000L
+
+    /** While still stopped, how often and how many times a held or failed switch is tried again. */
+    private const val RECHECK_MS = 15_000L
+    private const val MAX_RECHECKS = 12 // 3 minutes
+
+    /** A Back press counts as a leave if the activity pauses within this long after it. */
+    private const val BACK_ARM_WINDOW_MS = 2_000L
+
+    /**
+     * The extra expo-notifications puts on every notification it draws
+     * (ExpoNotificationBuilder.EXTRAS_MARSHALLED_NOTIFICATION_REQUEST_KEY; native-config.test.ts
+     * checks it is still there).
+     */
+    private const val EXPO_REQUEST_EXTRA = "expo.notification_request"
 
     /**
      * The manifest namespace that the aliases' relative names resolve against: app.json

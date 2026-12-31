@@ -251,16 +251,130 @@ describe("launcher icons", () => {
       return kt.slice(start, end === -1 ? undefined : end);
     };
 
-    it("keeps the switch pending while our notifications are in the tray", () => {
+    const TRAY_GUARD = "if (trayHasFirebaseDrawn(ctx)) return held(";
+    const LAST_LOOK = "if (foregroundCount != seen) {";
+
+    it("keeps the switch pending while a Firebase-drawn notification is in the tray", () => {
       // Firebase draws a backgrounded push with an explicit intent for the alias enabled then;
-      // after a switch that alias is disabled and the tap does nothing.
-      expect(body("trayHasOurNotifications")).toContain("activeNotifications.isNotEmpty()");
+      // after a switch that alias is disabled and the tap does nothing. The ones
+      // expo-notifications drew resolve the launch intent at tap time and carry its extra.
+      expect(kt).toContain('private const val EXPO_REQUEST_EXTRA = "expo.notification_request"');
+      const tray = body("trayHasFirebaseDrawn");
+      expect(tray).toContain("activeNotifications.any {");
+      expect(tray).toContain("!n.extras.containsKey(EXPO_REQUEST_EXTRA)");
+      // No NotificationManager: assume the worst and wait.
+      expect(tray).toContain("?: return true");
       const apply = body("apply");
-      const guard = apply.indexOf("if (trayHasOurNotifications(ctx)) return");
+      const guard = apply.indexOf(TRAY_GUARD);
       expect(guard).toBeGreaterThan(-1);
       // Before any write, and the early return leaves `pending` alone.
       expect(guard).toBeLessThan(apply.indexOf("setComponentEnabledSetting"));
       expect(guard).toBeLessThan(apply.indexOf("clearPending"));
+      expect(body("held")).not.toContain("clearPending");
+    });
+
+    it("tells expo-notifications' own notifications by an extra that still exists upstream", () => {
+      // If an SDK upgrade renames it, every notification would look Firebase-drawn and the guard
+      // would silently hold every switch.
+      const builder = readFileSync(
+        join(
+          root,
+          "node_modules/expo-notifications/android/src/main/java/expo/modules/notifications",
+          "notifications/presentation/builders/ExpoNotificationBuilder.kt",
+        ),
+        "utf8",
+      );
+      expect(builder).toContain('"expo.notification_request"');
+    });
+
+    it("keeps the foreground-service and other-app guards, in front of the tray guard", () => {
+      const apply = body("apply");
+      const service = apply.indexOf("if (ownForegroundServiceRunning(ctx, am)) return held(");
+      const onTop = apply.indexOf("if (!ownActivityOnTop(ctx, am, task)) return held(");
+      expect(service).toBeGreaterThan(-1);
+      expect(onTop).toBeGreaterThan(service);
+      // Live sharing's notification has no Expo extra: its guard must run before the tray's.
+      expect(apply.indexOf(TRAY_GUARD)).toBeGreaterThan(onTop);
+    });
+
+    it("looks again before the write, and before turning the old icon off", () => {
+      const apply = body("apply");
+      const look = apply.indexOf(LAST_LOOK);
+      expect(look).toBeGreaterThan(apply.indexOf(TRAY_GUARD));
+      expect(look).toBeLessThan(apply.indexOf("setComponentEnabledSetting"));
+      // Below API 33 the writes are separate calls: the one that disables the old alias (and so
+      // removes the task) gets its own look.
+      const disable = apply.lastIndexOf("pm.setComponentEnabledSetting(");
+      const second = apply.lastIndexOf(LAST_LOOK);
+      expect(second).toBeGreaterThan(look);
+      expect(second).toBeLessThan(disable);
+      expect(apply.slice(second, disable)).toContain("return Outcome.CANCELLED");
+      // The count moves on every return to the foreground.
+      expect(kt).toMatch(/OnActivityEntersForeground \{\n\s+foregroundCount\+\+/);
+    });
+
+    it("keeps the wish after an error, so it is tried again", () => {
+      const apply = body("apply");
+      const caught = apply.indexOf("catch (e: RuntimeException)");
+      expect(caught).toBeGreaterThan(-1);
+      expect(apply.slice(caught)).not.toContain("clearPending");
+      expect(apply.slice(caught)).toContain("return Outcome.FAILED");
+    });
+
+    it("tries a held or failed switch again while the app stays stopped, a bounded number of times", () => {
+      const queue = body("applyIfLeft");
+      expect(queue).toContain("outcome == Outcome.BLOCKED || outcome == Outcome.FAILED");
+      expect(queue).toContain("main.post { recheckLater(seen) }");
+      const again = body("recheckLater");
+      // Not after a return to the foreground, and not for ever.
+      expect(again).toContain("foregroundCount != seen");
+      expect(again).toContain("if (rechecks >= MAX_RECHECKS)");
+      expect(again).toContain("main.postDelayed(check, RECHECK_MS)");
+      expect(kt).toMatch(/private const val RECHECK_MS = [\d_]+L/);
+      expect(kt).toMatch(/private const val MAX_RECHECKS = \d+/);
+    });
+
+    it("never switches while the activity is visible", () => {
+      const queue = body("applyIfLeft");
+      const visible = queue.indexOf("isAtLeast(Lifecycle.State.STARTED)");
+      expect(visible).toBeGreaterThan(-1);
+      expect(visible).toBeLessThan(queue.indexOf("worker.execute"));
+    });
+
+    it("says why in logcat whenever a switch is not made, under one tag", () => {
+      expect(kt).toContain('private const val TAG = "LauncherIcon"');
+      expect(body("held")).toContain('Log.i(TAG, "Held: $why")');
+      // Every early return in the two functions that decide is a logged one, except a missing
+      // context or ActivityManager (the process is going away) and the switch already made.
+      for (const name of ["applyIfLeft", "apply"]) {
+        const lines = body(name).split("\n");
+        for (const [i, line] of lines.entries()) {
+          if (!/^\s*return( Outcome\.(CANCELLED|BLOCKED))?$/.test(line)) continue;
+          expect([name, lines[i - 1]]).toEqual([name, expect.stringMatching(/Log\.i\(TAG, "/)]);
+        }
+      }
+      // Every Log call in the module uses the tag.
+      expect(kt.match(/Log\.[a-z]\(/g)).toHaveLength(kt.match(/Log\.[a-z]\(TAG, /g)!.length);
+    });
+
+    it("arms on a root Back press as well as Home and Recents", () => {
+      const file = join(
+        root,
+        "modules/launcher-icon/android/src/main/java/expo/modules/launchericon/LauncherIconPackage.kt",
+      );
+      expect(existsSync(file)).toBe(true);
+      const pkg = readFileSync(file, "utf8");
+      // What Expo autolinking looks for in a *Package.kt before it registers the class.
+      expect(pkg).toMatch(/^import expo\.modules\.core\.interfaces\.Package$/m);
+      expect(pkg).toMatch(/^package expo\.modules\.launchericon$/m);
+      expect(pkg).toContain("class LauncherIconPackage : Package");
+      // The listener only notes the press: it must never consume Back.
+      const pressed = pkg.slice(pkg.indexOf("override fun onBackPressed(): Boolean {"));
+      expect(pressed.slice(0, pressed.indexOf("\n        }"))).toMatch(
+        /BackSignal\.mark\(\)\n\s+return false/,
+      );
+      expect(kt).toContain("BackSignal.takeWithin(BACK_ARM_WINDOW_MS)");
+      expect(kt).toContain("OnUserLeavesActivity { userLeft = true }");
     });
 
     it("names the aliases by the manifest namespace, which is app.json's package", () => {
