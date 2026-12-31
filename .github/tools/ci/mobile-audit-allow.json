@@ -1,8 +1,5 @@
 {
   "decode-uri-component": "Fixed only by expo-router 58, which needs the next native build.",
   "query-string": "Fixed only by expo-router 58, which needs the next native build.",
-  "expo-router": "Fixed only by expo-router 58, which needs the next native build.",
-  "js-yaml": "Fixed by npm audit fix (package-lock.json only). Remove this entry with that change.",
-  "node-forge": "Fixed by npm audit fix (package-lock.json only). Remove this entry with that change.",
-  "ws": "Fixed by npm audit fix (package-lock.json only). Remove this entry with that change."
+  "expo-router": "Fixed only by expo-router 58, which needs the next native build."
 }
