@@ -23,6 +23,7 @@ const expo = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo as {
     adaptiveIcon: Record<string, string>;
     permissions: string[];
     blockedPermissions: string[];
+    allowBackup?: boolean;
   };
   plugins: Plugin[];
 };
@@ -78,6 +79,14 @@ describe("release manifest", () => {
     expect(expo.android.blockedPermissions.filter((name) => asked.has(name))).toEqual([]);
     // The in-app update needs this one (it opens the system installer).
     expect(asked.has("android.permission.REQUEST_INSTALL_PACKAGES")).toBe(true);
+  });
+
+  it("keeps app data out of Android's backups", () => {
+    // Expo's default is true. expo-secure-store's rules then back up every shared preference
+    // except SecureStore: the scheduled notifications, the background task registrations and
+    // expo-updates' state. None of that belongs in a cloud copy or on another phone. The session
+    // was never restored (SecureStore is excluded), so a new phone signs in again either way.
+    expect(expo.android.allowBackup).toBe(false);
   });
 });
 
