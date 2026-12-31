@@ -387,7 +387,11 @@ async def _serve(websocket: WebSocket, sockets: Sockets) -> None:
 
     try:
         first = await asyncio.wait_for(_receive(websocket), AUTH_TIMEOUT)
-    except (TimeoutError, ValueError, WebSocketDisconnect):
+    except WebSocketDisconnect:
+        # Gone already, or closed by the server for a message over its size limit (1009).
+        # Nothing is left to close: a second close there raises and logs a traceback per try.
+        return
+    except (TimeoutError, ValueError):
         if websocket.application_state == WebSocketState.CONNECTED:
             await websocket.close(code=CLOSE_UNAUTHENTICATED, reason="authenticate first")
         return
