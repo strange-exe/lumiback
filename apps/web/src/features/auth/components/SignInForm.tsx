@@ -103,7 +103,7 @@ export function SignInForm({ next }: { next?: string | null }): ReactNode {
         type="email"
         autoComplete="username"
         inputMode="email"
-        placeholder="student_id@geu.ac.in"
+        placeholder="studentId@geu.ac.in"
         defaultValue={state.fields?.email}
         error={invalid?.email}
         required

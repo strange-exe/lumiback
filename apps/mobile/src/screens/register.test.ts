@@ -83,7 +83,7 @@ describe("sign-up form", () => {
     expect(mockRegister).not.toHaveBeenCalled();
     expect(field(tree, "Full name").props.error).toBe("Enter your full name.");
     expect(field(tree, "University email").props.error).toBe(
-      "Enter the full email address, like student_id@geu.ac.in.",
+      "Enter the full email address, like studentId@geu.ac.in.",
     );
     expect(field(tree, "Password").props.error).toBe("Choose a password.");
     expect(field(tree, "Roll number (optional)").props.error).toBeUndefined();

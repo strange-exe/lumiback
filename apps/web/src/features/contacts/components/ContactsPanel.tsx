@@ -110,7 +110,7 @@ function InviteForm({ onChange }: { onChange: OnChange }): ReactNode {
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="name@geu.ac.in"
+              placeholder="studentId@geu.ac.in"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               aria-describedby={describedBy(error ? "invite-error" : undefined)}

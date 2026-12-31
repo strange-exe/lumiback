@@ -105,7 +105,7 @@ export default function Register(): ReactNode {
             autoCapitalize="none"
             autoComplete="email"
             keyboardType="email-address"
-            placeholder="student_id@geu.ac.in"
+            placeholder="studentId@geu.ac.in"
             hint="We'll send a 6-digit code to confirm it's yours."
             returnKeyType="next"
             submitBehavior="submit"

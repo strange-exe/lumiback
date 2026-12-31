@@ -149,7 +149,7 @@ export default function ShareContacts(): ReactNode {
             setSaved(false);
           }}
           error={emailError ?? undefined}
-          placeholder="name@geu.ac.in"
+          placeholder="studentId@geu.ac.in"
           keyboardType="email-address"
           autoCapitalize="none"
           autoCorrect={false}

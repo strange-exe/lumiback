@@ -79,7 +79,7 @@ export default function ForgotPassword(): ReactNode {
             autoCapitalize="none"
             autoComplete="email"
             keyboardType="email-address"
-            placeholder="student_id@geu.ac.in"
+            placeholder="studentId@geu.ac.in"
             returnKeyType="send"
             onSubmitEditing={() => void sendLink()}
           />

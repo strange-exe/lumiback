@@ -110,7 +110,7 @@ function SignUpFields({
         type="email"
         autoComplete="username"
         inputMode="email"
-        placeholder="student_id@geu.ac.in"
+        placeholder="studentId@geu.ac.in"
         defaultValue={state.fields?.email}
         hint="We'll send a 6-digit code to confirm it's yours."
         error={invalid?.email}

@@ -88,7 +88,7 @@ export default function SignIn(): ReactNode {
             autoCapitalize="none"
             autoComplete="email"
             keyboardType="email-address"
-            placeholder="student_id@geu.ac.in"
+            placeholder="studentId@geu.ac.in"
             returnKeyType="next"
             onSubmitEditing={() => passwordRef.current?.focus()}
           />

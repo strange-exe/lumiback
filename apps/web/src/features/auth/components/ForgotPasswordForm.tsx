@@ -87,7 +87,7 @@ function RequestResetForm({
         type="email"
         autoComplete="username"
         inputMode="email"
-        placeholder="student_id@geu.ac.in"
+        placeholder="studentId@geu.ac.in"
         defaultValue={state.fields?.email}
         error={state.fieldErrors?.email}
         required

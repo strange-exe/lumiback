@@ -29,7 +29,7 @@ describe("sign-up checks before sending", () => {
       "Use 100 characters or fewer.",
     );
     expect(checkSignUp({ ...valid, email: "riya@geu" }).email).toBe(
-      "Enter the full email address, like student_id@geu.ac.in.",
+      "Enter the full email address, like studentId@geu.ac.in.",
     );
     expect(checkSignUp({ ...valid, password: "short1234" }).password).toBe(
       "Use at least 10 characters.",

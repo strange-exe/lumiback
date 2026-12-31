@@ -30,7 +30,7 @@ test("each sign-up field's refusal says which field it is", () => {
       "email",
       "value is not a valid email address: An email address must have an @-sign.",
     ),
-    "Enter a valid university email, like student_id@geu.ac.in.",
+    "Enter a valid university email, like studentId@geu.ac.in.",
   );
 });
 

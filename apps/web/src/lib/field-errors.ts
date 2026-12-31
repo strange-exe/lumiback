@@ -24,7 +24,7 @@ export function fieldSentence(field: string, message: string): string {
   const label = LABELS[field];
   if (!label) return message;
   if (field === "email" && /valid email/i.test(message)) {
-    return "Enter a valid university email, like student_id@geu.ac.in.";
+    return "Enter a valid university email, like studentId@geu.ac.in.";
   }
   const most = /^String should have at most (\d+) characters?$/.exec(message);
   if (most) return `${label} can be at most ${most[1]} characters.`;

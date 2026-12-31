@@ -56,7 +56,7 @@ export function checkSignUp({ name, email, password, rollNo }: SignUp): FieldErr
   const e = email.trim();
   if (!e) errors.email = "Enter your university email.";
   else if (!looksLikeEmail(e)) {
-    errors.email = "Enter the full email address, like student_id@geu.ac.in.";
+    errors.email = "Enter the full email address, like studentId@geu.ac.in.";
   }
 
   // The server judges strength (common, breached, contains your name) and says why.
