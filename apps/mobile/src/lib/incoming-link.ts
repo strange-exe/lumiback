@@ -1,3 +1,5 @@
+import { WEB_URL } from "@/lib/web-url";
+
 /**
  * The longest incoming link Expo Router is allowed to parse. Real Lumiback links are short (a
  * gate code link is about 120 characters, a join code fewer), and expo-router 57 parses query
@@ -7,7 +9,23 @@
  */
 export const MAX_LINK_LENGTH = 2048;
 
-/** Where an incoming link goes: itself when it's a sensible length, else the home screen. */
+/**
+ * A gate QR opened as a link: https://lumiback.abhinesh.codes/g/<code>, which Android hands to
+ * the app from build 8 on (the verified intent filter in app.json covers exactly this host and
+ * the /g/ prefix), or the bare /g/<code> path. Everything under /g/ counts, a real code or not:
+ * the app has no /g/ screen, and the scan screen says so calmly when it isn't one.
+ */
+const GATE_LINK = new RegExp(`^(?:${WEB_URL.replace(/[.]/g, "\\.")})?/g/`, "i");
+
+/**
+ * Where an incoming link goes. An oversized one goes to the home screen unparsed. A gate link
+ * goes to the scan screen as its `qr`, the same way lumiback://scan?qr=... arrives: the screen
+ * shows its confirm step and nothing is checked or sent until the student taps. Anything else
+ * is passed on as it came.
+ */
 export function safeIncomingPath(path: string): string {
-  return path.length > MAX_LINK_LENGTH ? "/" : path;
+  if (path.length > MAX_LINK_LENGTH) return "/";
+  if (!GATE_LINK.test(path)) return path;
+  const scan = `/scan?qr=${encodeURIComponent(path)}`;
+  return scan.length > MAX_LINK_LENGTH ? "/" : scan;
 }

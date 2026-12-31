@@ -18,6 +18,20 @@
       },
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
+      "intentFilters": [
+        {
+          "autoVerify": true,
+          "action": "VIEW",
+          "data": [
+            {
+              "scheme": "https",
+              "host": "lumiback.abhinesh.codes",
+              "pathPrefix": "/g/"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",

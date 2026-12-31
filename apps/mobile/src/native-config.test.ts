@@ -10,6 +10,8 @@ import withAppIcon, {
 import withConfigChanges, { mergeConfigChanges } from "../plugins/with-config-changes";
 import withNightBackground, { NAME, setNightBackground } from "../plugins/with-night-background";
 
+import { safeIncomingPath } from "@/lib/incoming-link";
+import { WEB_URL } from "@/lib/web-url";
 import { DEFAULT_THEME, notificationColour, themes } from "@/ui/theme";
 import { CHANGELOG, compareVersions } from "@/updates/changelog";
 
@@ -28,6 +30,12 @@ const expo = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo as {
     permissions: string[];
     blockedPermissions: string[];
     allowBackup?: boolean;
+    intentFilters: {
+      autoVerify?: boolean;
+      action: string;
+      data: Record<string, string>[];
+      category: string[];
+    }[];
   };
   plugins: Plugin[];
 };
@@ -37,6 +45,49 @@ const options = (name: string): Record<string, unknown> => {
   const p = plugin(name);
   if (!Array.isArray(p)) throw new Error(`${name} has no options in app.json`);
   return p[1];
+};
+
+type ManifestNode = { $: Record<string, string | undefined> };
+type ManifestComponent = ManifestNode & {
+  "intent-filter"?: {
+    $?: Record<string, string | undefined>;
+    action: ManifestNode[];
+    category?: ManifestNode[];
+    data?: ManifestNode[];
+  }[];
+};
+type BuiltManifest = {
+  manifest: {
+    application: { activity: ManifestComponent[]; "activity-alias"?: ManifestComponent[] }[];
+  };
+};
+
+/**
+ * AndroidManifest.xml as a build would generate it: Expo's template run through every plugin,
+ * app.json's and Expo's own, the way `npx expo config --type introspect` does it
+ * (node_modules/@expo/cli/build/src/config/configAsync.js). Nothing is written to disk.
+ */
+async function introspectedManifest(): Promise<BuiltManifest> {
+  const { getPrebuildConfigAsync } = jest.requireActual<{
+    getPrebuildConfigAsync: (
+      projectRoot: string,
+      props: { platforms: string[] },
+    ) => Promise<{ exp: IntrospectedConfig }>;
+  }>("@expo/prebuild-config");
+  const { compileModsAsync } = jest.requireActual<{
+    compileModsAsync: (config: IntrospectedConfig, props: object) => Promise<IntrospectedConfig>;
+  }>("expo/config-plugins");
+  const { exp } = await getPrebuildConfigAsync(root, { platforms: ["android"] });
+  const compiled = await compileModsAsync(exp, {
+    projectRoot: root,
+    introspect: true,
+    platforms: ["android"],
+    assertMissingModProviders: false,
+  });
+  return compiled._internal.modResults.android.manifest;
+}
+type IntrospectedConfig = {
+  _internal: { modResults: { android: { manifest: BuiltManifest } } };
 };
 
 describe("MainActivity configChanges", () => {
@@ -113,6 +164,86 @@ describe("release manifest", () => {
     );
     expect(devClient).toContain("if (mySchemeProps.addGeneratedScheme) {");
   });
+
+  it("asks Android to verify one kind of web link: the site's gate codes", () => {
+    // A gate QR is https://<site>/g/<gate>.<window>.<code> (backend gate_codes.py, qr_payload).
+    // One verified filter (Android App Links) for exactly that host and prefix, so the phone's
+    // camera can hand a gate code to the app. Nothing else on the site opens the app.
+    expect(expo.android.intentFilters).toEqual([
+      {
+        autoVerify: true,
+        action: "VIEW",
+        data: [{ scheme: "https", host: "lumiback.abhinesh.codes", pathPrefix: "/g/" }],
+        category: ["BROWSABLE", "DEFAULT"],
+      },
+    ]);
+    const [{ scheme, host, pathPrefix }] = expo.android.intentFilters[0]!.data as [
+      Record<string, string>,
+    ];
+    // The link the app turns into the scan screen's code is the one the filter lets in.
+    expect(`${scheme}://${host}`).toBe(WEB_URL);
+    const link = `${WEB_URL}${pathPrefix}61c6a6d7-178a-4cee-ac83-b5c43bb6f783.89570238.MMTP1QMYEA`;
+    expect(safeIncomingPath(link)).toBe(`/scan?qr=${encodeURIComponent(link)}`);
+    // The site says the same package may open its links (apps/web, served at
+    // /.well-known/assetlinks.json); Android compares the two when the app is installed.
+    const statements = JSON.parse(
+      readFileSync(join(root, "../web/public/.well-known/assetlinks.json"), "utf8"),
+    ) as { relation: string[]; target: { package_name: string } }[];
+    expect(statements.map((s) => s.target.package_name)).toEqual([expo.android.package]);
+    expect(statements[0]!.relation).toEqual(["delegate_permission/common.handle_all_urls"]);
+  });
+
+  it("builds a manifest with that filter beside lumiback://, never merged into it", async () => {
+    // The whole plugin chain, as `expo config --type introspect` runs it. Expo adds the app's
+    // scheme to VIEW filters already in the manifest; if it ever reached the verified one,
+    // lumiback://scan?qr=... would have to match the https host and path too and would stop
+    // opening the app. So: exactly two VIEW filters on MainActivity, each with one data entry.
+    const manifest = await introspectedManifest();
+    const application = manifest.manifest.application[0]!;
+    const main = application.activity.filter((a) => a.$["android:name"] === ".MainActivity");
+    expect(main).toHaveLength(1);
+    expect(main[0]!.$["android:launchMode"]).toBe("singleTask");
+    const filters = (main[0]!["intent-filter"] ?? []).map((f) => ({
+      autoVerify: f.$?.["android:autoVerify"],
+      actions: f.action.map((a) => a.$["android:name"]),
+      categories: (f.category ?? []).map((c) => c.$["android:name"]).sort(),
+      data: (f.data ?? []).map((d) => d.$),
+    }));
+    const categories = ["android.intent.category.BROWSABLE", "android.intent.category.DEFAULT"];
+    expect(filters).toEqual([
+      {
+        autoVerify: undefined,
+        actions: ["android.intent.action.VIEW"],
+        categories,
+        data: [{ "android:scheme": "lumiback" }],
+      },
+      {
+        autoVerify: "true",
+        actions: ["android.intent.action.VIEW"],
+        categories,
+        data: [
+          {
+            "android:scheme": "https",
+            "android:host": "lumiback.abhinesh.codes",
+            "android:pathPrefix": "/g/",
+          },
+        ],
+      },
+    ]);
+    // The launcher entries are untouched: six aliases, one enabled, MAIN/LAUNCHER only.
+    const launchers = application["activity-alias"] ?? [];
+    expect(launchers.map((a) => a.$["android:name"])).toEqual(VARIANTS.map((v) => v.alias));
+    expect(launchers.filter((a) => a.$["android:enabled"] === "true")).toHaveLength(1);
+    for (const alias of launchers) {
+      expect(alias.$["android:targetActivity"]).toBe(".MainActivity");
+      expect(alias["intent-filter"]).toEqual([
+        {
+          action: [{ $: { "android:name": "android.intent.action.MAIN" } }],
+          category: [{ $: { "android:name": "android.intent.category.LAUNCHER" } }],
+        },
+      ]);
+    }
+  }, 60_000);
 
   it("names the version of a build's own release", () => {
     // expo.version becomes Android's versionName: what Settings > Apps and the installer show.
