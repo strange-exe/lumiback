@@ -6,6 +6,7 @@ import { Text, View } from "react-native";
 import { api } from "@/lib/api";
 import { safeReturnNotice, type OutingShareStart, type SafeReturnOffer } from "@/lib/safe-return";
 import type { ShareSession } from "@/lib/types";
+import { useRefreshOnReturn } from "@/lib/use-refresh-on-return";
 import { openLocationSettings, settingsLabel } from "@/location/settings";
 import { isSendingFor, sendProblem, startOutingShare, type SendProblem } from "@/location/task";
 import { haptic } from "@/ui/haptics";
@@ -151,6 +152,8 @@ export function SafeReturnStatus({
       void check();
     }, [check]),
   );
+  // The share may have been stopped, or Android's location switched off, while away.
+  useRefreshOnReturn(() => void check());
 
   const send = async (): Promise<void> => {
     setBusy(true);

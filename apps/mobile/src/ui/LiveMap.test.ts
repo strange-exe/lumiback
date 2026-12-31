@@ -1,4 +1,4 @@
-import { mapPage } from "@/ui/LiveMap";
+import { mapNavigation, mapPage } from "@/ui/LiveMap";
 import { palettes } from "@/ui/theme";
 
 jest.mock("@/lib/config", () => ({ WEB_URL: "https://web.test" }));
@@ -19,5 +19,24 @@ describe("the live map's colours", () => {
       expect(html).toContain(`.leaflet-control-attribution a{color:${c.link}}`);
       expect(html).not.toContain(c.accent);
     }
+  });
+});
+
+describe("the live map's links", () => {
+  it("keeps its own document in the map", () => {
+    expect(mapNavigation("about:blank")).toBe("stay");
+    expect(mapNavigation("https://web.test")).toBe("stay");
+    expect(mapNavigation("https://web.test/")).toBe("stay");
+  });
+
+  it("sends the OpenStreetMap and Leaflet credits to the browser", () => {
+    expect(mapNavigation("https://www.openstreetmap.org/copyright")).toBe("open");
+    expect(mapNavigation("https://leafletjs.com")).toBe("open");
+  });
+
+  it("drops every other navigation", () => {
+    expect(mapNavigation("http://example.com")).toBe("drop");
+    expect(mapNavigation("intent://x")).toBe("drop");
+    expect(mapNavigation("javascript:alert(1)")).toBe("drop");
   });
 });

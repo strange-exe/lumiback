@@ -113,6 +113,61 @@ test("a chosen theme is saved with the other prefs and survives a reload", async
   expect((await loadPrefs()).theme).toBe("dusk");
 });
 
+/** Drops answers a failing test left queued, so they do not leak into the next test. */
+function resetStorage(): void {
+  mockGetItem.mockReset().mockImplementation(async () => null);
+}
+
+test("a failed read is tried again and not cached", async () => {
+  await jest
+    .isolateModulesAsync(async () => {
+      mockGetItem
+        .mockRejectedValueOnce(new Error("keystore busy"))
+        .mockRejectedValueOnce(new Error("keystore busy"))
+        .mockResolvedValueOnce(JSON.stringify({ theme: "dusk", onboarded: true }));
+      const prefs = jest.requireActual<typeof import("@/lib/prefs")>("@/lib/prefs");
+      // Both tries fail: defaults for now, and loadPrefs still resolves.
+      expect(await prefs.loadPrefs()).toEqual(DEFAULT_PREFS);
+      // Not cached: the next call reads again and gets the real settings.
+      const next = await prefs.loadPrefs();
+      expect(next.theme).toBe("dusk");
+      expect(next.onboarded).toBe(true);
+    })
+    .finally(resetStorage);
+});
+
+test("a write after a failed read does not store defaults over the real settings", async () => {
+  await jest
+    .isolateModulesAsync(async () => {
+      mockSetItem.mockClear();
+      const fail = new Error("keystore busy");
+      mockGetItem
+        .mockRejectedValueOnce(fail) // loadPrefs: first try
+        .mockRejectedValueOnce(fail) // loadPrefs: retry
+        .mockRejectedValueOnce(fail) // setPrefs reads again: first try
+        .mockRejectedValueOnce(fail) // setPrefs reads again: retry
+        .mockResolvedValueOnce(JSON.stringify({ theme: "led", hostelBoard: false }));
+      const prefs = jest.requireActual<typeof import("@/lib/prefs")>("@/lib/prefs");
+      await prefs.loadPrefs();
+      await prefs.setPrefs({ followRequests: false });
+      expect(mockSetItem).not.toHaveBeenCalled();
+      // Kept in memory meanwhile, so the switch shows as changed.
+      expect((await prefs.loadPrefs()).followRequests).toBe(false);
+      // That loadPrefs read the real settings; the next write keeps them and both changes.
+      await prefs.setPrefs({ shareStatus: false });
+      expect(mockSetItem).toHaveBeenCalledTimes(1);
+      const [, saved] = mockSetItem.mock.calls[0]!;
+      expect(JSON.parse(saved)).toEqual({
+        ...DEFAULT_PREFS,
+        theme: "led",
+        hostelBoard: false,
+        followRequests: false,
+        shareStatus: false,
+      });
+    })
+    .finally(resetStorage);
+});
+
 test.each([
   ["dark", "dark"],
   ["light", "light"],

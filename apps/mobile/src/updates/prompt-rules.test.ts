@@ -1,8 +1,11 @@
+import { TODAY_CACHE_MAX_AGE_MS, type CachedOuting, type TodayCache } from "@/lib/today-cache";
+
 import {
   announcedUpdateStep,
   CHECK_EVERY_MS,
   overTheAirProgress,
   promptAllowed,
+  requiredSheetPhone,
   shouldCheck,
   shouldPrompt,
   SNOOZE_MS,
@@ -89,5 +92,64 @@ test("an over-the-air update shows its download progress, then restarting", () =
     bar: false,
     percent: null,
     label: "Restarting…",
+  });
+});
+
+describe("requiredSheetPhone (the hostel office number on the required-build sheet)", () => {
+  const NOW = Date.parse("2026-12-31T15:00:00Z");
+  const HOUR = 60 * 60_000;
+  const trip: CachedOuting = {
+    destination: "Market",
+    left_at: new Date(NOW - 2 * HOUR).toISOString(),
+    expected_return_at: new Date(NOW + 2 * HOUR).toISOString(),
+    original_return_at: null,
+    out_via: "self",
+    office: { hostel: "A block", phone: "+919876543210" },
+  };
+  const kept = (outing: CachedOuting | null, savedAt = NOW - HOUR): TodayCache => ({
+    v: 1,
+    userId: "u1",
+    savedAt,
+    outing,
+  });
+
+  test("a fresh copy of an open trip with an office phone: that phone", () => {
+    expect(requiredSheetPhone(kept(trip), NOW)).toBe("+919876543210");
+  });
+
+  test("late (past the return time) still shows the phone", () => {
+    const late = { ...trip, expected_return_at: new Date(NOW - HOUR).toISOString() };
+    expect(requiredSheetPhone(kept(late), NOW)).toBe("+919876543210");
+  });
+
+  test("nothing kept, on campus, or no phone on record: no number", () => {
+    expect(requiredSheetPhone(null, NOW)).toBeNull();
+    expect(requiredSheetPhone(kept(null), NOW)).toBeNull();
+    expect(requiredSheetPhone(kept({ ...trip, office: null }), NOW)).toBeNull();
+    expect(
+      requiredSheetPhone(kept({ ...trip, office: { hostel: "A block", phone: null } }), NOW),
+    ).toBeNull();
+  });
+
+  test("a copy older than the offline limit is too stale to show", () => {
+    expect(requiredSheetPhone(kept(trip, NOW - TODAY_CACHE_MAX_AGE_MS), NOW)).toBe("+919876543210");
+    expect(requiredSheetPhone(kept(trip, NOW - TODAY_CACHE_MAX_AGE_MS - 1), NOW)).toBeNull();
+  });
+
+  test("a home leave is kept until a day past its return time, as on Today offline", () => {
+    const leave: CachedOuting = {
+      ...trip,
+      left_at: new Date(NOW - 72 * HOUR).toISOString(),
+      expected_return_at: new Date(NOW + 24 * HOUR).toISOString(),
+      home_leave: true,
+    };
+    // Saved three days ago: a trip copy that old is dropped, a leave copy still shows.
+    expect(requiredSheetPhone(kept(leave, NOW - 72 * HOUR), NOW)).toBe("+919876543210");
+    expect(requiredSheetPhone(kept({ ...trip }, NOW - 72 * HOUR), NOW)).toBeNull();
+    // A day past the return time, the leave copy goes too.
+    const back = Date.parse(leave.expected_return_at);
+    expect(
+      requiredSheetPhone(kept(leave, NOW - 72 * HOUR), back + TODAY_CACHE_MAX_AGE_MS + 1),
+    ).toBeNull();
   });
 });

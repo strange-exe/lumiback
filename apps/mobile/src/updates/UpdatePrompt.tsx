@@ -12,7 +12,10 @@ import {
 import { router } from "expo-router";
 import { AppState, Linking, View } from "react-native";
 
+import { telHref } from "@/lib/alerts";
 import { WEB_URL } from "@/lib/config";
+import { formatPhone } from "@/lib/office";
+import { loadTodayCache } from "@/lib/today-cache-store";
 import { haptic } from "@/ui/haptics";
 import { Button, FormError, T } from "@/ui/kit";
 import { Sheet } from "@/ui/sheet";
@@ -26,6 +29,7 @@ import {
   announcedUpdateStep,
   overTheAirProgress,
   promptAllowed,
+  requiredSheetPhone,
   shouldCheck,
   shouldPrompt,
   type Snooze,
@@ -311,6 +315,21 @@ function DownloadSheet({
   const mine = apk.kind !== "idle" && apk.build === update.build ? apk : null;
   const selfUpdate = canSelfUpdate(update);
 
+  // A required build can't be put off, so a student who is out gets the hostel office number
+  // from the trip Today kept offline (the server no longer answers this build). Read afresh each
+  // time the sheet opens, so a copy that went stale or was cleared drops the number.
+  const [phone, setPhone] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || !update.required) return;
+    let live = true;
+    void loadTodayCache().then((cache) => {
+      if (live) setPhone(requiredSheetPhone(cache, Date.now()));
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, update.required]);
+
   // The browser route: older Android quirks, or the in-app download failed.
   const openInBrowser = (): void => {
     haptic.tap();
@@ -395,6 +414,18 @@ function DownloadSheet({
           />
         )}
       </View>
+      {update.required && phone ? (
+        <View style={{ gap: space(2) }}>
+          <T tone="caption">Out right now? Hostel office: {formatPhone(phone)}</T>
+          <Button
+            label="Call the hostel office"
+            variant="secondary"
+            icon="call"
+            accessibilityLabel={`Call the hostel office, ${formatPhone(phone)}`}
+            onPress={() => void Linking.openURL(telHref(phone)).catch(() => undefined)}
+          />
+        </View>
+      ) : null}
     </Sheet>
   );
 }

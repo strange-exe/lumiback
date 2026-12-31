@@ -21,7 +21,16 @@ import type { Contacts, Profile as ProfileData } from "@/lib/types";
 import { useData } from "@/lib/use-data";
 import { canViewAs, isDeveloperAsSelf, useViewAs } from "@/lib/view-as";
 import { chipColours, Press, Row, Screen, Section, T } from "@/ui/kit";
-import { appearanceSummary, fonts, radius, space, type, useColors } from "@/ui/theme";
+import {
+  appearanceSummary,
+  avatarColours,
+  fonts,
+  radius,
+  space,
+  type,
+  useColors,
+  useIsDark,
+} from "@/ui/theme";
 import { CURRENT, NATIVE_BUILDS } from "@/updates/changelog";
 import { showUpdatePrompt, useNativeUpdate } from "@/updates/UpdatePrompt";
 
@@ -33,6 +42,7 @@ export default function Profile(): ReactNode {
   const loadContacts = useCallback(() => api<Contacts>("/contacts"), []);
   const { data: contacts } = useData(loadContacts);
   const c = useColors();
+  const avatar = avatarColours(c, useIsDark());
   const [signingOut, setSigningOut] = useState(false);
   const [savingData, setSavingData] = useState(false);
   const viewing = useViewAs();
@@ -68,14 +78,14 @@ export default function Profile(): ReactNode {
             width: 96,
             height: 96,
             borderRadius: 48,
-            backgroundColor: c.hero,
+            backgroundColor: avatar.fill,
             alignItems: "center",
             justifyContent: "center",
             boxShadow: c.shadow,
           }}
         >
           {/* The title step (31; was a 32 literal in an 88 dp circle). */}
-          <Text style={{ ...type.title, color: c.onHero }}>{initials || "?"}</Text>
+          <Text style={{ ...type.title, color: avatar.ink }}>{initials || "?"}</Text>
         </View>
         <View style={{ alignItems: "center", gap: space(1) }}>
           <T tone="title" accessibilityRole="header" style={{ textAlign: "center" }}>

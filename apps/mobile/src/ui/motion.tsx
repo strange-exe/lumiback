@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AccessibilityInfo, Animated, Easing, type StyleProp, type ViewStyle } from "react-native";
 
 /**
@@ -11,27 +11,53 @@ export function useReducedMotion(): boolean {
 }
 
 /**
+ * Android's "Remove animations", read once for the whole app: one native call and one listener,
+ * started by the first component that asks and stopped when the last one goes (the shape of the
+ * contrast store in surfaces.ts). Null until Android has answered.
+ */
+let setting: boolean | null = null;
+const listeners = new Set<() => void>();
+let stop: (() => void) | null = null;
+
+function set(next: boolean | null): void {
+  if (next === setting) return;
+  setting = next;
+  listeners.forEach((l) => l());
+}
+
+function start(): () => void {
+  let live = true;
+  void AccessibilityInfo.isReduceMotionEnabled()
+    .then((value) => live && set(value))
+    .catch(() => live && set(false));
+  const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", (value: boolean) =>
+    set(value),
+  );
+  return () => {
+    live = false;
+    sub?.remove();
+    setting = null;
+  };
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  stop ??= start();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      stop?.();
+      stop = null;
+    }
+  };
+}
+
+/**
  * The same setting, but null until Android has answered. Endless loops (the LED blink, the scan
  * band) wait for a false here, so they never start for someone who turned animations off.
  */
 export function useMotionSetting(): boolean | null {
-  const [reduced, setReduced] = useState<boolean | null>(null);
-  useEffect(() => {
-    let live = true;
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((value) => {
-        if (live) setReduced(value);
-      })
-      .catch(() => {
-        if (live) setReduced(false);
-      });
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduced);
-    return () => {
-      live = false;
-      sub.remove();
-    };
-  }, []);
-  return reduced;
+  return useSyncExternalStore(subscribe, () => setting);
 }
 
 /**

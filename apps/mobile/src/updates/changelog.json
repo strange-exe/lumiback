@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.28.2",
+    "date": "2026-12-31",
+    "kind": "fix",
+    "title": "Help you can always act on",
+    "summary": "The Help sheet always offers a call to your hostel office, and signing out, Today and the live map behave more reliably.",
+    "points": [
+      "While a help alert is sending, or if it fails, the Help sheet shows Call the hostel office, and you can close it: the alert keeps going.",
+      "Help and Call the hostel office sit higher on Today while you are out, clear of the Scan button.",
+      "On my way on the late check now opens Lumiback first, so a locked phone asks to be unlocked before it answers.",
+      "Signing out finishes within a few seconds, even with a weak connection.",
+      "Today refreshes when you come back to Lumiback or tap a notification.",
+      "Sending an outing request asks for notifications, so you hear when the office decides.",
+      "Tapping the map credits on a live share opens your browser instead of replacing the map.",
+      "Your initials on Profile are easier to see in dark mode, and the Scan button's line now sweeps down and back up."
+    ]
+  },
+  {
     "version": "1.28.1",
     "date": "2026-12-30",
     "kind": "feature",

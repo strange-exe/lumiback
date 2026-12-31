@@ -11,7 +11,11 @@ import {
 } from "react-native";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
+import { router } from "expo-router";
+
 import Onboarding from "@/app/onboarding";
+import { reportCaughtError } from "@/lib/error-handler";
+import { setPrefs as mockedSetPrefs } from "@/lib/prefs";
 import { offL1 } from "@/screens/layers.testing";
 import { DotBackground } from "@/ui/backdrop";
 import { Button } from "@/ui/kit";
@@ -33,6 +37,7 @@ jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => undefined),
 }));
+jest.mock("@/lib/error-handler", () => ({ reportCaughtError: jest.fn() }));
 jest.mock("@/notify/notify", () => ({ allowNotifications: jest.fn(() => Promise.resolve(true)) }));
 jest.mock("@/ui/haptics", () => ({ haptic: { tap: jest.fn(), success: jest.fn() } }));
 // The art is a native image; a named stand-in keeps its props for the assertions.
@@ -167,6 +172,29 @@ describe("the welcome tour's layout", () => {
     const source = readFileSync(join(__dirname, "..", "app", "onboarding.tsx"), "utf8");
     expect(source).not.toMatch(/height:\s*300\b/);
     expect(source).not.toMatch(/size=\{250\}/);
+  });
+});
+
+describe("finishing the welcome tour", () => {
+  it("finishing goes to Today even when saving fails", async () => {
+    const fail = new Error("keystore busy");
+    jest.mocked(mockedSetPrefs).mockRejectedValueOnce(fail);
+    jest.mocked(router.replace).mockClear();
+    const tree = await render(DEFAULT);
+    const button = (label: string): ReactTestInstance =>
+      tree.root.findAllByType(Button).find((b) => b.props.label === label)!;
+    for (let i = 0; i < TITLES.length - 1; i++) {
+      await act(async () => (button("Next").props.onPress as () => void)());
+    }
+    await act(async () => {
+      (button("Turn on notifications").props.onPress as () => void)();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mockedSetPrefs).toHaveBeenCalledWith({ onboarded: true });
+    expect(reportCaughtError).toHaveBeenCalledWith(fail);
+    expect(router.replace).toHaveBeenCalledWith("/today");
+    // The button is not left spinning for good.
+    expect(button("Turn on notifications").props.busy).toBe(false);
   });
 });
 

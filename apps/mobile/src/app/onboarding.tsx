@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { reportCaughtError } from "@/lib/error-handler";
 import { setPrefs } from "@/lib/prefs";
 import { allowNotifications } from "@/notify/notify";
 import { DotBackground } from "@/ui/backdrop";
@@ -66,10 +67,16 @@ export default function Onboarding(): ReactNode {
 
   const finish = async (askForNotifications: boolean): Promise<void> => {
     setBusy(true);
-    if (askForNotifications) await allowNotifications().catch(() => false);
-    await setPrefs({ onboarded: true });
-    haptic.success();
-    router.replace("/today");
+    try {
+      if (askForNotifications) await allowNotifications().catch(() => false);
+      // setPrefs updates the in-memory value before it writes, so Today is right even if the
+      // write fails; the failure is only reported.
+      await setPrefs({ onboarded: true }).catch(reportCaughtError);
+      haptic.success();
+      router.replace("/today");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (

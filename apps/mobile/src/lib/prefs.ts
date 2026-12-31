@@ -98,20 +98,32 @@ export function allSwitchesOn(prefs: Prefs, student: boolean): boolean {
   return notificationSwitches(student).every((key) => prefs[key]);
 }
 
+/** Whether storage has been read: until then nothing is written, so defaults never overwrite it. */
+let readOk = false;
+/** Changes made while the stored prefs could not be read: written once they can be. */
+let unsaved: Partial<Prefs> = {};
+
+const read = (): Promise<string | null> => SecureStore.getItemAsync(KEY);
+
 /**
  * Reads storage once per process (app or background task). Later calls return the prefs as they
- * are now, so a switch changed with setPrefs takes effect at once.
+ * are now, so a switch changed with setPrefs takes effect at once. A read that fails twice is not
+ * cached: defaults show meanwhile and the next call reads again. Never rejects.
  */
 export async function loadPrefs(): Promise<Prefs> {
-  loaded ??= SecureStore.getItemAsync(KEY)
-    .then(parsePrefs)
-    .catch(() => DEFAULT_PREFS)
-    .then((p) => {
-      current = p;
+  const mine = (loaded ??= read()
+    .catch(read) // one retry: a Keystore hiccup at start-up
+    .then((raw) => {
+      readOk = true;
+      current = { ...parsePrefs(raw), ...unsaved };
       listeners.forEach((l) => l());
-      return p;
-    });
-  await loaded;
+      return current;
+    }));
+  try {
+    await mine;
+  } catch {
+    if (loaded === mine) loaded = null;
+  }
   return current;
 }
 
@@ -130,6 +142,12 @@ export async function setPrefs(patch: Partial<Prefs>): Promise<void> {
   current = { ...current, ...patch };
   if (patch.appearance) applyAppearance(current);
   listeners.forEach((l) => l());
+  if (!readOk) {
+    unsaved = { ...unsaved, ...patch };
+    await loadPrefs(); // reads again; merges `unsaved` when it works
+    if (!readOk) return; // still unreadable: kept in memory for this run, nothing overwritten
+  }
+  unsaved = {};
   await SecureStore.setItemAsync(KEY, JSON.stringify(current));
 }
 

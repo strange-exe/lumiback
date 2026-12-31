@@ -6,7 +6,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from "rea
 import Today from "@/app/(app)/today/index";
 import { api, ApiError } from "@/lib/api";
 import { setPrefs } from "@/lib/prefs";
-import type { BoardPost, Outing, TodayRules } from "@/lib/types";
+import type { BoardPost, Outing, OutingRequest, TodayRules } from "@/lib/types";
 import { problemNotice } from "@/notify/plan";
 import { flat, offL1, words } from "@/screens/layers.testing";
 import { palettes } from "@/ui/theme";
@@ -101,6 +101,7 @@ let mockPosts: BoardPost[] = [];
 let current: Outing | null = null;
 let failCurrent = false;
 let recent: Outing[] = [];
+let request: OutingRequest | null = null;
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 const HOUR = 3_600_000;
@@ -150,6 +151,7 @@ beforeEach(() => {
   current = null;
   failCurrent = false;
   recent = [];
+  request = null;
   mockProblem = null;
   call.mockReset();
   call.mockImplementation((async (path: string, init?: { method?: string }) => {
@@ -169,7 +171,7 @@ beforeEach(() => {
       };
     }
     if (path.startsWith("/outings?")) return { items: recent, next_cursor: null };
-    if (path === "/outings/request") return null;
+    if (path === "/outings/request") return request;
     if (path === "/profile") return { emergency_email: null, emergency_name: null };
     throw new Error(`unexpected ${init?.method ?? "GET"} ${path}`);
   }) as typeof api);
@@ -278,6 +280,80 @@ describe("the student's Today", () => {
     jest.spyOn(AccessibilityInfo, "isHighTextContrastEnabled").mockResolvedValue(true);
     const tree = await render();
     expect(fillOf(text(tree, "Share live location"))).toBe(c.surface);
+  });
+
+  it("reloads when the app comes back to the front", async () => {
+    const handlers: ((state: RN.AppStateStatus) => void)[] = [];
+    jest.spyOn(RN.AppState, "addEventListener").mockImplementation((_type, listener) => {
+      handlers.push(listener as (state: RN.AppStateStatus) => void);
+      return { remove: jest.fn() } as unknown as ReturnType<typeof RN.AppState.addEventListener>;
+    });
+    await render();
+    const loads = (): number => call.mock.calls.filter(([p]) => p === "/outings/current").length;
+    const before = loads();
+    expect(before).toBeGreaterThan(0);
+    await act(async () => {
+      handlers.forEach((h) => h("active"));
+      await Promise.resolve();
+    });
+    expect(loads()).toBe(before + 1);
+  });
+
+  it("puts Help before the phase strip while out, clear of the dock's Scan button", async () => {
+    current = trip({ office: { hostel: "Ganga", name: null, phone: null } });
+    const tree = await render();
+    // Document order: findAll walks the tree depth first, top of the page to bottom.
+    const all = tree.root.findAll(() => true);
+    const help = all.findIndex((n) => n.props.label === "Help");
+    const strip = all.findIndex(
+      (n) =>
+        typeof n.props.accessibilityLabel === "string" && /^Left /.test(n.props.accessibilityLabel),
+    );
+    expect(help).toBeGreaterThan(-1);
+    expect(strip).toBeGreaterThan(-1);
+    expect(help).toBeLessThan(strip);
+  });
+
+  describe("while an outing request is waiting", () => {
+    const pending = (): OutingRequest => ({
+      id: "q1",
+      day: iso(Date.now()).slice(0, 10),
+      purpose: "Shopping",
+      requested_minutes: null,
+      status: "pending",
+      note: null,
+      decided_at: null,
+      created_at: iso(Date.now() - HOUR / 2),
+      used: false,
+      again: false,
+    });
+    const offCards = (tree: ReactTestRenderer): number =>
+      tree.root.findAllByType(Text).filter((t) => words(t) === problemNotice("ask", false).title)
+        .length;
+
+    it("says so when notifications are off", async () => {
+      request = pending();
+      mockProblem = "ask";
+      const tree = await render();
+      expect(offCards(tree)).toBe(1);
+      expect(
+        text(tree, "You won't hear when the hostel office decides. Open Lumiback to check"),
+      ).toBeDefined();
+    });
+
+    it("shows nothing extra when notifications work", async () => {
+      request = pending();
+      const tree = await render();
+      expect(offCards(tree)).toBe(0);
+    });
+
+    it("shows only one notifications card while out", async () => {
+      request = pending();
+      current = trip();
+      mockProblem = "ask";
+      const tree = await render();
+      expect(offCards(tree)).toBe(1);
+    });
   });
 
   // Spec section 6 test 1 checks the tokens in all 6 palettes; the walk does too.

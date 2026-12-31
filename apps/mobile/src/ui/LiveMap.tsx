@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useColorScheme, View } from "react-native";
+import { Linking, useColorScheme, View } from "react-native";
 import { WebView } from "react-native-webview";
 
 import { WEB_URL } from "@/lib/config";
@@ -86,6 +86,16 @@ export function mapPage(c: Colors, dark: boolean): string {
 }
 
 /**
+ * What the map does with a navigation: "stay" for its own document, "open" for a web link (the
+ * OpenStreetMap and Leaflet credits), which goes to the browser, "drop" for the rest. Without
+ * this a tapped credit loaded inside the map box, which has no back control, and the dot was gone.
+ */
+export function mapNavigation(url: string): "stay" | "open" | "drop" {
+  if (url === "about:blank" || url === WEB_URL || url === `${WEB_URL}/`) return "stay";
+  return /^https:\/\//i.test(url) ? "open" : "drop";
+}
+
+/**
  * A live dot on a map. `paused` greys the dot (stale or not sending). `fake` adds a red dot for
  * a position from a mock-location app, framed together with the real one.
  */
@@ -147,6 +157,12 @@ export function LiveMap({
           originWhitelist={["*"]}
           // Base URL gives OSM's tile servers a proper Referer, as their usage policy asks.
           source={{ html, baseUrl: WEB_URL }}
+          // Keep "*" above: a narrower list makes the library open other origins itself.
+          onShouldStartLoadWithRequest={({ url }) => {
+            const what = mapNavigation(url);
+            if (what === "open") void Linking.openURL(url).catch(() => undefined);
+            return what === "stay";
+          }}
           onMessage={(e) => e.nativeEvent.data === "ready" && setReady(true)}
           onLoadStart={() => setReady(false)}
           onError={() => setFailed(true)}

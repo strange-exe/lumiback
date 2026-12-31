@@ -54,6 +54,7 @@ import {
 import { loadTodayCache, saveTodayCache } from "@/lib/today-cache-store";
 import { useData } from "@/lib/use-data";
 import { useNow } from "@/lib/use-now";
+import { useRefreshOnReturn } from "@/lib/use-refresh-on-return";
 import { sentence } from "@/lib/words";
 import { syncLeaveChannels } from "@/notify/channels";
 import {
@@ -152,6 +153,11 @@ function StaffToday(): ReactNode {
     [poster],
   );
   const board = useData(loadBoard);
+  // Back in the app, or a notification tapped: the interval below doesn't fire at that moment.
+  useRefreshOnReturn(() => {
+    void refetch();
+    void board.refetch();
+  });
   const [noticing, setNoticing] = useState(false);
   // Keep the counts current while Today is on screen, like the website's register.
   useFocusEffect(
@@ -322,6 +328,9 @@ function StudentToday(): ReactNode {
   const { data, error, loading, refreshing, reload, refetch } = useData(load);
   // Answered "Are you OK?" from the notification shade while Today is open: show it here too.
   useLateCheckAnswered(() => void refetch());
+  // Back in the app (left open overnight, an approval decided meanwhile) or a notification
+  // tapped while Today is on top: neither changes focus, so useData alone wouldn't reload.
+  useRefreshOnReturn(() => void refetch());
   const offline = data?.offline ?? null;
   // Offline: try again every so often while Today is on screen (pull down works too).
   useFocusEffect(
@@ -394,6 +403,11 @@ function StudentToday(): ReactNode {
       {data ? <ErrorPane message={error} /> : null}
       {data?.rules ? (
         <RulesCard rules={data.rules} request={data.request} onChange={reload} />
+      ) : null}
+      {/* Waiting for the office's answer: say so if its notification can't arrive. Out, the
+          Out view already shows this card. */}
+      {data?.request?.status === "pending" && !data.outing ? (
+        <NotificationProblemCard offBody="You won't hear when the hostel office decides. Open Lumiback to check: this page shows the answer." />
       ) : null}
       {/* Home leave: only while bookings are open, or for a leave the student already has. */}
       {data?.leave && showLeaveCard(data.leaveBooking, data.leave.open) ? (
@@ -842,14 +856,14 @@ function Out({
       {/* The "are you OK?" check and the reminders come as notifications: say when they can't. */}
       <NotificationProblemCard />
 
+      {/* Who to call while out or late, and Help (confirmed first). */}
+      <OutOffice office={outing.office} />
+
       {/* The strip's times are today's; a leave is due back on another day (the board says). */}
       {leave ? null : <PhaseStrip outing={outing} overdue={overdue} />}
 
       {/* Once per outing, while the server still offers it (never on home leave). */}
       {leave ? null : <RunningLate outing={outing} onDone={onChange} />}
-
-      {/* Who to call while out or late, and Help (confirmed first). */}
-      <OutOffice office={outing.office} />
 
       {leave ? (
         <Text style={[type.caption, { color: c.muted, textAlign: "center" }]}>

@@ -7,6 +7,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { setPrefs } from "@/lib/prefs";
 import {
   appearanceSummary,
+  avatarColours,
   DEFAULT_THEME,
   dock,
   fonts,
@@ -248,6 +249,23 @@ describe("colour themes", () => {
       expect(failing).toEqual([]);
     });
   }
+});
+
+describe("Profile's avatar", () => {
+  it("stands out from the page in every palette, its initials readable on it", () => {
+    for (const [name, c] of Object.entries(palettes)) {
+      const { fill, ink } = avatarColours(c, name.endsWith("/dark"));
+      expect([name, ratio(fill, c.page) >= 3]).toEqual([name, true]);
+      expect([name, ratio(ink, fill) >= 4.5]).toEqual([name, true]);
+    }
+  });
+
+  it("keeps the light themes' dark disc exactly as it was", () => {
+    for (const [name, c] of Object.entries(palettes)) {
+      if (name.endsWith("/light"))
+        expect(avatarColours(c, false)).toEqual({ fill: c.hero, ink: c.onHero });
+    }
+  });
 });
 
 describe("ambient light and glass tokens", () => {
