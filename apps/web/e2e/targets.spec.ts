@@ -3,6 +3,7 @@ import type { Locator } from "@playwright/test";
 import { ADMIN_STATE } from "../playwright.config";
 
 import { expect, test } from "./fixtures";
+import { allowLocation, startSharing, stopSharing, stubMapTiles } from "./helpers";
 
 /**
  * Standalone controls on the redesigned screens (Phase 1's exemplars, then the AuthShell family
@@ -70,10 +71,29 @@ test.describe("signed out", () => {
       .getByRole("link", { name: "Have a join code?" });
     await expectTall(link, "Have a join code?");
   });
+
+  test("watch: the way to a new code is a 48 px target", async ({ page }) => {
+    // A made-up share: the page says it isn't available and offers the join page.
+    await page.goto("/watch/00000000-0000-4000-8000-000000000000");
+    await expectTall(page.getByRole("link", { name: "Enter a new code" }), "Enter a new code");
+  });
 });
 
 test.describe("student", () => {
   test.use({ viewport: PHONE });
+
+  test("the live map's zoom buttons are 48 px targets", async ({ page }) => {
+    await allowLocation(page.context());
+    await stubMapTiles(page.context());
+    await startSharing(page);
+    // The watch page draws the same map (components/map/LiveMap.tsx), so this covers both.
+    for (const name of ["Zoom in", "Zoom out"]) {
+      const box = (await page.getByRole("button", { name }).boundingBox())!;
+      expect(box.height, `${name}: ${JSON.stringify(box)}`).toBeGreaterThanOrEqual(48);
+      expect(box.width, `${name}: ${JSON.stringify(box)}`).toBeGreaterThanOrEqual(48);
+    }
+    await stopSharing(page);
+  });
 
   test("the main nav and the footer links are 48 px targets on every student page", async ({
     page,

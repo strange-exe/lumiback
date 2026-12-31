@@ -936,12 +936,13 @@ h1[tabindex="-1"]:focus {
   color: var(--link);
 }
 
+/* Zoom in and out: 48 px targets, like every standalone control. */
 .live-map.leaflet-container .leaflet-bar a {
   background: var(--surface);
   border-color: var(--line);
-  width: 36px;
-  height: 36px;
-  line-height: 36px;
+  width: 48px;
+  height: 48px;
+  line-height: 48px;
 }
 
 /* The person: a dot in the theme's signal colour (--led: Gate glass's teal, LED night's orange,

@@ -104,6 +104,9 @@ test.describe("live sharing", () => {
       );
     }
     await expect(guest.getByRole("region", { name: /accurate to about 12 metres/ })).toBeVisible();
+    // A 48 px target, like every standalone control (redesign.md 2.1).
+    const maps = (await guest.getByRole("link", { name: "Open in Google Maps" }).boundingBox())!;
+    expect(maps.height, JSON.stringify(maps)).toBeGreaterThanOrEqual(48);
 
     // The student moves; the guest's map follows without a reload.
     await page.context().setGeolocation({ latitude: 30.2701, longitude: 77.9969, accuracy: 30 });

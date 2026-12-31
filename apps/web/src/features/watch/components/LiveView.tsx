@@ -164,7 +164,10 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
             ? "Their location is no longer visible to you."
             : "It may have ended, or this browser hasn't joined it. Ask them for a new code."}
         </p>
-        <Link href="/join" className="font-bold text-accent underline-offset-4 hover:underline">
+        <Link
+          href="/join"
+          className="inline-flex min-h-12 items-center font-bold text-accent underline-offset-4 hover:underline"
+        >
           Enter a new code
         </Link>
       </section>
@@ -271,7 +274,7 @@ export function LiveView({ sessionId }: { sessionId: string }): ReactNode {
           href={`https://www.google.com/maps/search/?api=1&query=${location.lat},${location.lng}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="self-start font-bold text-accent underline-offset-4 hover:underline"
+          className="inline-flex min-h-12 items-center self-start font-bold text-accent underline-offset-4 hover:underline"
         >
           Open in Google Maps
         </a>
