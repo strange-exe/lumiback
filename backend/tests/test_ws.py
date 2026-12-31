@@ -253,6 +253,71 @@ def test_malformed_messages_close_the_connection(connect, shared):
     assert closed_with(ws) == 4400
 
 
+def test_an_oversize_message_closes_the_connection(connect, client, shared):
+    """The application's own check; the server's frame limit (--ws-max-size) sits in front of
+    it in production and cannot be reached through the test client."""
+    ws = connect(bearer(shared["arjun"]))
+    ws.send_json({"type": "subscribe", "session_id": shared["id"], "pad": "x" * 5000})
+    assert closed_with(ws) == 4400
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "auth", "token": bearer(shared["arjun"]), "pad": "x" * 5000})
+        assert closed_with(ws) == 4401
+
+
+def test_a_message_flood_closes_the_connection(connect, shared, monkeypatch):
+    monkeypatch.setattr(ws_module, "MAX_MESSAGES", 3)
+    ws = connect(bearer(shared["arjun"]))
+    for _ in range(3):
+        ws.send_json({"type": "unsubscribe", "session_id": shared["id"]})
+        assert ws.receive_json()["type"] == "unsubscribed"
+    ws.send_json({"type": "unsubscribe", "session_id": shared["id"]})
+    assert closed_with(ws) == 4400
+
+
+def test_an_unknown_guest_token_is_rejected(client, shared):
+    """A made-up guest token is not kept open as a "guest" waiting for its first subscribe."""
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "auth", "guest_token": "x" * 40})
+        assert closed_with(ws) == 4401  # and never "ready"
+
+
+def test_one_credential_gets_a_few_sockets_only(connect, client, shared, monkeypatch):
+    monkeypatch.setattr(ws_module, "MAX_CONNECTIONS_PER_PRINCIPAL", 2)
+    token = bearer(shared["arjun"])
+    first, second = connect(token), connect(token)
+    with client.websocket_connect("/ws") as third:
+        third.send_json({"type": "auth", "token": token})
+        assert closed_with(third) == 1013
+    other = connect(bearer(shared["riya"]))  # someone else is not counted with them
+    assert subscribe(second, shared["id"])["type"] == "subscribed"  # the kept ones still work
+
+    first.close()
+    for _ in range(50):  # the server notices the close on its own task
+        if client.app.state.sockets.total == 2:
+            break
+        time.sleep(0.02)
+    again = connect(token)
+    assert subscribe(again, shared["id"])["type"] == "subscribed"
+    other.close()
+
+
+def test_open_sockets_are_capped_in_total(connect, client, shared, monkeypatch):
+    monkeypatch.setattr(ws_module, "MAX_CONNECTIONS", 2)
+    first = connect(bearer(shared["arjun"]))
+    with client.websocket_connect("/ws"):  # counted before it authenticates
+        with pytest.raises(WebSocketDisconnect) as exc:
+            with client.websocket_connect("/ws"):
+                pass
+        assert exc.value.code == 1013  # refused at the handshake
+    for _ in range(50):
+        if client.app.state.sockets.total == 1:
+            break
+        time.sleep(0.02)
+    assert client.app.state.sockets.total == 1  # a refused or closed socket frees its place
+    connect(bearer(shared["riya"]))
+    first.close()
+
+
 def test_closing_a_socket_unsubscribes_it(connect, client, shared):
     ws = connect(bearer(shared["arjun"]))
     subscribe(ws, shared["id"])

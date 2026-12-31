@@ -154,6 +154,7 @@ def create_app(settings: Settings | None = None, *, start_jobs: bool = True) -> 
     )
     app.state.settings = settings
     app.state.hub = Hub()
+    app.state.sockets = ws.Sockets()  # open live sockets, for the caps (api/ws.py)
     app.state.leave_timers = leaving.Timers()  # closing share tabs (services/leaving.py)
     app.state.mailer = make_mailer(settings)
     set_reply_to(settings.email_reply_to)  # emails invite replies only when they can arrive

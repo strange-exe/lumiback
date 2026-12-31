@@ -27,9 +27,13 @@ services:
     # preDeployCommand, so this runs on every wake: the check (psycopg only) skips alembic when
     # the database is already at the recorded head, and on any doubt or error alembic runs as
     # before (scripts/migrate_if_behind.py).
+    # --ws-max-size: the largest message a live socket may send, in bytes (uvicorn's default is
+    # 16 MiB). Clients only send an auth message and subscribes (app/api/ws.py); a longer one
+    # closes the socket with 1009.
     startCommand: >-
       { .venv/bin/python scripts/migrate_if_behind.py check || .venv/bin/alembic upgrade head; } &&
       exec .venv/bin/uvicorn app.main:create_app --factory --host 0.0.0.0 --port $PORT
+      --ws-max-size 8192
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION # fully qualified, as Render requires (pyproject: >=3.13)
