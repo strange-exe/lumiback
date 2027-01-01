@@ -21,7 +21,7 @@ update, the sweep) never waits longer than that for one slow viewer. They can co
 Limits. This path is outside the request body limit and the rate limiter, so it carries its own:
 the server refuses an incoming message over its --ws-max-size before reading it (render.yaml;
 MAX_MESSAGE_BYTES is the check on what did arrive), a guest token must belong to a viewer
-before the socket is kept, sockets still waiting to authenticate are capped per address,
+before the socket is kept, sockets still waiting for their first message are capped per address,
 signed-in sockets are capped in total, per credential and per sharer's guests (1013 past any),
 and a connection sending more than MAX_MESSAGES in MESSAGE_WINDOW is closed (4400). A silent
 socket is closed when its token expires (4401, after "reauth_required") and a socket with no
@@ -68,13 +68,15 @@ CLOSE_TRY_AGAIN = 1013  # RFC 6455's "try again later": too slow or over a cap, 
 # points, not measured: every refusal is logged (at most once a minute), so a cap that real
 # use reaches shows up there.
 MAX_CONNECTIONS = 300  # signed-in sockets
-# Sockets still waiting to authenticate, per address (deps.client_ip). The website's server
-# opens every watch page's socket from its one address, but it authenticates at once, so its
-# sockets wait for milliseconds and never pile up here.
+# Sockets that haven't sent their first message yet, per address (deps.client_ip). The
+# website's server opens every watch page's socket from its one address, but sends the auth
+# message as soon as it connects, so its sockets stop counting here within milliseconds (the
+# check of that message, a database read, is not counted).
 MAX_UNAUTHENTICATED_PER_IP = 20
 # Guest sockets on the shares of one account: guest links are cheap to make (one per code
-# redeemed), so without this one account could hold most of MAX_CONNECTIONS.
-MAX_GUEST_SOCKETS_PER_SHARER = 50
+# redeemed) and a pending guest's socket has no token to expire, so without this one account
+# could hold most of MAX_CONNECTIONS. A share's real guests are a few people, a tab or two each.
+MAX_GUEST_SOCKETS_PER_SHARER = 20
 # A signed-in socket with no subscription is closed after this long (4400): a viewer's client
 # subscribes as soon as it is ready, so an empty socket only holds a place.
 SUBSCRIBE_GRACE = 30.0  # seconds
@@ -86,6 +88,12 @@ MAX_CONNECTIONS_PER_PRINCIPAL = 5
 MAX_MESSAGES = 30
 MESSAGE_WINDOW = 60.0  # seconds
 REFUSAL_LOG_EVERY = 60.0  # seconds
+
+
+def _uncount[K](counter: Counter[K], key: K) -> None:
+    counter[key] -= 1
+    if counter[key] <= 0:
+        del counter[key]  # no empty entries left behind for keys that are gone
 
 
 class Sockets:
@@ -111,10 +119,8 @@ class Sockets:
         return True
 
     def leave(self, ip: str) -> None:
-        """The socket authenticated or went: it no longer waits."""
-        self.unauthenticated[ip] -= 1
-        if self.unauthenticated[ip] <= 0:
-            del self.unauthenticated[ip]
+        """The socket sent its first message or went: it no longer waits."""
+        _uncount(self.unauthenticated, ip)
 
     def claim(self, key: uuid.UUID | bytes, sharer: uuid.UUID | None = None) -> bool:
         """Counts a signed-in socket; False past any cap (nothing was counted). `sharer`: the
@@ -135,14 +141,11 @@ class Sockets:
         return True
 
     def release(self, key: uuid.UUID | bytes, sharer: uuid.UUID | None = None) -> None:
+        """Uncounts a signed-in socket that `claim` counted, with the same arguments."""
         self.total -= 1
-        self._by_principal[key] -= 1
-        if self._by_principal[key] <= 0:
-            del self._by_principal[key]
+        _uncount(self._by_principal, key)
         if sharer is not None:
-            self._guests_by_sharer[sharer] -= 1
-            if self._guests_by_sharer[sharer] <= 0:
-                del self._guests_by_sharer[sharer]
+            _uncount(self._guests_by_sharer, sharer)
 
     def _refused(self, what: str, cap: int) -> None:
         # Never per refusal: a flood would otherwise write a log line for every attempt.
@@ -173,12 +176,12 @@ class Connection:
         sharer: uuid.UUID | None = None,
     ) -> None:
         self.ws = websocket
-        self.sharer = sharer  # a guest's: whose share its link belongs to
         self.app = websocket.app
         self.hub: Hub = websocket.app.state.hub
         self.principal = principal
         self.token_expires_at = token_expires_at
         self.sign_in = sign_in  # the device's sign-in (refresh-token family), if named
+        self.sharer = sharer  # a guest's: whose share its link belongs to
         self.subscriptions: dict[uuid.UUID, object] = {}
         self.pending: set[uuid.UUID] = set()
         self._send_lock = asyncio.Lock()
@@ -333,6 +336,8 @@ class Connection:
         self.pending.discard(session_id)
         if handler is not None:
             self.hub.unsubscribe(session_id, handler)  # type: ignore[arg-type]
+            if not self.subscriptions:  # its last one: SUBSCRIBE_GRACE starts again, only here
+                self.empty_since = time.monotonic()
 
     def unsubscribe_all(self) -> None:
         for session_id in list(self.subscriptions):
@@ -435,20 +440,25 @@ async def live(websocket: WebSocket) -> None:
     waiting = True
     try:
         await websocket.accept()
-        conn = await _sign_in(websocket)
-        sockets.leave(ip)
+        first = await _first_message(websocket)
+        sockets.leave(ip)  # before its check: only a silent socket counts against the address
         waiting = False
-        if conn is not None:
-            await _serve(conn, sockets)
+        if first is None:
+            return
+        conn = await _authenticate(websocket, first)
+        if conn is None:
+            await websocket.close(code=CLOSE_UNAUTHENTICATED, reason="invalid credentials")
+            return
+        await _serve(conn, sockets)
     finally:
         if waiting:
             sockets.leave(ip)
 
 
-async def _sign_in(websocket: WebSocket) -> Connection | None:
+async def _first_message(websocket: WebSocket) -> dict | None:
     """The first message, which must authenticate. None: the socket was closed or is gone."""
     try:
-        first = await asyncio.wait_for(_receive(websocket), AUTH_TIMEOUT)
+        return await asyncio.wait_for(_receive(websocket), AUTH_TIMEOUT)
     except WebSocketDisconnect:
         # Gone already, or closed by the server for a message over its size limit (1009).
         # Nothing is left to close: a second close there raises and logs a traceback per try.
@@ -457,11 +467,6 @@ async def _sign_in(websocket: WebSocket) -> Connection | None:
         if websocket.application_state == WebSocketState.CONNECTED:
             await websocket.close(code=CLOSE_UNAUTHENTICATED, reason="authenticate first")
         return None
-
-    conn = await _authenticate(websocket, first)
-    if conn is None:
-        await websocket.close(code=CLOSE_UNAUTHENTICATED, reason="invalid credentials")
-    return conn
 
 
 async def _serve(conn: Connection, sockets: Sockets) -> None:
@@ -503,10 +508,7 @@ async def _serve(conn: Connection, sockets: Sockets) -> None:
             if kind == "subscribe":
                 await conn.subscribe(session_id)
             elif kind == "unsubscribe":
-                had_any = bool(conn.subscriptions)
                 conn.unsubscribe(session_id)
-                if had_any and not conn.subscriptions:  # the grace restarts only here
-                    conn.empty_since = time.monotonic()
                 await conn.send({"type": "unsubscribed", "session_id": str(session_id)})
             else:
                 await conn.close(CLOSE_PROTOCOL, "unknown message type")

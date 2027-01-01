@@ -301,12 +301,16 @@ def test_one_credential_gets_a_few_sockets_only(connect, client, shared, monkeyp
     other.close()
 
 
-def wait_for_total(client, n: int) -> None:
+def eventually(check) -> None:
     for _ in range(50):  # the server notices a close on its own task
-        if client.app.state.sockets.total == n:
+        if check():
             return
         time.sleep(0.02)
-    assert client.app.state.sockets.total == n
+    assert check()
+
+
+def wait_for_total(client, n: int) -> None:
+    eventually(lambda: client.app.state.sockets.total == n)
 
 
 def test_signed_in_sockets_are_capped_in_total(connect, client, shared, monkeypatch):
@@ -344,12 +348,27 @@ def test_sockets_that_have_not_signed_in_are_capped_per_address(
             with client.websocket_connect("/ws"):
                 pass
         assert exc.value.code == 1013  # refused at the handshake
-    for _ in range(50):
-        if not client.app.state.sockets.unauthenticated:
-            break
-        time.sleep(0.02)
+    eventually(lambda: not client.app.state.sockets.unauthenticated)
     ws = connect(bearer(shared["arjun"]))  # the place is free again once it went
     ws.close()
+
+
+def test_a_slow_sign_in_check_holds_no_place_for_its_address(connect, client, shared, monkeypatch):
+    """The website's server opens every watch page's socket from one address and sends the
+    auth message at once: a slow database check of it must not count as waiting."""
+    monkeypatch.setattr(ws_module, "MAX_UNAUTHENTICATED_PER_IP", 1)
+    real = ws_module._authenticate
+
+    async def slow(websocket, message):
+        await asyncio.sleep(3)  # longer than eventually() waits
+        return await real(websocket, message)
+
+    monkeypatch.setattr(ws_module, "_authenticate", slow)
+    with client.websocket_connect("/ws") as first:
+        first.send_json({"type": "auth", "token": bearer(shared["arjun"])})
+        eventually(lambda: not client.app.state.sockets.unauthenticated)
+        connect(bearer(shared["riya"]))  # admitted while the first is still being checked
+        assert first.receive_json() == {"type": "ready"}
 
 
 def test_a_socket_that_never_subscribes_is_closed(connect, shared, monkeypatch):

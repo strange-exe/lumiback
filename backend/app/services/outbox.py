@@ -90,13 +90,16 @@ OVER_NOTICE_BUDGET = "notice email budget used up"
 # Email-only kinds that are safety mail, never counted (NoticeBudget): an escalation, Help to a
 # contact, the office's own error digest (services/error_reports.py, at most one a period), and
 # the old address told of an email change (only staff can make one). Any other email-only kind
-# is account mail, within ACCOUNT_MAIL_*: decided by kind, so a new kind is counted until it is
-# named here.
+# is account mail, counted (NoticeBudget.take_account_mail): decided by kind, so a new kind is
+# counted until it is named here.
 SAFETY_EMAIL_KINDS = frozenset({"escalation", "help_contact", "error_digest", "email_changed"})
-# Account mail ("your password was changed"): a user can trigger it again and again, so it has
-# its own small budget, apart from notices so neither can hold back the other.
-ACCOUNT_MAIL_PER_DAY = 10  # the whole service
+# Account mail ("your password was changed"): a user can trigger it again and again, so it is
+# sign-in email, counted in the same service-wide budget as sign-up codes and resets
+# (settings.auth_emails_per_day), which keeps the provider's headroom for safety email
+# (config.py), and at most this many a day for one account.
 ACCOUNT_MAIL_PER_ACCOUNT_PER_DAY = 3
+# The scope api/auth.py's _email_budgets counts every sign-in email in, the whole service's.
+SIGN_IN_EMAIL_SCOPE = "email:all"
 # One pass stops claiming after this, and cuts off a push still waiting then, so a dead push
 # service can't hold the sweep (whose health check goes stale after 90 s); the rest wait for
 # the next pass. An email in progress finishes (its own timeout is 15 s).
@@ -230,14 +233,17 @@ class NoticeBudget:
     and urgent alerts. Those are never counted here, so a flood of notices a student can
     trigger (share started, contact invites) can't use up what safety email needs (audit run-25
     NV). Past the budget a notice email is dropped; anyone with the app still gets its push.
-    Account mail has a budget of its own here (take_account_mail, audit run-27 NV)."""
+    Account mail is counted here too, as sign-in email (take_account_mail, audit run-27 NV)."""
 
     SCOPE = "email:notices"
-    ACCOUNT_SCOPE = "email:account"
+    ACCOUNT_SCOPE = "email:account"  # one account's account mail
 
-    def __init__(self, limiter: RateLimiter, per_day: int) -> None:
+    def __init__(
+        self, limiter: RateLimiter, per_day: int, sign_in_per_day: int | None = None
+    ) -> None:
         self._limiter = limiter
         self.per_day = per_day
+        self.sign_in_per_day = sign_in_per_day  # settings.auth_emails_per_day
 
     async def take(self) -> list[int]:
         try:
@@ -248,12 +254,15 @@ class NoticeBudget:
             raise _OverBudget from None
 
     async def take_account_mail(self, user_id: uuid.UUID | None) -> list[int]:
-        """A place for one account-mail email, from the service's and the account's budgets."""
+        """A place for one account-mail email, from the sign-in budget and the account's."""
         day = 86_400
-        keys = [(self.ACCOUNT_SCOPE, "", Limit(max_hits=ACCOUNT_MAIL_PER_DAY, window_seconds=day))]
+        keys = []
+        if self.sign_in_per_day is not None:
+            everyone = Limit(max_hits=self.sign_in_per_day, window_seconds=day)
+            keys.append((SIGN_IN_EMAIL_SCOPE, "", everyone))
         if user_id is not None:
             per_account = Limit(max_hits=ACCOUNT_MAIL_PER_ACCOUNT_PER_DAY, window_seconds=day)
-            keys.append((f"{self.ACCOUNT_SCOPE}:user", str(user_id), per_account))
+            keys.append((self.ACCOUNT_SCOPE, str(user_id), per_account))
         try:
             return await self._limiter.hit_all(keys)
         except RateLimited:
