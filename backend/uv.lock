@@ -558,7 +558,7 @@ wheels = [
 
 [[package]]
 name = "outing-backend"
-version = "1.61.19"
+version = "1.61.20"
 source = { virtual = "." }
 dependencies = [
     { name = "alembic" },
