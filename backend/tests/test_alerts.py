@@ -1299,6 +1299,74 @@ def test_safety_email_is_never_capped(client, db, push, mailer, admin, anna):
     assert sorted(alerts) == ["contact", "late", "notice"]
 
 
+def test_safety_is_decided_by_kind_not_by_being_email_only(client, db, push, mailer, admin, anna):
+    """Escalations and Help to a contact go uncounted; an email-only kind that isn't safety
+    mail ("password changed", which a user can trigger again and again) is counted (audit
+    run-27 NV)."""
+    anna_id = user_id(client, admin, "anna@geu.ac.in")
+    queue(
+        client,
+        *[(f"changed {n}", "password_changed", OutboxMode.EMAIL, anna_id, False) for n in range(4)],
+        ("escalation", "escalation", OutboxMode.EMAIL, anna_id, False),
+        ("contact", "help_contact", OutboxMode.EMAIL, None, False),
+    )
+    got = deliver_capped(client, push, mailer, per_day=10)
+    per_account = outbox.ACCOUNT_MAIL_PER_ACCOUNT_PER_DAY
+    assert (got.sent, got.dropped) == (per_account + 2, 4 - per_account)
+    sent = sorted(m.subject for m in mailer.outbox if m.idempotency_key)
+    assert "escalation" in sent and "contact" in sent
+    assert [k for k, e, _ in dropped(db)] == ["password_changed"] * (4 - per_account)
+
+
+def test_the_office_digest_is_named_as_safety_mail():
+    from app.services.error_reports import DIGEST_KIND
+
+    assert DIGEST_KIND in outbox.SAFETY_EMAIL_KINDS
+
+
+def test_account_mail_shares_the_sign_in_email_budget(client, db, push, mailer, admin, anna):
+    """Counted with sign-up codes and resets, so together they still leave the provider's
+    headroom for safety email (config.py)."""
+    state = client.app.state
+    anna_id = user_id(client, admin, "anna@geu.ac.in")
+    queue(
+        client,
+        *[(f"changed {n}", "password_changed", OutboxMode.EMAIL, anna_id, False) for n in range(2)],
+    )
+    # The sign-up codes the fixtures emailed are counted there already: room for one more.
+    used = db.execute(
+        text("SELECT count(*) FROM rate_limit_hits WHERE scope = :s"),
+        {"s": outbox.SIGN_IN_EMAIL_SCOPE},
+    ).scalar_one()
+    assert used > 0
+    budget = outbox.NoticeBudget(state.limiter, 10, sign_in_per_day=used + 1)
+    got = client.portal.call(
+        lambda: outbox.deliver(state.sessionmaker, push, mailer, notices=budget)
+    )
+    assert (got.sent, got.dropped) == (1, 1)
+
+
+def test_account_mail_counts_in_the_scope_sign_in_email_uses():
+    from app.api.auth import _email_budgets
+    from app.config import Settings
+
+    settings = Settings.model_construct(auth_emails_per_day=80, auth_emails_per_ip_per_day=None)
+    scopes = [scope for scope, key, _ in _email_budgets(settings, "a@geu.ac.in", "1.2.3.4")]
+    assert outbox.SIGN_IN_EMAIL_SCOPE in scopes
+
+
+def test_account_mail_and_notices_do_not_share_a_budget(client, db, push, mailer, admin, anna):
+    """A flood of notices can't hold back "password changed", nor the other way round."""
+    anna_id = _no_app(client, db, admin, "anna@geu.ac.in")
+    queue(
+        client,
+        ("notice", "notice", PUSH_OR_EMAIL, anna_id, False),
+        ("changed", "password_changed", OutboxMode.EMAIL, anna_id, False),
+    )
+    got = deliver_capped(client, push, mailer, per_day=1)
+    assert (got.sent, got.dropped) == (2, 0)
+
+
 def test_a_failed_notice_email_gives_its_place_back(client, db, push, admin, anna):
     anna_id = _no_app(client, db, admin, "anna@geu.ac.in")
     queue(client, ("notice", "notice", PUSH_OR_EMAIL, anna_id, False))
@@ -1324,6 +1392,7 @@ def test_the_sweep_sends_notices_within_the_cap(client, db, push, mailer, admin,
 def test_the_app_caps_notice_email_from_settings(client):
     budget = client.app.state.notice_budget
     assert budget.per_day == client.app.state.settings.notice_emails_per_day == 10
+    assert budget.sign_in_per_day == client.app.state.settings.auth_emails_per_day
 
 
 def test_a_queued_alert_follows_an_email_change(client, db, push, mailer, admin, anna):

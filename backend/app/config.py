@@ -60,8 +60,9 @@ class Settings(BaseSettings):
     email_reply_to: str | None = Field(default=None, pattern=r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
     # How many sign-in emails (sign-up codes, new codes, password resets and the set-up links
     # Forgot password sends) the public auth endpoints may send in any 24 hours, from everyone
-    # together. The provider's quota is shared with safety alerts and the error digest, which
-    # this leaves room for: Resend's free plan sends 100 a day
+    # together; the outbox's "your password was changed" emails count here too. The provider's
+    # quota is shared with safety alerts and the error digest, which this leaves room for:
+    # Resend's free plan sends 100 a day
     # (https://resend.com/docs/knowledge-base/account-quotas-and-limits). Raise it with the plan.
     auth_emails_per_day: int = Field(default=80, ge=2, le=1_000_000)
     # How many of those one IP may use in any 24 hours. Unset: half of auth_emails_per_day. A

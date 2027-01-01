@@ -1944,7 +1944,9 @@ def test_late_from_leave_alerts_then_escalates_at_night(client, db, push, on, wa
     start(client, anna, got["id"])
     away_two_days(db, timedelta(minutes=31))
     assert run_sweep(client, push).overdue_notified == 1
-    assert titles(push, ANNA_PHONE)[-1] == "Return overdue: 31 min"
+    # Among what was sent, not the last: in the morning reminder hours the same sweep also
+    # sends "You're overdue from home leave".
+    assert "Return overdue: 31 min" in titles(push, ANNA_PHONE)
     db.execute(text("UPDATE outings SET overdue_notified_at = now() - interval '11 minutes'"))
     db.commit()
     assert run_sweep(client, push).escalated == 1
@@ -1983,7 +1985,7 @@ def test_end_day_change_moves_due_and_rearms_late_alert(client, db, push, on, wa
     db.commit()
     assert run_sweep(client, push).overdue_notified == 1
     assert titles(push, ANNA_PHONE).count("Return overdue: 31 min") == 1
-    assert titles(push, ANNA_PHONE)[-1] == "Return overdue: 45 min"
+    assert titles(push, ANNA_PHONE).count("Return overdue: 45 min") == 1
     # The same day again changes nothing (no audit, no message).
     before = len(audit(db))
     assert end_day(client, warden, got["id"], later).status_code == 200

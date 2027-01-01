@@ -11,6 +11,7 @@ from fastapi import BackgroundTasks, Depends, Header, HTTPException, Request, st
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import HTTPConnection
 
 from app.config import Settings
 from app.db import get_session
@@ -149,8 +150,9 @@ def _ip(value: str | None) -> str | None:
         return None
 
 
-def client_ip(request: Request) -> str:
-    """The caller's IP for per-IP rate limits, from sources a client cannot forge:
+def client_ip(request: HTTPConnection) -> str:
+    """The caller's IP for per-IP rate limits (a request or a WebSocket), from sources a client
+    cannot forge:
 
     1. The web server's X-Client-IP, only when it carries the shared INTERNAL_API_SECRET.
     2. The entry our own proxy (PROXY_HOPS deep) appended to X-Forwarded-For. Entries to its

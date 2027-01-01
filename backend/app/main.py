@@ -109,7 +109,7 @@ def create_app(settings: Settings | None = None, *, start_jobs: bool = True) -> 
             app.state.limiter_sessionmaker, settings.code_pepper.get_secret_value()
         )
         app.state.notice_budget = outbox.NoticeBudget(
-            app.state.limiter, settings.notice_emails_per_day
+            app.state.limiter, settings.notice_emails_per_day, settings.auth_emails_per_day
         )
         app.state.sweep_health = expiry.SweepHealth() if start_jobs else None
         sweeper = (
