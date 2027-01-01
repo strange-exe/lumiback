@@ -301,21 +301,102 @@ def test_one_credential_gets_a_few_sockets_only(connect, client, shared, monkeyp
     other.close()
 
 
-def test_open_sockets_are_capped_in_total(connect, client, shared, monkeypatch):
+def wait_for_total(client, n: int) -> None:
+    for _ in range(50):  # the server notices a close on its own task
+        if client.app.state.sockets.total == n:
+            return
+        time.sleep(0.02)
+    assert client.app.state.sockets.total == n
+
+
+def test_signed_in_sockets_are_capped_in_total(connect, client, shared, monkeypatch):
     monkeypatch.setattr(ws_module, "MAX_CONNECTIONS", 2)
     first = connect(bearer(shared["arjun"]))
-    with client.websocket_connect("/ws"):  # counted before it authenticates
+    second = connect(bearer(shared["riya"]))
+    with client.websocket_connect("/ws") as third:
+        third.send_json({"type": "auth", "token": bearer(shared["mallory"])})
+        assert closed_with(third) == 1013  # refused once it is known who it is
+    second.close()
+    wait_for_total(client, 1)  # a refused or closed socket frees its place
+    connect(bearer(shared["mallory"]))
+    first.close()
+
+
+def test_sockets_that_have_not_signed_in_hold_no_place_in_the_total(
+    connect, client, shared, monkeypatch
+):
+    """Waiting for an auth message costs nothing of the shared cap: anonymous sockets that
+    never authenticate cannot lock signed-in watchers out."""
+    monkeypatch.setattr(ws_module, "MAX_CONNECTIONS", 1)
+    with client.websocket_connect("/ws"), client.websocket_connect("/ws"):  # silent
+        assert client.app.state.sockets.total == 0
+        ws = connect(bearer(shared["arjun"]))
+        assert subscribe(ws, shared["id"])["type"] == "subscribed"
+        ws.close()
+
+
+def test_sockets_that_have_not_signed_in_are_capped_per_address(
+    connect, client, shared, monkeypatch
+):
+    monkeypatch.setattr(ws_module, "MAX_UNAUTHENTICATED_PER_IP", 1)
+    with client.websocket_connect("/ws"):  # one silent socket from this address
         with pytest.raises(WebSocketDisconnect) as exc:
             with client.websocket_connect("/ws"):
                 pass
         assert exc.value.code == 1013  # refused at the handshake
     for _ in range(50):
-        if client.app.state.sockets.total == 1:
+        if not client.app.state.sockets.unauthenticated:
             break
         time.sleep(0.02)
-    assert client.app.state.sockets.total == 1  # a refused or closed socket frees its place
-    connect(bearer(shared["riya"]))
+    ws = connect(bearer(shared["arjun"]))  # the place is free again once it went
+    ws.close()
+
+
+def test_a_socket_that_never_subscribes_is_closed(connect, shared, monkeypatch):
+    monkeypatch.setattr(ws_module, "SUBSCRIBE_GRACE", 0.3)
+    ws = connect(bearer(shared["arjun"]))
+    assert closed_with(ws) == 4400
+
+
+def test_a_socket_left_with_no_subscription_is_closed(connect, shared, monkeypatch):
+    monkeypatch.setattr(ws_module, "SUBSCRIBE_GRACE", 0.3)
+    ws = connect(bearer(shared["arjun"]))
+    assert subscribe(ws, shared["id"])["type"] == "subscribed"
+    time.sleep(0.5)  # subscribed: kept past the grace
+    ws.send_json({"type": "unsubscribe", "session_id": shared["id"]})
+    assert ws.receive_json()["type"] == "unsubscribed"
+    assert closed_with(ws) == 4400
+
+
+def test_a_silent_socket_is_closed_when_its_token_expires(connect, client, shared):
+    """No message and no event: the token's expiry alone ends the stream."""
+    user_id = client.get("/auth/me", headers=shared["arjun"]).json()["id"]
+    almost_expired = create_access_token(
+        uuid.UUID(user_id), FAKE_SECRET, now=datetime.now(UTC) - ACCESS_TTL + timedelta(seconds=3)
+    )
+    ws = connect(almost_expired)
+    subscribe(ws, shared["id"])
+    assert ws.receive_json() == {"type": "reauth_required"}
+    assert closed_with(ws) == 4401
+
+
+def test_guest_sockets_are_capped_per_sharer(connect, client, monkeypatch):
+    """One account's guest links cannot hold more than a share's worth of sockets."""
+    monkeypatch.setattr(ws_module, "MAX_GUEST_SOCKETS_PER_SHARER", 2)
+    _, riya = signup(client, "riya@example.com", "Riya")
+    s = client.post("/sessions", json={"source": "tab_live"}, headers=riya).json()
+    guests = []
+    for label in ("A", "B", "C"):
+        code = client.post(f"/sessions/{s['id']}/codes", headers=riya).json()["code"]
+        joined = client.post("/codes/redeem", json={"code": code, "guest_label": label}).json()
+        guests.append(joined["guest_token"])
+    first, _ = connect(guest=guests[0]), connect(guest=guests[1])
+    with client.websocket_connect("/ws") as third:
+        third.send_json({"type": "auth", "guest_token": guests[2]})
+        assert closed_with(third) == 1013
     first.close()
+    wait_for_total(client, 1)
+    connect(guest=guests[2])
 
 
 def test_closing_a_socket_unsubscribes_it(connect, client, shared):
