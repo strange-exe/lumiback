@@ -87,6 +87,16 @@ KEEP_DONE = timedelta(days=7)
 CANCELLED = "cancelled"
 NO_LONGER_ELIGIBLE = "recipient no longer eligible"
 OVER_NOTICE_BUDGET = "notice email budget used up"
+# Email-only kinds that are safety mail, never counted (NoticeBudget): an escalation, Help to a
+# contact, the office's own error digest (services/error_reports.py, at most one a period), and
+# the old address told of an email change (only staff can make one). Any other email-only kind
+# is account mail, within ACCOUNT_MAIL_*: decided by kind, so a new kind is counted until it is
+# named here.
+SAFETY_EMAIL_KINDS = frozenset({"escalation", "help_contact", "error_digest", "email_changed"})
+# Account mail ("your password was changed"): a user can trigger it again and again, so it has
+# its own small budget, apart from notices so neither can hold back the other.
+ACCOUNT_MAIL_PER_DAY = 10  # the whole service
+ACCOUNT_MAIL_PER_ACCOUNT_PER_DAY = 3
 # One pass stops claiming after this, and cuts off a push still waiting then, so a dead push
 # service can't hold the sweep (whose health check goes stale after 90 s); the rest wait for
 # the next pass. An email in progress finishes (its own timeout is 15 s).
@@ -216,12 +226,14 @@ class NoticeBudget:
     """How many notices may go by email in any 24 hours, from the whole service together.
 
     The email provider's daily quota (Resend's free plan: 100) is shared with sign-in email
-    (its own budget, api/auth.py) and safety email: escalations, Help to a contact, and urgent
-    alerts. Those are never counted here, so a flood of notices a student can trigger (share
-    started, contact invites) can't use up what safety email needs (audit run-25 NV). Past the
-    budget a notice email is dropped; anyone with the app still gets its push."""
+    (its own budget, api/auth.py) and safety email: SAFETY_EMAIL_KINDS, safe-return contacts
+    and urgent alerts. Those are never counted here, so a flood of notices a student can
+    trigger (share started, contact invites) can't use up what safety email needs (audit run-25
+    NV). Past the budget a notice email is dropped; anyone with the app still gets its push.
+    Account mail has a budget of its own here (take_account_mail, audit run-27 NV)."""
 
     SCOPE = "email:notices"
+    ACCOUNT_SCOPE = "email:account"
 
     def __init__(self, limiter: RateLimiter, per_day: int) -> None:
         self._limiter = limiter
@@ -232,6 +244,18 @@ class NoticeBudget:
             return await self._limiter.hit_all(
                 [(self.SCOPE, "", Limit(max_hits=self.per_day, window_seconds=86_400))]
             )
+        except RateLimited:
+            raise _OverBudget from None
+
+    async def take_account_mail(self, user_id: uuid.UUID | None) -> list[int]:
+        """A place for one account-mail email, from the service's and the account's budgets."""
+        day = 86_400
+        keys = [(self.ACCOUNT_SCOPE, "", Limit(max_hits=ACCOUNT_MAIL_PER_DAY, window_seconds=day))]
+        if user_id is not None:
+            per_account = Limit(max_hits=ACCOUNT_MAIL_PER_ACCOUNT_PER_DAY, window_seconds=day)
+            keys.append((f"{self.ACCOUNT_SCOPE}:user", str(user_id), per_account))
+        try:
+            return await self._limiter.hit_all(keys)
         except RateLimited:
             raise _OverBudget from None
 
@@ -420,8 +444,16 @@ async def _send(
         await mailer.send(replace(built, idempotency_key=f"{row.key}:{digest[:12]}"))
         return
     to = await _recipient(sessionmaker, row)
-    if row.mode is OutboxMode.EMAIL:  # safety mail: never counted
-        await mailer.send(_email(row, to.email))
+    if row.mode is OutboxMode.EMAIL:
+        if row.kind in SAFETY_EMAIL_KINDS or notices is None:  # safety mail: never counted
+            await mailer.send(_email(row, to.email))
+            return
+        hits = await notices.take_account_mail(row.user_id)
+        try:
+            await mailer.send(_email(row, to.email))
+        except Exception:
+            await notices.give_back(hits)  # not sent: its place goes back
+            raise
         return
     message = PushMessage.from_saved(row.payload["push"])
 

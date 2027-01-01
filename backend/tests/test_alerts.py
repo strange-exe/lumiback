@@ -1299,6 +1299,57 @@ def test_safety_email_is_never_capped(client, db, push, mailer, admin, anna):
     assert sorted(alerts) == ["contact", "late", "notice"]
 
 
+def test_safety_is_decided_by_kind_not_by_being_email_only(client, db, push, mailer, admin, anna):
+    """Escalations and Help to a contact go uncounted; an email-only kind that isn't safety
+    mail ("password changed", which a user can trigger again and again) is counted (audit
+    run-27 NV)."""
+    anna_id = user_id(client, admin, "anna@geu.ac.in")
+    queue(
+        client,
+        *[(f"changed {n}", "password_changed", OutboxMode.EMAIL, anna_id, False) for n in range(4)],
+        ("escalation", "escalation", OutboxMode.EMAIL, anna_id, False),
+        ("contact", "help_contact", OutboxMode.EMAIL, None, False),
+    )
+    got = deliver_capped(client, push, mailer, per_day=10)
+    per_account = outbox.ACCOUNT_MAIL_PER_ACCOUNT_PER_DAY
+    assert (got.sent, got.dropped) == (per_account + 2, 4 - per_account)
+    sent = sorted(m.subject for m in mailer.outbox if m.idempotency_key)
+    assert "escalation" in sent and "contact" in sent
+    assert [k for k, e, _ in dropped(db)] == ["password_changed"] * (4 - per_account)
+
+
+def test_the_office_digest_is_named_as_safety_mail():
+    from app.services.error_reports import DIGEST_KIND
+
+    assert DIGEST_KIND in outbox.SAFETY_EMAIL_KINDS
+
+
+def test_account_mail_has_a_service_wide_daily_cap(
+    client, db, push, mailer, admin, anna, monkeypatch
+):
+    monkeypatch.setattr(outbox, "ACCOUNT_MAIL_PER_ACCOUNT_PER_DAY", 10)
+    monkeypatch.setattr(outbox, "ACCOUNT_MAIL_PER_DAY", 2)
+    anna_id = user_id(client, admin, "anna@geu.ac.in")
+    queue(
+        client,
+        *[(f"changed {n}", "password_changed", OutboxMode.EMAIL, anna_id, False) for n in range(3)],
+    )
+    got = deliver_capped(client, push, mailer, per_day=10)
+    assert (got.sent, got.dropped) == (2, 1)
+
+
+def test_account_mail_and_notices_do_not_share_a_budget(client, db, push, mailer, admin, anna):
+    """A flood of notices can't hold back "password changed", nor the other way round."""
+    anna_id = _no_app(client, db, admin, "anna@geu.ac.in")
+    queue(
+        client,
+        ("notice", "notice", PUSH_OR_EMAIL, anna_id, False),
+        ("changed", "password_changed", OutboxMode.EMAIL, anna_id, False),
+    )
+    got = deliver_capped(client, push, mailer, per_day=1)
+    assert (got.sent, got.dropped) == (2, 0)
+
+
 def test_a_failed_notice_email_gives_its_place_back(client, db, push, admin, anna):
     anna_id = _no_app(client, db, admin, "anna@geu.ac.in")
     queue(client, ("notice", "notice", PUSH_OR_EMAIL, anna_id, False))
